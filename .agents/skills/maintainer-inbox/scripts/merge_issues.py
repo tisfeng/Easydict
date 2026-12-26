@@ -1,0 +1,156 @@
+"""Read-only GitHub checks around a merge. Keep the before image in the local inbox."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import inbox
+from issue_refs import extract_text_references, mask_hidden
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "review-pr/scripts"))
+import pr_review_api as review
+sys.path.pop(0)
+
+ROOT = Path(__file__).resolve().parents[4]
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", ROOT, *args],
+                                   timeout=60, text=True)
+
+
+def messages(base, tip):
+    if not all(SHA.fullmatch(sha) for sha in (base, tip)):
+        raise ValueError("Expected full commit IDs")
+    if git("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise ValueError("Full git history required for merge closure check")
+    fields = git("log", "--format=%H%x00%B", "-z", base + ".." + tip).split("\0")
+    if fields.pop() or len(fields) % 2:
+        raise ValueError("Incomplete commit log")
+    return dict(zip(fields[::2], fields[1::2]))
+
+
+def inspect(sources):
+    """Scan PR body (masked) and raw title/commit/candidate messages for closing keywords and issue refs."""
+    issues, blocked = set(), []
+    for source, text in sources.items():
+        if not text:
+            continue
+        is_body = source == "pr_body"
+        scan_text = mask_hidden(text) if is_body else text
+        for hit in review.scan_closures(scan_text, inbox.REPO):
+            blocked.append(f"{source} line {hit['line']}: {hit['match']}")
+        issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source, visible_only=is_body))
+    if blocked:
+        raise ValueError("Automatic issue closure blocked: " + "; ".join(blocked))
+    return issues
+
+
+def states(numbers):
+    result = {}
+    ordered = sorted(numbers)
+    for offset in range(0, len(ordered), 40):
+        batch = ordered[offset:offset + 40]
+        data = inbox.query(" ".join(
+            f'i{n}:issueOrPullRequest(number:{n}){{__typename ... on Issue{{state url}}}}'
+            for n in batch))
+        for n in batch:
+            node = data[f"i{n}"]
+            if not node or node["__typename"] not in ("Issue", "PullRequest"):
+                continue
+            if node["__typename"] == "Issue":
+                result[node["url"]] = node["state"]
+    return result
+
+
+def current(number):
+    data = inbox.query(f"""
+        defaultBranchRef {{name target {{oid}}}}
+        pullRequest(number:{number}) {{
+            state title body headRefOid baseRefName baseRefOid commits {{totalCount}}
+            closingIssuesReferences(first:1) {{totalCount nodes {{url}}}}
+            mergeCommit {{oid}}
+        }}""")
+    pr, branch = data["pullRequest"], data["defaultBranchRef"]
+    if pr["baseRefName"] != branch["name"]:
+        raise ValueError(f"Expected PR targeting default branch {branch['name']}")
+    return pr, branch["target"]["oid"]
+
+
+def before(db, number, base, head, *, local=None, message=None):
+    pr, _tip = current(number)
+    if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
+        raise ValueError("PR or target changed")
+    commits = messages(base, head)
+    total = pr["commits"]["totalCount"]
+    if not commits or (total <= 250 and len(commits) != total):
+        raise ValueError("Incomplete PR history")
+    if local is not None:
+        if not SHA.fullmatch(local) or git("show", "-s", "--format=%P", local).split() != [base, head]:
+            raise ValueError("Local merge must have the reviewed base and head as parents")
+        commits[local] = git("show", "-s", "--format=%B", local)
+    elif not isinstance(message, str) or not message.strip():
+        raise ValueError("Include the final merge message")
+    refs = inspect(dict(commits, pr_body=pr["body"], title=pr["title"], candidate=message or ""))
+    closing = pr["closingIssuesReferences"]
+    if closing["totalCount"]:
+        raise ValueError(f"GitHub reports closing links: {closing['nodes']}")
+    snapshot = dict(number=number, base=base, head=head, local=local, issues=states(refs),
+                    description=inbox.digest([pr["title"], pr["body"]]),
+                    count=len(commits), checkedAt=inbox.now_iso())
+    inbox.kv_put(db, f"mergeIssues:{number}", snapshot)
+    return snapshot
+
+
+def after(db, number, fixed=None):
+    key = f"mergeIssues:{number}"
+    snapshot = inbox.kv_get(db, key)
+    if not snapshot:
+        raise ValueError("Missing pre-merge issue snapshot")
+    pr, tip = current(number)
+    if pr["state"] == "CLOSED" and not pr["mergeCommit"] and not snapshot.get("merged"):
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+        return dict(number=number, status="closed-without-merge")
+    if pr["state"] != "MERGED" or not pr["mergeCommit"]:
+        raise ValueError("Merge not confirmed")
+    merged = pr["mergeCommit"]["oid"]
+    if snapshot["local"] and merged != snapshot["local"]:
+        raise ValueError("Unexpected merge commit")
+    if pr["headRefOid"] != snapshot["head"]:
+        raise ValueError("Merged head changed")
+    git("merge-base", "--is-ancestor", merged, tip)
+    git("merge-base", "--is-ancestor", snapshot["base"], merged)
+    original = snapshot["issues"]
+    numbers = {int(url.rsplit("/", 1)[1]) for url in original}
+    latest = states(numbers)
+    closed = [url for url, state in original.items() if state == "OPEN" and latest.get(url) != "OPEN"]
+    if closed:
+        raise ValueError("Unexpected closure, check events before recovery: " + ", ".join(closed))
+    actual = messages(snapshot["base"], merged)
+    after_refs = inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
+    extra_states = states(after_refs - numbers)
+    extra_closed = [url for url, st in extra_states.items() if st != "OPEN"]
+    if pr["closingIssuesReferences"]["totalCount"] or extra_closed:
+        raise ValueError("Merge references changed: check issue events" + (": " + ", ".join(extra_closed) if extra_closed else ""))
+    extra_open = {url: st for url, st in extra_states.items() if st == "OPEN"}
+    all_issues = {**original, **extra_open}
+    latest.update(extra_open)
+    snapshot.update(merged=merged, issues=all_issues, current=latest,
+                    finalDescription=inbox.digest([pr["title"], pr["body"]]))
+    if extra_open and fixed is None:
+        snapshot.pop("verifiedAt", None)
+        snapshot.pop("fixed", None)
+    if not all_issues and fixed is None:
+        fixed = []
+    if fixed is not None:
+        if not isinstance(fixed, list):
+            raise ValueError("Expected a list of fully fixed Issue numbers")
+        for n in fixed:
+            issue = inbox.api(f"repos/{inbox.REPO}/issues/{inbox._parse_positive_number(n)}")
+            labels = {label["name"] for label in issue["labels"]}
+            if all_issues.get(issue["html_url"]) != "OPEN" or issue["state"] != "open" or "fixed in next release" not in labels:
+                raise ValueError(f"Expected open Issue awaiting release: {n}")
+        snapshot.update(fixed=fixed, verifiedAt=inbox.now_iso())
+    inbox.kv_put(db, key, snapshot)
+    return snapshot

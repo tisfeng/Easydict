@@ -1,112 +1,31 @@
 ---
 name: worktree-rebase-merge
-description: >
-  Use when the user asks to commit a worktree branch, rebase it onto the
-  specified target branch, resolve conflicts, then merge the branch from that
-  target checkout. Also use it to directly commit changes that are already on
-  the default target branch. If no target branch is specified, default to the
-  repository remote default branch.
+description: 将当前 worktree 的任务提交 rebase 到本地目标分支，并从目标 worktree 合并。用于明确要求本地集成；仅创建提交使用 git-commit。
 ---
 
-# Worktree Rebase/Merge Workflow
+# Worktree Rebase/Merge 工作流
 
-Use this skill to finish a worktree branch by committing the source branch,
-rebasing it onto a target branch, then merging it from the target checkout.
-When the current checkout is already `dev` and the resolved target branch is
-also `dev`, skip the rebase/merge path and commit directly via the `git-commit`
-skill. Delegate all source-branch and direct-commit mechanics to `git-commit`.
+将当前 checkout 作为源，必要时挂载并提交任务分支，rebase 到目标分支，再从目标 worktree 完成合并。源与目标相同时只提交，不 rebase 或 merge。
 
-## Defaults
+## 依赖与授权
 
-- Use the user-named target branch when provided. Otherwise resolve the
-  repository remote default branch.
-- Resolve the remote default by preferring `origin`; if no `origin` exists and
-  exactly one remote exists, use that remote. Read
-  `refs/remotes/<remote>/HEAD` with
-  `git symbolic-ref --quiet --short refs/remotes/<remote>/HEAD`, then strip the
-  `<remote>/` prefix.
-- Treat the current checkout as the source branch. If it is detached, create a
-  source branch before continuing.
-- Do not fetch, pull, or push unless the user explicitly asks.
-- Stage only user-selected files, already staged commit files, the single
-  `git-commit` empty-index `git add .` pass, or conflict resolutions.
+完整交付依赖同级安装的 [`git-commit`](../git-commit/SKILL.md)（复用提交、[`branch-naming.md`](../git-commit/references/branch-naming.md) 与提交回执）。
 
-## Preflight
+依赖缺失时可报告已知事实，但须在任何 Git 写入前停止。
 
-- Resolve the target branch before branch checks. If remote selection is
-  ambiguous, the remote HEAD is missing, or the resolved local target branch
-  does not exist, stop and ask the user to name a target branch.
-- Run `git branch --show-current`, `git branch --list <target-branch>`,
-  and `git status --short`.
-- If source and target both resolve to `dev`, enter direct commit mode.
-- Stop if source and target resolve to the same branch and that branch is not
-  `dev`; ask the user to name a distinct source or target branch.
-- For normal rebase/merge mode, run `git worktree list`.
-- Locate the target checkout from `git worktree list`. Use that path for the
-  final merge when the target is already checked out elsewhere.
-- For detached HEAD, infer an Angular-style `<type>/<kebab-slug>` branch name
-  from the request, status/diff, or `git log -1 --format=%s`; append a numeric
-  suffix if needed, then run `git switch -c <branch-name>`.
+仅在用户明确要求本地集成时写入 Git；只读或预览请求不修改分支、worktree 或索引；未获明确要求不 fetch、pull 或 push。
 
-## Direct Target-Branch Commit
+## Git 状态保护
 
-- Use direct commit mode only when the current source branch and the resolved
-  target branch are both `dev`.
-- In direct commit mode, delegate completely to the `git-commit` skill:
-  staging scope, the single empty-index `git add .` pass, message drafting,
-  commit execution, permission retry, and cleanup all follow `git-commit`.
-- Do not create a temporary source branch, run `git rebase`, run `git merge`,
-  locate a target worktree, create a temporary target worktree, fetch, pull, or
-  push.
-- After the commit step, report the commit hash, the actual committed message,
-  the final `git status --short`, and that no rebase, merge, or push was
-  performed.
+- 写前核对允许路径、提交范围、用户限制及源/目标 HEAD、索引、worktree 占用与进行中操作。
+- 写操作串行执行并在写入前后复验状态；rebase 前冻结源范围与目标 OID，merge 前确认源干净、目标未偏离冻结 OID 且目标 worktree 未漂移。
+- 不使用 `reset`、强制移动 ref、`stash`、`clean` 或切换其他 checkout 分支；发现非预期漂移、语义冲突、范围不符或权限拒绝时保留现场并停止。
 
-## Commit Source
+## 主流程
 
-- Use `git-commit` mechanics for staged source changes. Let that skill own
-  staged-only scope, the one allowed empty-index `git add .` pass, message
-  drafting, commit execution, permission retry, and cleanup. In normal
-  rebase/merge mode, this workflow overrides `git-commit` default-mode
-  reporting order; in direct commit mode, follow `git-commit` reporting.
-- Before creating `commit_message.txt` or running `git commit -F
-  commit_message.txt`, send a normal assistant message with the fixed heading
-  `提交信息预览` and a fenced `text` code block containing the full actual
-  drafted commit message.
-- The preview text must exactly match the later `commit_message.txt` content,
-  except for Markdown code fences. It must not appear only in tool output,
-  terminal output, hidden reasoning, log files, `commit_message.txt`, or final
-  Git command output.
-- After the body preview is visible, continue automatically unless the user
-  explicitly requested confirmation, preview-only, draft-only, no-commit, or
-  message changes.
-- If `git-commit` reports there is no commit to make, continue only when the
-  source worktree has no uncommitted changes. Otherwise stop and report the
-  uncommitted state.
-- Rerun `git status --short` after the commit step. Rebase only from a clean
-  source worktree unless the user explicitly decides otherwise.
-
-## Rebase
-
-- From the source worktree, run `git rebase <target-branch>`.
-- On conflicts, inspect `git status --short`, resolve semantically, stage only
-  resolved files, and run `git rebase --continue`. Stop for product decisions
-  or unsafe conflicts.
-- After rebase, require a clean source worktree, run `git diff --check`, and run
-  broader validation only when repository rules or touched code require it.
-
-## Merge And Final Response
-
-- Confirm both the rebased source worktree and target checkout are clean.
-- Move to the target checkout found during preflight, or switch in the current
-  worktree only when the target is not checked out elsewhere.
-- Run `git merge <source-branch>` with default Git behavior. Do not force
-  `--no-ff`, squash, rebase again, or push unless the user explicitly asks.
-- On merge conflicts, use the same semantic resolution rule as rebase, then
-  stage resolved files only and run `git merge --continue`.
-- Report the source branch, target branch, target checkout path, commit hash,
-  merge result, final clean status, any generated detached-HEAD branch name,
-  and that no push was performed unless the user asked for one.
-- Include a final-response `提交信息预览` fenced `text` code block with the
-  actual committed message, so the preview remains visible even if intermediate
-  assistant updates are collapsed.
+1. 读取[集成协议](references/integration-workflow.md)，运行只读 `collect-integration-facts.py` 采集源/目标事实并按协议解析目标分支与处理 detached HEAD。
+2. 源与目标相同时，仅调用 `git-commit` 完成提交并按[集成回执](references/reporting.md)输出。
+3. 普通集成先用 `git-commit` 提交获准源变更至源 worktree 干净；目标仅存在脏 worktree 时完成源提交后暂停，待用户清理后继续。
+4. 核对 `<target>..<source>` 提交与路径范围后执行 rebase 并复核补丁。
+5. 在干净目标 worktree（或仓库外临时 worktree）执行 `git merge <source>`，随后清理临时 worktree。
+6. 按[集成回执](references/reporting.md)基于真实 Git 状态交付。

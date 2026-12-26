@@ -15,67 +15,48 @@
 </p>
 
 <div align="center">
-<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a>
+<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://easydict.app/">Website</a>
 </div>
 
 ## Easydict
 
-`Easydict` is a concise and easy-to-use translation dictionary macOS App that allows you to easily and elegantly look up words or translate text.
+Easydict is a free, open-source dictionary and translator for macOS.
 
-Easydict is ready to use out of the box, can automatically recognize the language of the input text, supports input translate, select translate, and OCR screenshot translate, and can query multiple translation services results at the same time.
+It works out of the box and detects the language automatically. Type a word, select a passage, or use OCR to capture text on screen to compare definitions, translations, and AI explanations in one window.
 
-**Supported translation services:** [**🍎 Apple Dictionary**](./docs/en/How-to-use-macOS-system-dictionary-in-Easydict.md), [🍎 **Apple Translate**](./docs/en/How-to-use-macOS-system-translation-in-Easydict.md), [OpenAI](https://chat.openai.com/), [Gemini](https://gemini.google.com/), [DeepSeek](https://www.deepseek.com/), [Ollama](https://ollama.com/), [Groq](https://groq.com/), [Zhipu AI](https://open.bigmodel.cn/), [GitHub Models](https://github.com/marketplace/models), [DeepL](https://www.deepl.com/translator), [Google](https://translate.google.com), [Youdao](https://www.youdao.com/), [Tencent](https://fanyi.qq.com/), [Bing](https://www.bing.com/translator), [Baidu](https://fanyi.baidu.com/), [Niutrans](https://niutrans.com/), [Caiyun](https://fanyi.caiyunapp.com/), [Alibaba](https://translate.alibaba.com/), [Volcano](https://translate.volcengine.com/translate) and [Doubao](https://www.volcengine.com/docs/82379/1820188).
+Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dictionary, Apple Translate, DeepL, Google, Bing, OpenAI, Gemini, Claude, and DeepSeek. You can also run local models with Ollama or connect command-line tools such as Codex and Claude Code.
+
+[Explore all services](./docs/user-docs/en/SERVICES.md) · [User guide](./docs/user-docs/en/GUIDE.md) · [Official website](https://easydict.app/)
 
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
+
+> [!NOTE]
+> **🙋 Looking for Contributors**
+>
+> As Easydict grows, we're getting more issues and pull requests. We'd love your help answering questions, reproducing bugs, discussing feature requests, reviewing PRs, and testing changes.
+>
+> You don't need to write code to contribute. Developers, product managers, UI/UX designers, and enthusiastic users are all welcome.
+>
+> [Learn how to get involved](https://github.com/tisfeng/Easydict/issues/1475)
 
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.26-1685262803.png">
 </table>
 
-![immerse-1686534718.gif](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/immerse-1686534718.gif)
-
 ## Features
 
-- 🚀 Out of the box, automatic language recognition
-- 🖱️ Auto select with mouse and shortcut key
-- 📸 OCR screenshot translation and slient screenshot OCR
-- 🔊 Multiple TTS voice services
-- 📚 Support 🍎 [Apple System Dictionary](./docs/en/How-to-use-macOS-system-dictionary-in-Easydict.md) and [System Translation](./docs/en/How-to-use-macOS-system-translation-in-Easydict.md)
-- 🌐 Support 20+ translation services (OpenAI, Gemini, DeepL, Google, Ollama, Groq, etc.)
-- 🗣️ Support for 48 languages
+- 🚀 Automatic language detection and 52 translation languages
+- 🖱️ Translate selected text by hovering over the lookup icon or pressing a shortcut
+- 📸 Translate a screenshot or copy the recognized text straight to the clipboard
+- 🔊 Listen to text with a choice of text-to-speech services
+- 🌐 Choose from over 20 services, including system dictionaries, online translation, and local AI models
 
 **If you like this app, please consider giving it a [Star](https://github.com/tisfeng/Easydict) ⭐️, thanks! (^-^)**
 
-## Contributing
-
-If you're interested in this project, we welcome your contributions. Our development follows this workflow:
-
-- **dev branch**: Latest development code, may contain features in progress
-- **main branch**: Stable release code, regularly merged from dev branch
-
-Please submit bug fixes and features to dev branch; for major new features or UI changes, please open an issue for discussion first. See [full contribution guide](./docs/en/GUIDE.md#contributor-guide).
-
-### AI Coding
-
-We recommend using `Codex` for AI-assisted development in Easydict, especially for codebase exploration, issue diagnosis, patch generation, and refactoring.
-
-- Prefer the latest available GPT models, such as `GPT-5.4`.
-- Review AI-generated changes carefully before opening a PR, and make sure the result matches this repository's contribution workflow and coding standards.
-
-#### AI Commit Helper
-
-This repository supports `Codex` and `Claude` for automatic commit message generation.
-
-- Stage your changes first, then run `$git-commit`.
-- The command drafts an Angular-style English commit message from the staged diff and provides a Simplified Chinese preview.
-- No commit is created until you explicitly approve the generated message.
-
-## Issue/PR Triage Notes
-
-The maintainer has been quite busy recently and usually only has time to triage issues on weekends. PRs (especially bugfix PRs) are prioritized. Also, due to an overloaded inbox and notifications, some messages may not be seen or replied to promptly. Thanks for your understanding.
-
 ## Installation
+
+Requires macOS 13 or later. On macOS 11 or 12, download [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2).
 
 ### Homebrew Installation (Recommended)
 
@@ -87,30 +68,40 @@ brew install --cask easydict
 
 [Download](https://github.com/tisfeng/Easydict/releases) the latest release.
 
-> [!NOTE]
-> Latest version supports macOS 13.0+, for older systems please use [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)
-
 ---
 
 ## Usage
 
-| Ways                      | Description                                                                                                                                  | Preview                                                                                                                                        |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Input Translate           | Press the input translate shortcut key (default `⌥ + A`), enter the text to be translated, and `Enter` key to translate          | ![iShot_2023-01-20_11.28.46-1674185354](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.28.46-1674185354.gif) |
-| Mouse Select Translate    | The query icon is automatically displayed after the word is selected, and the mouse hovers over it to query                                  | ![iShot_2023-01-20_11.01.35-1674183779](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.01.35-1674183779.gif) |
-| Shortcut Select Translate | After selecting the text to be translated, press the shortcut key (default `⌥ + D`)                                                          | ![iShot_2023-01-20_11.24.37-1674185125](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.24.37-1674185125.gif) |
-| Screenshot Translate      | Press the screenshot translate shortcut key (default `⌥ + S`) to capture the area to be translated                                           | ![iShot_2023-01-20_11.26.25-1674185209](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.26.25-1674185209.gif) |
-| Silent Screenshot OCR     | Press the Silent Screenshot shortcut key（default `⌥ + ⇧ + S`）to capture the area, the OCR results will be copied directly to the clipboard | ![屏幕录制 2023-05-20 22 39 11](https://github.com/Jerry23011/Easydict/assets/89069957/c16f3c20-1748-411e-be04-11d8fe0e61af)                     |
+| Action | How to use it | Preview |
+| --- | --- | --- |
+| Typed text | Press `⌥ + A`, type your text, then press Return. | ![Typed text](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.28.46-1674185354.gif) |
+| Mouse selection | Select text and hover over the lookup icon. | ![Mouse selection](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.01.35-1674183779.gif) |
+| Selection shortcut | Select text and press `⌥ + D`. | ![Selection shortcut](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.24.37-1674185125.gif) |
+| Screenshot translation | Press `⌥ + S` and select an area to translate. | ![Screenshot translation](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-01-20_11.26.25-1674185209.gif) |
+| Silent OCR | Press `⌥ + ⇧ + S` and select an area to copy its text to the clipboard. | ![Silent OCR](https://github.com/Jerry23011/Easydict/assets/89069957/c16f3c20-1748-411e-be04-11d8fe0e61af) |
 
 ---
 
 ## Documentation
 
-- 📖 [Complete Usage Guide](./docs/en/GUIDE.md) - Detailed features, configuration and tips
-- 🔧 [Developer Build Guide](./docs/en/GUIDE.md#developer-build) - Build and run from source code
-- 🍎 [How to use macOS System Dictionary](./docs/en/How-to-use-macOS-system-dictionary-in-Easydict.md)
-- 🍎 [How to use macOS System Translation](./docs/en/How-to-use-macOS-system-translation-in-Easydict.md)
-- 🌍 [How to translate Easydict](./docs/How-to-translate-Easydict-en.md)
+- 📖 [Complete Usage Guide](./docs/user-docs/en/GUIDE.md) - Detailed features, configuration and tips
+- 💻 [Command Line Tool (CLI)](./docs/user-docs/en/CLI.md) - Terminal translation, polishing, OCR, TTS, favorites, and Anki
+- 🌐 [Services Overview](./docs/user-docs/en/SERVICES.md) - Complete service list and access requirements
+- 🍎 [How to use Apple Dictionary](./docs/user-docs/en/How-to-use-macOS-system-dictionary-in-Easydict.md)
+- 📚 [How to use MDict](./docs/user-docs/en/How-to-use-MDict-in-Easydict.md)
+- 🍎 [How to use Apple Translate](./docs/user-docs/en/How-to-use-macOS-system-translation-in-Easydict.md)
+
+## Feedback and contributions
+
+**External pull requests are temporarily by invitation only.** Before writing code, discuss your idea in an [issue](https://github.com/tisfeng/Easydict/issues) and wait for a maintainer’s invitation and confirmation from the bot. Link that issue in your PR. The bot closes uninvited PRs, including drafts. See the [contribution guide](./website/src/docs-content/en/contributing.md#pr-invitations).
+
+Issues, discussion, and reviews remain open to everyone in any language. Our translation bot helps us understand each other.
+
+Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. For bugs, include steps to reproduce the problem and remove private information from logs before sharing them. For suggestions, describe your use case and the outcome you want.
+
+If we use a suggestion you make on someone else’s issue or pull request, we can credit you as a co-author of the commit.
+
+[Contributing and attribution](https://easydict.app/docs/contributing/) · [Build from source](https://easydict.app/docs/contributing/#build-the-app) · [Help translate Easydict](./docs/user-docs/en/How-to-translate-Easydict.md)
 
 ---
 
@@ -126,26 +117,24 @@ Easydict is licensed under the [GPL-3.0](https://github.com/tisfeng/Easydict/blo
 
 ## Sponsor
 
-Easydict is a free and open source project, currently mainly developed and maintained by the author. If you like this project and find it helpful, you can consider sponsoring this project to support it, so that it can go further.
+Easydict is a free and open source project. If you like this project and find it helpful, you can consider sponsoring this project to support it, so that it can go further.
 
 Thanks to [@CanglongCl](https://github.com/CanglongCl) for providing the Apple Developer account, which solved the app [signature issue](https://github.com/tisfeng/Easydict/issues/2), allowing more people to use Easydict conveniently.
-
-<a href="https://afdian.com/a/tisfeng"><img width="20%" src="https://pic1.afdiancdn.com/static/img/welcome/button-sponsorme.jpg" alt=""></a>
 
 <div>
   <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/IMG_4739-1684680971.JPG" width="30%">
 </div>
 
-Thanks to all sponsors for their generous support. For details, please see the [Sponsor List](./docs/en/SPONSOR_LIST.md).
+Thanks to all sponsors for their generous support. For details, please see the [Sponsor List](./docs/user-docs/en/SPONSOR_LIST.md).
 
 ---
 
 ## Star History
 
-<a href="https://star-history.com/#tisfeng/easydict&Date">
+<a href="https://www.star-history.com/?repos=tisfeng%2Feasydict&amp;type=date&amp;legend=top-left">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tisfeng/easydict&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=tisfeng/easydict&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=tisfeng/easydict&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tisfeng%2Feasydict&amp;type=Date&amp;theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=tisfeng%2Feasydict&amp;type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=tisfeng%2Feasydict&amp;type=Date" />
   </picture>
 </a>

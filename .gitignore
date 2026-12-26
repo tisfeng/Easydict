@@ -6,6 +6,7 @@
 
 ## User settings
 xcuserdata/
+Easydict-debug.local.xcconfig
 
 ## compatibility with Xcode 8 and earlier (ignoring not required starting Xcode 9)
 *.xcscmblueprint
@@ -14,6 +15,7 @@ xcuserdata/
 ## compatibility with Xcode 3 and earlier (ignoring not required starting Xcode 4)
 build/
 DerivedData/
+*.profraw
 *.moved-aside
 *.pbxuser
 !default.pbxuser
@@ -31,17 +33,6 @@ DerivedData/
 *.ipa
 *.dSYM.zip
 *.dSYM
-
-# CocoaPods
-#
-# We recommend against adding the Pods directory to your .gitignore. However
-# you should judge for yourself, the pros and cons are mentioned at:
-# https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control
-#
-# Pods/
-#
-# Add this line if you want to avoid checking in source code from the Xcode workspace
-# *.xcworkspace
 
 # Carthage
 #
@@ -85,8 +76,13 @@ node_modules/
 
 # macOS Finder custom icon file (contains carriage return in filename, invalid on Windows)
 Icon?
+!Easydict/Resources/Icons/
 
 .sentryclirc
+
+# Python
+__pycache__/
+*.py[cod]
 
 # SwiftFormat 
 # https://github.com/nicklockwood/SwiftFormat?tab=readme-ov-file#xcode-build-phase
@@ -94,9 +90,6 @@ BuildTools/.build
 BuildTools/.swiftpm
 
 .tmp/
-
-# Ignore xcodeproj Package.resolved file, use xcworkspace Package.resolved instead (For CocoaPods
-*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # Ignore *.zip, *.app and *.dmg files generated during build or release process
 *.zip

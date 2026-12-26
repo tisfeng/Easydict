@@ -1,170 +1,84 @@
 ---
 name: git-commit
-description: Create staged-only Angular-style commits. Runs `git commit` by default, supports confirmation or preview-only requests, and writes bilingual local-language + separator + English commit messages for non-English users.
+description: 起草、创建（含大改动多提交拆分）或汇报 Angular-style 本地 Git 提交。用于明确的提交交付；分支集成使用 worktree-rebase-merge，不 push。
 ---
 
-# Git Commit Workflow
+# Git 提交流程
 
-Create accurate Angular-style Git commits from staged changes only.
+以经范围校验的 staged diff 创建单个或按职责拆分的多个本地提交（只读预览可用未暂存候选并标为草稿）。`<git-commit-skill-dir>` 指实际加载的本 Skill 目录。
 
-## Required Workflow
+不运行 `git push`、rebase、merge、`git reset` 或 `--no-verify`。
 
-1. Collect context:
-   - `git status`
-   - staged raw patch:
-     `GIT_PAGER=cat git --no-pager diff --staged --no-ext-diff --no-textconv --unified=5`
-   - `git branch --show-current`
-   - `git log --oneline -10`
-2. If the initial staged diff is empty, run `git add .` once, then re-run
-   `git status` and the staged raw patch command before continuing.
-3. If staged changes already existed, do not run `git add`; keep the commit
-   limited to the current staged scope.
-4. Stop if the staged diff is still empty after the single allowed `git add .`.
-   Ask the user to stage files first.
-5. Analyze the staged raw patch as the only source of truth. For a single path,
-   reuse the same command shape and append `-- <path>`.
-6. Draft the English commit message, then draft a matching local-language block
-   only when `{USR_PREFERRED_LANGUAGE}` is not English.
-7. Use default mode unless the user explicitly asks to confirm first, preview
-   only, generate only a message, draft only, or avoid committing.
-8. In default mode, or after approval in confirmation mode, execute exactly:
-   - Write the full actual commit message to `commit_message.txt`
-   - Run `git commit -F commit_message.txt`
-   - Remove `commit_message.txt` after a successful commit
+## 任务与模式
 
-## Commit Message Contract
+| 任务 | 行为边界 |
+| --- | --- |
+| 起草或预览 | 基于 staged 内容或获准候选返回单条或多批消息草稿，不修改 Git。 |
+| 创建提交 | 完成范围校验、确定单提交或多提交拆分、预览、暂存、提交与校验。 |
+| 汇报已有提交 | 读取指定提交或范围的真实消息与 `--shortstat`，不新建提交。 |
+| 推导分支名 | 只返回合规名称（按[统一分支命名](references/branch-naming.md)），不切换或创建分支。 |
 
-Resolve `{USR_PREFERRED_LANGUAGE}` from the first available source:
+- **仅命名/汇报**：只完成对应查询，未指定对象时先澄清。
+- **仅预览/只读**：不暂存、不提交；有 staged 内容仅用其起草，否则用获准候选。
+- **确认模式**：展示单条预览或完整拆分计划并等待批准；未获准前不暂存。
+- **默认模式**：明确调用本 Skill 或宿主已授权自动本地提交时，展示预览或完整拆分计划后执行。
+- **权限限制**：用户禁止提交、要求暂缓，或候选内容超出用户限制路径且无法隔离时立即停止，不自动暂存；明确限定路径且候选在授权范围内时，按限定路径暂存提交。
 
-1. Explicit language preference in the current request or conversation.
-2. Readable locale such as macOS `AppleLanguages`, POSIX `LC_ALL`,
-   `LC_MESSAGES`, `LANG`, `locale`, or Windows PowerShell culture output.
-3. The language the user is already using in the current conversation.
+## 范围与 Git 状态保护
 
-Treat English variants as English. English users get one English message block.
-Non-English users get the local-language block first, this exact 70-character
-separator, then the English block:
+1. 记录调用目录，用 `git rev-parse --show-toplevel` 定位仓库根目录（相对路径按调用目录解析）。
+2. 读取 `HEAD`、分支、`git status --short --untracked-files=all`、最近提交、staged/unstaged raw diff 与相关 untracked 文件，区分用户已有改动与本任务候选。
+3. 写入前复验 `HEAD`、索引与候选内容；遇冲突、归属不明或非预期漂移时停止，不覆盖、清理、`git reset` 或自动 amend。
+4. 获准后只执行一次选定暂存动作，核对 staged paths 与候选完全一致（不一致时停止，不用第二次 `git add` 补救，不创建空提交）：
 
-```text
-----------------------------------------------------------------------
-```
+| 场景 | 暂存动作 |
+| --- | --- |
+| 已有 staged 内容 | 不运行 `git add`，仅提交既有 staged 内容；超出请求范围时停止。 |
+| 显式交付、空索引、限定路径 | 一次 `git add -- <selected-paths>`。 |
+| 显式交付、空索引、未限定路径 | 未禁止暂存且非 staged-only 时，在根目录一次 `git add .`。 |
+| 宿主授权自动提交 | 一次 `git add -- <expected-commit-paths>`，禁止 `git add .`。 |
 
-Place one blank line before and after the separator. Do not add labels such as
-`Chinese:` or `English:`. The displayed message text must match
-`commit_message.txt` exactly, except for Markdown code fences.
+**多提交拆分模式的暂存要求**
 
-Use this structure for every language block:
+- 须在**初始索引为空**时执行（已有 staged 内容或局部暂存时停止保护，不混入也不 `git reset`）。
+- **禁用 `git add .`**，改为**每批在根目录各执行一次 `git add -- <group-paths>`**（宿主自动提交下各批并集须落在 `<expected-commit-paths>` 内）。
 
-```text
-type(scope): subject
+宿主自动提交前须已具备初始 `HEAD`、初始状态、允许路径与归属证据；若初始索引非空、出现非 Agent staged 内容或验证未通过，停止交付。
 
-First body paragraph explaining the current context or motivation.
+## 提交主流程
 
-Second body paragraph explaining the main change.
+### 单提交模式（默认）
 
-Third body paragraph explaining the result or impact.
+1. 读取[提交信息契约](references/commit-message.md)起草消息，并在回复中以 `text` 代码围栏展示完整待用消息（仅预览至此结束，确认模式等待批准）。
+2. 完成唯一暂存与范围复验后，用 `validate-commit-message.py --file - --mode ...` 校验消息（候选或内容变更时重新展示）。
+3. 运行 `git commit -F - <<'EOF'`，随后读取以下信息：
+   - `git rev-parse HEAD`
+   - `git show -s --format=%B HEAD`
+   - `git show --name-only --no-renames --format= HEAD`
+   - `git show --shortstat --format= HEAD`
+   - `git status --short`
+4. 核对 Git hook 的影响：
+   - 若 Git hook 改写提交信息导致与预览不一致，如实报告并停止，不自动 amend。
+   - 若 `git status --short` 或提交文件清单出现 hook 引入的范围外改动，明确报告额外路径，不自动 amend。
+5. 读取[统计与提交回执](references/reporting.md)按真实 Git 结果交付。
 
-Optional footer for breaking changes or special notes when applicable.
-```
+### 多提交拆分模式（仅大改动且多独立职责）
 
-- Use the narrowest accurate `type(scope): subject`.
-- Keep the title at or below 80 characters.
-- Write English subjects as imperative summaries starting with a lowercase
-  letter and no final period.
-- Write non-English subjects as concise target-language summaries without final
-  sentence punctuation.
-- Every language block must include exactly three natural body paragraphs.
-- The three body paragraphs must cover context, main change, and impact in
-  that order.
-- Keep each paragraph concise, usually 1-3 sentences.
-- Do not use labels such as `Problem:`, `Change:`, or `Summary:`.
-- Focus on behavior and intent rather than low-level implementation detail.
-- Keep non-English and English blocks aligned in meaning, paragraph count, and
-  paragraph order.
-- Use `!` and/or a `BREAKING CHANGE:` footer only for incompatible changes.
-  The footer never replaces the required three body paragraphs.
+- **宁合勿碎**：服务于同一目标的改动（含顺手小范围整理、源码、对应测试与直接配套文档/配置），只要一条提交信息能准确概括就保持 **1 个提交**，不按文件或按 `refactor`/`feat`/`test`/`docs` 类型机械切碎。
+  - 仅当体量较大且包含 **2 个及以上彼此独立、有单独审查或回滚价值的职责块**（如大范围独立前置重构 + 核心功能、多个独立模块/问题、或与功能无关的独立文档/配置改造），或用户明确要求时才拆分。
+- **粒度与顺序**：按文件级粗粒度聚合（通常 **2–4 个**高内聚提交，不拆 hunk），各批路径严格互斥。
+  - 同功能代码与对应测试、重命名新旧路径归入同组。
+  - 按依赖从上游到下游排序，确保每个中间提交语义完整。
+  - 若单文件混入范围外改动无法文件级隔离，停止说明。
 
-## Execution Rules
+**预览与逐批执行**
 
-- Do not run `git push`.
-- Do not describe unstaged or unrelated changes.
-- Treat a `git-commit` request as authorization to commit unless confirmation
-  mode was explicitly requested.
-- In confirmation mode, do not create `commit_message.txt` or run `git commit`
-  before explicit approval.
-- Write exactly the same message text into `commit_message.txt`, without
-  Markdown code fences.
-- Do not chain `git commit` together with message-file creation or cleanup in a
-  single shell command.
-- Treat `git commit` as the only step that needs repository write access.
-- If `git commit` fails with sandbox-style permission errors such as
-  `Operation not permitted` while creating `.git/index.lock`, immediately rerun
-  `git commit -F commit_message.txt` with the required escalation.
-- When the environment is known to block writes under `.git`, request the
-  needed escalation for `git commit` directly at the commit step.
-- If commit fails, keep `commit_message.txt` unless cleanup is clearly safe and
-  intentional.
-- In default mode, commit first, then report the commit hash and the actual
-  message text. In confirmation mode, show only the actual message text and
-  wait for approval.
-
-## Type Guidance
-
-Choose the narrowest commit type that matches the staged diff:
-
-- `feat`: introduce user-facing behavior or a new capability.
-- `fix`: correct a bug, regression, or broken behavior.
-- `docs`: update documentation only.
-- `style`: apply formatting or non-functional code style changes.
-- `refactor`: improve internal structure without changing behavior.
-- `perf`: improve performance or reduce resource usage.
-- `test`: add or adjust tests without changing production behavior.
-- `build`: change dependencies, packaging, or build configuration.
-- `ci`: update CI workflows or automation pipelines.
-- `chore`: make routine maintenance changes that do not fit another type.
-- `revert`: roll back a previous change.
-
-Choose `scope` from the touched module, feature, service, or component whenever
-possible. Prefer specific scopes such as `openai`, `screenshot`, or `settings`
-over broad labels like `app` or `misc`.
-
-## Examples
-
-English-only commit message:
-
-```text
-fix(screenshot): defer overlay capture until view appears
-
-Overlay capture started before the view hierarchy was stable, creating a startup race in screenshot translation. When layout was still settling, that early capture could trigger conflicts or crashes.
-
-Move screenshot capture out of the overlay initializer. Start it after the view appears and layout is ready so the capture path observes stable UI state.
-
-This restores stable screenshot translation startup. It also reduces layout timing risk without changing the user-facing capture flow.
-```
-
-Non-English bilingual commit message. Write these blocks and the separator to
-`commit_message.txt` in this order, without Markdown code fences:
-
-```text
-fix(screenshot): 推迟悬浮层截图直到视图出现后再执行
-
-悬浮层在视图层级尚未稳定时就启动截图，导致截图翻译启动阶段出现竞态。布局仍在变化时，过早截图可能触发布局冲突或崩溃。
-
-将截图操作从悬浮层初始化方法中移出。改为在视图出现且布局就绪后再开始截图，让截图流程读取稳定的 UI 状态。
-
-此修改恢复了截图翻译启动流程的稳定性。同时降低布局时序风险，并且不改变用户可见的截图流程。
-```
-
-```text
-----------------------------------------------------------------------
-```
-
-```text
-fix(screenshot): defer overlay capture until view appears
-
-Overlay capture started before the view hierarchy was stable, creating a startup race in screenshot translation. When layout was still settling, that early capture could trigger conflicts or crashes.
-
-Move screenshot capture out of the overlay initializer. Start it after the view appears and layout is ready so the capture path observes stable UI state.
-
-This restores stable screenshot translation startup. It also reduces layout timing risk without changing the user-facing capture flow.
-```
+1. 按[提交信息契约](references/commit-message.md)展示完整拆分计划（提交顺序、每组文件清单、每组完整消息草稿；只读至此结束，确认模式等待一次批准）。
+2. 记录初始 `HEAD`，按序对第 `i` 批执行：
+   1. 核对索引为空。
+   2. 单次 `git add -- <group-paths>`。
+   3. 用 `git diff --cached --name-only --no-renames` 核对索引与该组完全一致。
+   4. `validate-commit-message.py --file - --mode ...` 校验。
+   5. `git commit -F - <<'EOF'`。
+   6. 核对实际消息、文件清单与 `git status --short`。
+3. 任一批遇漂移、冲突、索引不符或 hook 改写/引入额外改动时立即停止后续批次，不自动 amend，按[统计与提交回执](references/reporting.md)汇总汇报。
