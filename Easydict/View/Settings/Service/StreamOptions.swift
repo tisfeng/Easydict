@@ -43,6 +43,15 @@ struct StreamOptions: View {
             )
         }
 
+        if let openAIService = service as? BaseOpenAIService,
+           openAIService.supportsOpenAIReasoningEffort {
+            StaticPickerCell(
+                titleKey: "service.configuration.reasoning_effort.title",
+                key: openAIService.openAIReasoningEffortKey,
+                values: OpenAIReasoningEffort.allCases
+            )
+        }
+
         if !(service is AIToolService) {
             PromptSettings(service: service)
             TranslationOptions(service: service)
