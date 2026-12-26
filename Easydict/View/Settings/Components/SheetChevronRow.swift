@@ -11,17 +11,17 @@ import SwiftUI
 
 // MARK: - SettingRowLabel
 
-/// Clean label with a primary title and optional secondary footnote description.
+/// Clean label with a primary title and optional secondary description.
 struct SettingRowLabel: View {
     let titleKey: LocalizedStringKey
     var subtitleKey: LocalizedStringKey?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(titleKey)
             if let subtitleKey {
                 Text(subtitleKey)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }

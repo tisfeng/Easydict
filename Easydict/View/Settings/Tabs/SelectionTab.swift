@@ -118,7 +118,7 @@ private struct IconTriggerConditionSheet: View {
                 }
             } footer: {
                 Text("setting.advance.auto_show_query_icon.condition.description")
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }
@@ -237,8 +237,6 @@ private struct SelectionAndReplacementSheet: View {
                     "setting.advance.enable_remove_books_excerpt_info",
                     isOn: $enableRemoveBooksExcerptInfo
                 )
-            } header: {
-                Text("setting.advance.header.text_selection_and_replacement")
             }
         }
         .formStyle(.grouped)

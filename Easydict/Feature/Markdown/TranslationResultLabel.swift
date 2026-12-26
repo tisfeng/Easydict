@@ -19,14 +19,21 @@ final class TranslationResultLabel: MarkdownLabel {
         // Work from a snapshot so paragraph edits preserve all inline rendering attributes.
         let rendered = NSAttributedString(attributedString: textStorage)
         let text = rendered.string as NSString
+        var previousHasText = false
+        let plainSpacing = markdownEnabled ? 0 : lineSpacing
         textStorage.beginEditing()
         text.enumerateSubstrings(
             in: NSRange(location: 0, length: text.length),
             options: [.byParagraphs, .substringNotRequired]
-        ) { _, _, paragraphRange, _ in
+        ) { _, contentRange, paragraphRange, _ in
             let original = rendered.attribute(.paragraphStyle, at: paragraphRange.location, effectiveRange: nil)
                 as? NSParagraphStyle ?? .default
             let style = original.mutableCopy() as! NSMutableParagraphStyle
+            // Preserve explicit blank lines and Markdown's own block spacing.
+            if previousHasText, contentRange.length > 0, plainSpacing > 0 {
+                style.paragraphSpacingBefore = plainSpacing
+            }
+            previousHasText = contentRange.length > 0
             guard style.alignment != .center else { return }
             let isCode = rendered.attribute(.markdownCodeBlock, at: paragraphRange.location, effectiveRange: nil)
                 as? Bool ?? false
