@@ -20,7 +20,7 @@
 2. **逐项推进**：
    - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。
    - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 历史分诊。
-   - 按 [PR 流程](pr-workflow.md) 处理分支更新、冲突修复、主动修复、独立复审、审查线程（见 [outreach.md](outreach.md#审查线程处理)）、技术邀审与低风险合并。
+   - 按 [PR 流程](pr-workflow.md) 处理 `conflictReady` 续办、分支更新、冲突修复、主动修复、独立复审、审查线程（见 [outreach.md](outreach.md#审查线程处理)）、技术邀审与低风险合并。
    - 按[发布跟进](#发布跟进)核对已合并 PR 与 `fixed in next release` 状态，并按[邮件补漏](#gmail-邮件补漏)同步 Gmail。
 3. **收尾与台账**：
    - 确认状态与回执后调用 `flow` `{"op":"end","id":"本轮 id","completed":true,"handled":[…]}`（仅全部处理完毕传 `true`，失败传 `false`）；事件批次完成后监听器才向中转确认 `/ack`。

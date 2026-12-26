@@ -15,6 +15,7 @@
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
   - 自动维护中 2 小时内刚同步的非 P0 项进入 `cooldown`；结果不明用 `check-branch` 对账。更新后作废旧验收，复用原审查对话复查新 CI 与线程。
+- **待验证冲突续办**：每轮按 `flow status` 的 `conflictReady` 从最早积压项推进，优先复用 `developmentThread` 并核实原开发绑定；独立复审对话不得接手开发。同步最新 head 与 dev tip 后重新运行 `conflict-plan`，不能复用旧分类。旧隔离要求按信任矩阵逐项重评，外部来源本身不构成风险。静默时段可准备候选和静态检查，普通时段有空位时至少推进一个到期项至派工、验证或推送。没有可推进项时记录每项仍缺的条件和下次复查时间，不能仅以旧回执、UI 标签或扫描完成代替处理。队列只供选取，写前照常复核权限与保护。
 - **冲突修复（标准 Git Merge + 保护边界 + CAS 推送）**：
   - 收件箱及派发的独立开发对话拥有常设授权，可在验证与独立复审通过后普通推送至原 PR 非默认分支（含允许维护者修改的 fork）。
   - 先在独立任务工作树拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
