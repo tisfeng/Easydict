@@ -2,6 +2,7 @@
 //  OCRStreamingTests.swift
 //  EasydictTests
 //
+//  Created by BOXI CHEN on 2026/11/11.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -20,7 +21,7 @@ struct OCRStreamingTests {
 
     @Test("Original text is available before recognition completes; final text stays authoritative")
     func incrementalSource() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -41,7 +42,7 @@ struct OCRStreamingTests {
         "typing", "clear", "image", "action", "language", "model",
     ])
     func changedInputWins(change: String) async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -64,7 +65,7 @@ struct OCRStreamingTests {
 
     @Test("A newer screenshot keeps its own stream and completion")
     func replacementRequest() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         let old = ControlledOCRService(), current = ControlledOCRService()
         var previews: [String] = [], oldFinished = false, currentFinished = false
         manager.ocrAndDetectText(using: old, progress: { previews.append($0) }) { _, _ in oldFinished = true }
@@ -81,7 +82,7 @@ struct OCRStreamingTests {
 
     @Test("A stream error preserves visible partial text and reports failure")
     func failedStream() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var finished = false
         manager
             .ocrAndDetectText(using: service, progress: { _ in }) { _, error in #expect(error != nil); finished = true }
@@ -95,7 +96,7 @@ struct OCRStreamingTests {
 
     @Test("Ordinary OCR still completes once without intermediate previews")
     func ordinaryOCR() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: SingleResultOCRService(), progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -106,7 +107,7 @@ struct OCRStreamingTests {
 
     @Test("Closed original formulas render while later formulas are incomplete, preserving source and manual editing")
     func originalFormulaPreviewDuringStream() async throws {
-        let configuration = MyConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
+        let configuration = AppConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
         configuration.enableMarkdownRendering = true
         defer { configuration.enableMarkdownRendering = originalPreference }
         let view = QueryInputView(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
@@ -145,7 +146,7 @@ struct OCRStreamingTests {
     @Test("Leading whitespace does not replace the original source before content arrives")
     func leadingWhitespace() async throws {
         let model = await makeModel(); model.inputText = "previous text"
-        let manager = DetectManager(model: model), service = ControlledOCRService()
+        let manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -169,7 +170,7 @@ struct OCRStreamingTests {
         let model = session.model
         model.ocrImage = NSImage(size: .init(width: 2, height: 2))
         model.actionType = .ocrQuery
-        let manager = session.detector
+        let manager = session.ocr
         let service = ControlledOCRService()
         var completed = false
         manager.ocrAndDetectText(using: service, progress: { _ in }) { _, _ in completed = true }

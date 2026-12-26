@@ -28,11 +28,20 @@ function audioSource(link, href) {
 }
 
 function playAudio(source) {
-  if (!source) {
-    return;
+  if (!source) return;
+  try {
+    var audio = new Audio(source);
+    window.__mdictAudio = audio;
+    var playback = audio.play();
+    if (playback) playback.catch(reportAudioFailure);
+  } catch (error) {
+    reportAudioFailure(error);
   }
-  window.__mdictAudio = new Audio(source);
-  window.__mdictAudio.play();
+}
+
+function reportAudioFailure(error) {
+  // Avoid logging the resource URL or its encoded payload.
+  console.warn('[mdict-audio]', error && error.name);
 }
 
 function handleAnchorLink(link, href) {

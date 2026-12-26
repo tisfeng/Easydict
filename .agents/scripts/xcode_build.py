@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Build or test Easydict Debug products with isolated DerivedData and shared CAS."""
+"""Build or test Easydict products with isolated DerivedData and shared CAS."""
 
 from __future__ import annotations
 
-import math, os, re, subprocess, sys, time
+import json, math, os, re, subprocess, sys, time
+from contextlib import ExitStack
 from pathlib import Path
 
 import xcode_packages as packages
+import xcode_verification as verification
 
-ACTIONS = {"build", "test", "build-for-testing", "test-without-building", "prune"}
+ACTIONS = {"verify", "release-build", "build", "test", "build-for-testing", "test-without-building", "prune"}
 FORBIDDEN_OPTIONS = {"-configuration", "-derivedDataPath", "-project", "-workspace", "-scheme", "build", "test", "build-for-testing", "test-without-building", "clean", "archive", "install", "installhdrs", "installsrc", "analyze"}
 CAS_LIMIT_RE = re.compile(r"^(0|[1-9][0-9]*)[KMGT]?$")
 CACHE_METRIC_RE = re.compile(rb"^note: (\d+ hits? / \d+ cacheable tasks?(?: \(\d+%\))?)")
@@ -59,9 +61,32 @@ def validate_cas_limit(raw: str, *, allow_empty: bool = False) -> str:
     raise ValueError(f"Invalid COMPILATION_CACHE_LIMIT_SIZE: {raw!r}.")
 
 
+def verify_settings(plan: str) -> list[str]:
+    return ["CODE_SIGNING_ALLOWED=NO", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=",
+            "CODE_SIGN_STYLE=Manual", "-onlyUsePackageVersionsFromResolvedFile", "-testPlan", plan]
+
+
+def sync_localizations(worktree: Path, derived_data: Path, configuration: str) -> None:
+    build = derived_data / "Build"
+    name = "Easydict-debug" if configuration == "Debug" else "Easydict"
+    binary = build / "Products" / configuration / f"{name}.app/Contents/MacOS" / name
+    architectures = subprocess.check_output(["xcrun", "lipo", "-archs", binary], text=True).split()
+    inputs = []
+    # Use the built architectures and current source map, not obsolete incremental outputs.
+    for arch in architectures:
+        objects = build / "Intermediates.noindex/Easydict.build" / configuration / "Easydict.build/Objects-normal" / arch
+        sources = json.loads((objects / "Easydict-OutputFileMap.json").read_text())
+        inputs.extend(objects / (Path(source).stem + ".stringsdata") for source in sources if source)
+    if not inputs:
+        raise ValueError("No Easydict localization inputs found.")
+    # Swift compiler output alone does not cover legacy NSLocalizedString calls.
+    subprocess.run(["xcrun", "xcstringstool", "sync", worktree / "Easydict/App/Localizable.xcstrings",
+                    "--skip-marking-strings-stale", "--stringsdata", *inputs], check=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    usage = "Usage: .agents/scripts/xcode-build.sh {build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
+    usage = "Usage: .agents/scripts/xcode-build.sh {verify|release-build|build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
     if not args:
         return _fail(usage)
     action, rest = args[0], args[1:]
@@ -70,6 +95,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if action not in ACTIONS:
         return _fail(usage)
+
+    release = action == "release-build"
+    verify = action == "verify"
+    if (release or verify) and os.getenv("XCODE_XCCONFIG_FILE"):
+        return _fail("Unset XCODE_XCCONFIG_FILE for fixed verification and Release settings.")
+    filters = []
+    force = verify and rest[:1] == ["--force"]
+    if force:
+        rest = rest[1:]
+    if release:
+        if rest:
+            return _fail("release-build only supports an isolated unsigned build.")
+        action = "build"
+        rest = ["CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "SENTRY_DISABLE_AUTO_UPLOAD=true", "-onlyUsePackageVersionsFromResolvedFile"]
+    if verify:
+        if rest[:2] in (["-testPlan", "Default"], ["-testPlan", "LocalEnvironment"]):
+            plan, rest = rest[1], rest[2:]
+        else:
+            plan = "Default"
+        try:
+            timeout = float(os.getenv("EASYDICT_VERIFY_WAIT_SECONDS", "600"))
+            if not math.isfinite(timeout) or timeout < 0:
+                raise ValueError
+        except ValueError:
+            return _fail("EASYDICT_VERIFY_WAIT_SECONDS must be finite and non-negative.")
+        if any(not re.fullmatch(r"-only-testing:EasydictTests/[^\s/]+(?:/[^\s/]+)*", item) for item in rest):
+            return _fail("verify accepts [--force] [-testPlan Default|LocalEnvironment] and -only-testing:EasydictTests/…")
+        if os.getenv("EASYDICT_RELEASE_PACKAGING") == "YES":
+            return _fail("Verification requires Format and Lint.")
+        filters = rest
+        action = "test" if filters else "build-for-testing"
+        settings = verify_settings(plan)
+        rest = settings + filters
 
     script_dir = Path(__file__).resolve().parent
     worktree_raw = Path(os.path.abspath(str(script_dir.parents[1])))
@@ -99,6 +157,8 @@ def main(argv: list[str] | None = None) -> int:
 
     derived_override = os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH")
     derived_data = Path(derived_override) if derived_override else agent_root / packages.checkout_dir_name(worktree)
+    if release:
+        derived_data = derived_data.with_name("release-" + derived_data.name)
     cache_path = Path(os.environ.get("EASYDICT_AGENT_CAS_PATH") or (Path.home() / "Library/Caches/Easydict/CompilationCache.noindex"))
     if not derived_data.is_absolute() or not cache_path.is_absolute():
         return _fail("DerivedData and CAS overrides must be absolute paths.")
@@ -126,13 +186,55 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         return _fail(str(error))
 
-    options = ["-project", "Easydict.xcodeproj", "-scheme", "Easydict", "-configuration", "Debug", "-derivedDataPath", str(derived_data)]
+    configuration = "Release" if release else "Debug"
+    options = ["-project", "Easydict.xcodeproj", "-scheme", "Easydict", "-configuration", configuration, "-derivedDataPath", str(derived_data)]
     builds_products, cache_summary, started = action != "test-without-building", "reusing test products", time.monotonic()
-    derived_data.mkdir(parents=True, exist_ok=True)
     try:
-        with packages.checkout_lock(derived_data) as lock:
+        with ExitStack() as stack:
+            key = verification.fingerprint(worktree, settings) if verify else None
+            shared = None
+            if key:
+                try:
+                    shared = verification.receipt_path(worktree, key)
+                    if not filters or force:
+                        waited = stack.enter_context(verification.reserve(shared, timeout))
+                        if waited and key != verification.fingerprint(worktree, settings):
+                            return _fail("Build inputs changed while waiting. Rerun verify.")
+                        if not force and verification.matches(shared, key):
+                            print(f"Reused Debug build evidence {key[:12]} (no build or tests run).\n"
+                                  f"Project warnings: 0\nVerification: {time.monotonic() - started:.2f}s", file=sys.stderr)
+                            return 0
+                except TimeoutError as error:
+                    print(error, file=sys.stderr)
+                    return 75
+                except OSError as error:
+                    print(f"Verification cache unavailable, building locally: {error}", file=sys.stderr)
+                    shared = None
+
+            derived_data.mkdir(parents=True, exist_ok=True)
+            lock = stack.enter_context(packages.checkout_lock(derived_data))
             packages.record_checkout_metadata(derived_data, worktree)
+            ui = derived_data / ".verified-ui"
+            ui_key = verification.ui_key(worktree) if action == "build" and not rest else None
+            local = derived_data / ".verified-products"
+            spec = None
+            if key and shared and not force and filters and local.is_file() and verification.matches(shared, key):
+                stamp = verification.products_stamp(derived_data)
+                receipt = key + str(worktree) + (stamp or "")
+                # Plain test may leave an older xctestrun behind. Only build-for-testing owns it.
+                direct = stamp and verification.matches(local, "direct:" + receipt)
+                if direct or (stamp and verification.matches(local, receipt)):
+                    action, builds_products = "test-without-building", False
+                    cache_summary = "reusing verified test products"
+                    if direct:
+                        spec = verification.run_spec(derived_data, plan)
+                    print(f"Reused Debug build evidence {key[:12]}. Project warnings: 0", file=sys.stderr)
+            checked = time.monotonic()
             if builds_products:
+                verification.discard(local)
+                verification.discard(ui)
+                if force and shared:
+                    verification.discard(shared)
                 packages.prewarm(derived_data.resolve(), agent_root, lockfile)
             if not derived_override and prune_days > 0:
                 packages.prune_derived_data(agent_root, worktree, current_directory=derived_data, max_age_days=prune_days, lockfile=lockfile, throttle_seconds=3600.0)
@@ -156,6 +258,17 @@ def main(argv: list[str] | None = None) -> int:
 
             metrics, project_warnings, seen_project, other_warnings, seen_other = None, [], set(), [], set()
             is_tty, out_buf = sys.stdout.isatty(), sys.stdout.buffer
+            if action in ("test", "test-without-building"):
+                results = derived_data / "Logs/Test"
+                previous = set(results.glob("*.xcresult"))
+                if spec:
+                    results.mkdir(parents=True, exist_ok=True)
+                    result_bundle = results / f"verify-{time.time_ns()}.xcresult"
+                    options = ["-xctestrun", str(spec), "-destination", "platform=macOS,arch=" + os.uname().machine,
+                               "-resultBundlePath", str(result_bundle)]
+                    rest = filters
+                    print(f"Running verified test plan directly: {spec.name}", file=sys.stderr)
+            prepared = time.monotonic()
             with subprocess.Popen(["xcodebuild", action, *options, *rest], cwd=worktree, pass_fds=(lock.fileno(),), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 for line in process.stdout:
                     out_buf.write(line)
@@ -168,7 +281,64 @@ def main(argv: list[str] | None = None) -> int:
                 out_buf.flush()
                 status = process.wait()
 
+            finished = time.monotonic()
+            # A failed test assertion does not contradict a successful compile.
+            test_failure = False
+            if filters or (action == "test" and status):
+                try:
+                    nodes = verification.read_tests(set(results.glob("*.xcresult")) - previous)
+                    cases = list(verification.test_cases(nodes))
+                    test_failure = any(result == "Failed" for _, result in cases)
+                    if filters:
+                        print(f"Tests passed: {sum(r == 'Passed' for _, r in cases)}, "
+                              f"skipped: {sum(r == 'Skipped' for _, r in cases)}", file=sys.stderr)
+                        problems = verification.check_filters(cases, filters)
+                        if problems:
+                            print("\n".join(problems), file=sys.stderr)
+                            status = status or 1
+                except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
+                    print(f"Could not confirm test execution: {error}", file=sys.stderr)
+                    status = status or 1
+            if builds_products and not release and (project_warnings or (process.returncode and not test_failure)):
+                if verify and key:
+                    verification.discard(verification.receipt_path(worktree, key))
+                elif not verify:
+                    for failed_plan in ("Default", "LocalEnvironment"):
+                        failed_key = verification.fingerprint(worktree, verify_settings(failed_plan))
+                        if failed_key:
+                            verification.discard(verification.receipt_path(worktree, failed_key))
+            if builds_products and status == 0 and not project_warnings:
+                try:
+                    sync_localizations(worktree, derived_data, configuration)
+                except subprocess.CalledProcessError as error:
+                    return _fail(f"Localizable.xcstrings sync failed (exit {error.returncode}).")
+                except (OSError, ValueError) as error:
+                    return _fail(f"Cannot sync Localizable.xcstrings: {error}")
+            if key and status == 0 and key != verification.fingerprint(worktree, settings):
+                print("Build inputs changed during verification. Rerun verify.", file=sys.stderr)
+                return 1
+            if ui_key and status == 0 and not project_warnings:
+                stamp = verification.products_stamp(derived_data, app_only=True)
+                if ui_key != verification.ui_key(worktree):
+                    return _fail("Debug inputs changed during build. Rerun build.")
+                if stamp:
+                    try:
+                        verification.publish(ui, ui_key + stamp)
+                    except OSError as error:
+                        print(f"Cannot record UI build: {error}", file=sys.stderr)
+            if key and shared and builds_products and status == 0 and not project_warnings:
+                try:
+                    verification.record_build(shared)
+                    stamp = verification.products_stamp(derived_data)
+                    if stamp:
+                        prefix = "direct:" if action == "build-for-testing" else ""
+                        verification.publish(local, prefix + key + str(worktree) + stamp)
+                    print(f"Recorded Debug build evidence {key[:12]}.", file=sys.stderr)
+                except OSError as error:
+                    print(f"Could not cache verification: {error}", file=sys.stderr)
             elapsed = int(time.monotonic() - started)
+            print(f"Lookup: {checked-started:.2f}s, preparation: {prepared-checked:.2f}s, "
+                  f"xcodebuild: {finished-prepared:.2f}s, recording: {time.monotonic()-finished:.2f}s", file=sys.stderr)
             print(f"Compilation cache: {metrics or 'no metrics reported'}", file=sys.stderr)
             if builds_products:
                 print(f"Project warnings: {len(project_warnings)}", file=sys.stderr)

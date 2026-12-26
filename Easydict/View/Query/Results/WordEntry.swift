@@ -2,6 +2,7 @@
 //  WordEntry.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -23,9 +24,9 @@ struct WordEntry: Equatable {
             lines.append(.inflections(name: form.name, words: form.words))
         }
         for (title, parts) in [
-            (NSLocalizedString("synonyms", comment: ""), word.synonyms),
-            (NSLocalizedString("antonyms", comment: ""), word.antonyms),
-            (NSLocalizedString("collocation", comment: ""), word.collocation),
+            (NSLocalizedString("query.dictionary.synonyms", comment: ""), word.synonyms),
+            (NSLocalizedString("query.dictionary.antonyms", comment: ""), word.antonyms),
+            (NSLocalizedString("query.dictionary.collocation", comment: ""), word.collocation),
         ] {
             guard let parts, !parts.isEmpty else { continue }
             lines.append(.heading(title))

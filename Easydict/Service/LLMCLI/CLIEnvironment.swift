@@ -2,6 +2,7 @@
 //  CLIEnvironment.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/04.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -195,4 +196,43 @@ final class CLIExecutableLocator: @unchecked Sendable {
     private let fallbackPaths: [String]
     private let cacheLock = NSLock()
     private var cachedPath: String?
+}
+
+// MARK: - CLIACPSandbox
+
+/// Isolated temporary directory tree owned by one ACP daemon lifetime.
+struct CLIACPSandbox: Sendable {
+    let root: URL
+    let workingDirectory: URL
+    let directories: [String: URL]
+
+    static func make(prefix: String, subdirectories: [String] = []) throws -> CLIACPSandbox {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        let working = root.appendingPathComponent("work", isDirectory: true)
+        var extra: [String: URL] = [:]
+        var toCreate = [root, working]
+        for name in subdirectories {
+            let dir = root.appendingPathComponent(name, isDirectory: true)
+            extra[name] = dir
+            toCreate.append(dir)
+        }
+        do {
+            for directory in toCreate {
+                try FileManager.default.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700]
+                )
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: root)
+            throw error
+        }
+        return CLIACPSandbox(root: root, workingDirectory: working, directories: extra)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: root)
+    }
 }

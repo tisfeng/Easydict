@@ -2,6 +2,7 @@
 //  QueryWindowPlacement.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -91,7 +92,7 @@ final class QueryWindowPlacement {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
 
     private var screen: NSScreen? { QueryWindowGeometry.screen(at: lastPoint) }
 }

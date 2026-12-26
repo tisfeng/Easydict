@@ -120,8 +120,8 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         guard !request.text.isEmpty else { return }
         stop()
         isPlaying = true
-        let defaultType = MyConfiguration.shared.defaultTTSServiceType
-        let preferYoudao = MyConfiguration.shared.preferYoudaoTTSForEnglishWord
+        let defaultType = AppConfiguration.shared.defaultTTSServiceType
+        let preferYoudao = AppConfiguration.shared.preferYoudaoTTSForEnglishWord
         task = Task { [weak self] in
             let primary = service ?? QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue)
             if let primary, primary.serviceType() != .apple || audioURL?.isEmpty == false {

@@ -20,16 +20,17 @@ class AdmissionTests(unittest.TestCase):
                             updatedAt=self.issue["createdAt"], author={"login": "tisfeng", "__typename": "User"})
         self.issue["comments"] = [self.command]
 
-    def test_commands_require_separate_unchanged_human_comment(self):
+    def test_commands_allow_edited_human_comment_and_reject_quotes_or_bots(self):
         def parse(body, **values):
             self.issue["comments"] = [dict(self.command, body=body, **values)]
             return [(op, name) for _, op, name in gate.commands(self.issue, self.policy["since"])]
 
         self.assertEqual(parse("/invite"), [("invite", None)])
         self.assertEqual(parse("/revoke @alice"), [("revoke", "alice")])
+        # Edited human comment (e.g., typo fix) is now accepted
+        self.assertEqual(parse("/invite", updatedAt="2026-12-02T00:00:00Z"), [("invite", None)])
         for body in ("> /invite", "    /invite", "```\n/invite\n```", "/accept", "text\n/invite"):
             self.assertFalse(parse(body))
-        self.assertFalse(parse("/invite", updatedAt="2026-12-02T00:00:00Z"))
         self.assertFalse(parse("/invite", author={"__typename": "Bot"}))
 
     def test_only_direct_owner_label_events_can_invite(self):

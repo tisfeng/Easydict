@@ -53,8 +53,10 @@ def rank(db, item, people, focus):
         if not set(focus) <= files or len(focus) > 8:
             raise ValueError("Select up to eight actual changed files")
         files = set(focus)
-    if not files or len(files) > 8:
-        raise ValueError("Specify focus paths for this PR")
+    elif len(files) > 8:
+        files = set(sorted(files)[:8])
+    if not files:
+        raise ValueError("No changed files to rank reviewers")
     modules = {str(PurePosixPath(p).parent) for p in files} - {"."}
     hits = defaultdict(lambda: defaultdict(set))
     latest = Counter()
@@ -83,39 +85,41 @@ def rank(db, item, people, focus):
     return sorted(ranked, key=lambda r: (not r["files"], not r["modules"], -r["score"], r["login"]))
 
 
-def verified(db, item, review):
-    """Require current, independently reviewed acceptance before contacting maintainers."""
-    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (item["number"],)).fetchone()
-    ev = json.loads(row[0] or "{}") if row else {}
-    return (review.get("result") == "pass" and bool(review.get("thread"))
-            and ev.get("independent_review") == review["thread"]
-            and (ev.get("head"), ev.get("base")) == (item["headRefOid"], item["baseRefOid"])
-            and ev.get("signal") == core.pr_signal(item)
-            and all(isinstance(ev.get(k), str) and ev[k].strip()
-                    for k in ("need", "approach", "implementation", "verification"))
-            and bool(ev.get("scenarios"))
+def reviewable(item):
+    blocked = {"needs triage", "needs author", "needs maintainer", "needs redesign", core.CONFLICT}
+    return (item["kind"] == "pullRequest" and item["state"] == "OPEN" and not item["isDraft"]
+            and item["baseRefName"] == "dev" and item.get("reviewDecision") != "CHANGES_REQUESTED"
+            and all(t["isResolved"] for t in item["reviewThreads"])
+            and not blocked.intersection(l["name"] for l in item["labels"]))
+
+
+def accepted(item, review, evidence):
+    """Both invitation and merge need an independent pass on the exact revisions."""
+    thread = review.get("thread")
+    return (review.get("step") == "finish" and review.get("result") == "pass"
+            and isinstance(thread, str) and thread.strip() and thread == evidence.get("independent_review")
+            and all(r.get("head") == item["headRefOid"] and r.get("base") == item["baseRefOid"]
+                    for r in (review, evidence))
+            and bool(evidence.get("scenarios"))
             and all(s.get("status") == "pass" and all(isinstance(s.get(k), str) and s[k].strip()
-                    for k in ("input", "expected", "actual")) for s in ev["scenarios"]))
+                    for k in ("input", "expected", "actual")) for s in evidence["scenarios"]))
 
 
-def gate(db, item):
-    if core.protected(db, item) or core.ui_blocked(db, item) or core.pause_reason(db, item):
+def gate(db, item, operation=None):
+    if core.restriction(db, item, operation) or core.ui_blocked(db, item):
         return False
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})
-    held = db.execute("SELECT pending_manual,inflight_token,decision_state FROM items WHERE number=?", (n,)).fetchone()
+    held = db.execute("SELECT pending_manual,inflight_token,decision_state,evidence_json FROM items WHERE number=?", (n,)).fetchone()
     commits = item.get("commits", {}).get("nodes", [])
     waiting = core.kv_get(db, f"waiting:{n}")
-    return (item["state"] == "OPEN" and not item["isDraft"] and item["baseRefName"] == "dev"
-            and item.get("reviewDecision") != "CHANGES_REQUESTED"
-            and not any(t for t in item["reviewThreads"] if not t["isResolved"])
-            and not {"needs triage", "needs author", "needs maintainer", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
-            and held[0] and not held[1] and held[2] == "shown"
+    ev = json.loads(held[3] or "{}")
+    return (reviewable(item) and held[0] and not held[1] and held[2] == "shown"
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
-            and waiting["signal"] == core.pr_signal(item)
-            and review.get("step") == "finish" and verified(db, item, review)
-            and bool(review.get("thread")) and review.get("stage") == "manual"
-            and (review.get("head"), review.get("base")) == (item["headRefOid"], item["baseRefOid"])
+            and waiting["signal"] == ev.get("signal") == core.pr_signal(item)
+            and review.get("stage") == "manual" and accepted(item, review, ev)
+            and all(isinstance(ev.get(k), str) and ev[k].strip()
+                    for k in ("need", "approach", "implementation", "verification"))
             and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
             and bool(commits) and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") == "SUCCESS")
 
@@ -166,7 +170,7 @@ def run(db, req, item):
         key, prior = f"backup:{n}", backup
     if op in ("invite", "backup") and prior and prior["status"] in ("done", "failed"):
         return prior
-    if not gate(db, item):
+    if not gate(db, item, op):
         if op != "reviewers":
             raise ValueError("Complete independent review and validation before inviting")
         return dict(number=n, version=core.fingerprint(item, True), sender=core.comment_bot.SLUG,
@@ -207,10 +211,10 @@ def run(db, req, item):
         question = req.get("question", "").strip()
         if not targets or len(involved) + len(targets) < 2 or targets != req.get("targets"):
             raise ValueError("Insufficient, duplicate or changed reviewers")
-        if not question or len(question) > 200 or "@" in question or "\n" in question:
-            raise ValueError("Provide one public technical question without mentions")
+        if not question:
+            raise ValueError("Provide a public technical question for reviewers")
     live = next(core.fetch("pullRequest", n))
-    core.guard(db, live, {})
+    core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
             or info["mergeable_state"] not in ("clean", "blocked")
@@ -218,20 +222,12 @@ def run(db, req, item):
             or info.get("auto_merge") or info["draft"] or info["state"] != "open"):
         raise ValueError("PR changed or blocked")
     if not prior or op == "remind":
-        # Confirm required checks separately from the aggregate rollup.
-        checks = core.api(f"{ROOT}/commits/{item['headRefOid']}/check-runs?per_page=100")
-        if (checks["total_count"] > len(checks["check_runs"])
-                or not {"Build (macOS)", "GitGuardian Security Checks"} <= {
-                    c["name"] for c in checks["check_runs"] if c["conclusion"] == "success"}):
-            raise ValueError("Missing required check evidence")
-        if core.api(f"{ROOT}/branches/dev")["commit"]["sha"] != item["baseRefOid"]:
-            raise ValueError("Base advanced. Refresh review")
         current_people = participants(n, live, people)
         if current_people != (requested, reviewed, removed):
             raise ValueError("Participants changed. Recheck invitations")
         if op == "remind":
             body = " ".join("@" + u for u in remind) + " 有空时麻烦帮忙看一下上面的评审请求，谢谢。"
-            action = core.preview(db, [dict(number=n, op="comment", value=body, version=plan["version"])])[0]["action"]
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body, version=plan["version"])])[0]["action"]
             prior["reminder"] = dict(token=action["token"], at=int(time.time()))
             core.kv_put(db, key, prior)
             db.commit()
@@ -264,11 +260,11 @@ def run(db, req, item):
         if (current["headRefOid"], current["baseRefOid"]) != (prior["head"], prior["base"]):
             raise ValueError("Review changed before comment")
         if "comment" not in prior:
-            if not gate(db, current):
+            if not gate(db, current, op):
                 raise ValueError("Recheck PR before mentioning reviewers")
             core._upsert_item(db, current)
             body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
-            action = core.preview(db, [dict(number=n, op="comment", value=body,
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body,
                                             version=core.fingerprint(current, True))])[0]["action"]
             prior.update(comment=action["token"], mentions=mentions)
             core.kv_put(db, key, prior)

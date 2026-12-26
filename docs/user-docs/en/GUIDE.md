@@ -20,7 +20,25 @@ Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.c
 | Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
 | Show mini window | `Option + F` | Open the mini query window |
 
-Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot → More Shortcuts.
+### Restore a shortcut
+
+Use the default combinations in the table above and in [In-app shortcuts](#in-app-shortcuts) to
+restore a shortcut you changed. Click its shortcut field and press the default combination.
+Return to query and Shift + Return to insert a new line are built into the query input.
+
+- **Settings → Translation** has **Type to Translate**, **Translate Selection**, and **Translate Clipboard Contents**.
+  Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
+- **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
+  Open **More Shortcuts** on that page for **Screenshot OCR**, **Clipboard OCR**, and **Show OCR Window**.
+
+Seven global actions have no default shortcut: **Translate Clipboard Contents**, **Toggle Selection Translation**,
+**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Clipboard OCR**, and
+**Show OCR Window**. The in-app action **Replace newline with space** also has no default shortcut.
+
+To restore any of these eight actions, click the clear button at the right end of its shortcut field.
+
+If another Easydict action already uses the combination you want, clear or reassign that action
+first. Then record the combination for the action you are restoring.
 
 ## Permissions
 
@@ -81,6 +99,40 @@ Active when an Easydict window is focused:
 - **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
 
 ## Advanced usage
+
+### Command line tool
+
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**.
+macOS may ask for administrator authorization. The HTTP server can stay off. Turning the
+switch off removes the command and leaves Easydict installed. Updates keep working as long
+as the app location and link target stay the same.
+
+Try these commands in Terminal. Replace `example.png` with the path to your image.
+
+```sh
+edict --version
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict polish "This sentence need better grammar."
+edict ocr example.png --translate --to zh-Hans
+edict speak "Hello, world!"
+edict services --enabled
+edict query "hello"
+```
+
+The switch creates symbolic links at `/usr/local/bin/easydict` and the short alias `/usr/local/bin/edict`. `translate` prints the translation in Terminal. `query` opens the lookup window.
+Run `edict --help` or `edict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
+
+For manual setup, run the following command if Easydict is in Applications and you can write to `/usr/local/bin`. It leaves any existing file or link in place.
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
+```
 
 ### URL scheme and PopClip
 

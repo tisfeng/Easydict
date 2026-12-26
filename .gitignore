@@ -15,6 +15,7 @@ Easydict-debug.local.xcconfig
 ## compatibility with Xcode 3 and earlier (ignoring not required starting Xcode 4)
 build/
 DerivedData/
+*.profraw
 *.moved-aside
 *.pbxuser
 !default.pbxuser
@@ -75,6 +76,7 @@ node_modules/
 
 # macOS Finder custom icon file (contains carriage return in filename, invalid on Windows)
 Icon?
+!Easydict/Resources/Icons/
 
 .sentryclirc
 
