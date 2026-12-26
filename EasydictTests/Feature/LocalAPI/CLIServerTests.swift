@@ -337,7 +337,7 @@ struct CLIServerTests {
         defer { server.stop() }
         try #require(server.start())
 
-        for name in ["Polishing", "Doubao", "DeepL"] {
+        for name in ["Polishing", "Doubao", "QwenMT", "DeepL"] {
             let payload = CLIAIToolPayload(text: "Hello", sourceLanguage: "en", serviceType: name, stream: false)
             let response = try sendRequest(CLIRequest(cmd: .summary, aiTool: payload), to: socketPath)
             #expect(response.error?.code == .unsupportedService)

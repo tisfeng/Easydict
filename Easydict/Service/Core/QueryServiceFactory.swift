@@ -135,6 +135,7 @@ final class QueryServiceFactory {
         .init(.youdao, YoudaoService.self, "service.youdao.name", apiKeyRequirement: .none),
         .init(.openAI, OpenAIService.self, "service.openai.name"),
         .init(.qianfan, QianfanService.self, "service.qianfan.name"),
+        .init(.qwenMT, QwenMTService.self, "service.qwen_mt.name"),
         .init(.deepSeek, DeepSeekService.self, "service.deepseek.name"),
         .init(.groq, GroqService.self, "service.groq.name"),
         .init(.zhipu, ZhipuService.self, "service.zhipu.name"),

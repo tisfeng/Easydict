@@ -218,6 +218,9 @@ public class StreamService: QueryService {
     /// runs on a user-selected `StreamService` provider.
     var overrideChatMessageBuilder: ((ChatQueryParam) -> [ChatMessage])?
 
+    /// Dedicated translation providers return literal content.
+    var preservesResponseContent: Bool { false }
+
     /// Service availability is independent of the currently selected model.
     var acceptsOCRImages: Bool { true }
 

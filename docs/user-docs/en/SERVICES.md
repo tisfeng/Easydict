@@ -33,6 +33,7 @@ The Services settings use these access types:
 | --- | --- | --- |
 | Built-in AI | Built in | Enabled by default and ready to use. |
 | OpenAI, DeepSeek, Groq, Zhipu AI, MiniMax, Tencent TokenHub, Gemini, Claude, Baidu Qianfan | User key | Enter the provider’s API key and choose a model available to your account. Qianfan uses the Chat V2 API. |
+| Qwen-MT (`QwenMT`) | User key | Uses Alibaba Cloud Model Studio's dedicated translation models; defaults to `qwen-mt-flash`. |
 | Custom OpenAI | User key | Enter an OpenAI-compatible endpoint and key. You can add multiple configurations. |
 | Ollama | No key | Run Ollama on this Mac or enter a server URL. |
 
