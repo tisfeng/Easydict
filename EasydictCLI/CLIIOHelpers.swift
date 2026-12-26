@@ -128,11 +128,10 @@ enum CLIOutput {
 
     @discardableResult
     static func validateOutputPath(_ path: String) throws -> String {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !path.isEmpty else {
             throw ValidationError("Output path cannot be empty.")
         }
-        let url = URL(fileURLWithPath: trimmed).standardizedFileURL
+        let url = URL(fileURLWithPath: path).standardizedFileURL
         var targetIsDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &targetIsDir), targetIsDir.boolValue {
             throw ValidationError("Output path is a directory: \(url.path)")
@@ -188,14 +187,6 @@ enum CLIOutput {
         try? writePrettyJSON(value, to: nil)
     }
 
-    static func writeJSONLine<T: Encodable>(_ value: T) {
-        let encoder = JSONEncoder()
-        if let data = try? encoder.encode(value),
-           let text = String(data: data, encoding: .utf8) {
-            writeStdoutLine(text)
-        }
-    }
-
     static func copyToClipboard(_ text: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pbcopy")
@@ -226,65 +217,74 @@ enum CLIOutput {
     }
 }
 
-// MARK: - CLIStreamFileWriter
+// MARK: - CLIStreamOutput
 
-/// Lazily opens and streams UTF-8 text or NDJSON lines incrementally to a file.
-/// Opening on the first write avoids clobbering existing files when a request fails before output starts.
-final class CLIStreamFileWriter {
+/// Open the destination only on the first chunk. Complete, non-streamed results use atomic writes.
+final class CLIStreamOutput {
     // MARK: Lifecycle
 
-    init(path: String) {
-        self.url = URL(fileURLWithPath: path).standardizedFileURL
+    init(format: CLIOutputFormat, path: String?) {
+        self.format = format
+        self.path = path
     }
 
     deinit {
-        close()
+        try? file?.close()
     }
 
     // MARK: Internal
 
-    private(set) var failed = false
-
-    func writeText(_ text: String) {
-        guard let data = text.data(using: .utf8), !data.isEmpty else { return }
-        writeData(data)
+    func writeChunk(_ chunk: String) throws {
+        guard !chunk.isEmpty, format != .json else { return }
+        try write(format == .jsonl ? jsonLine(.chunk(chunk)) + "\n" : chunk)
+        streamed = true
     }
 
-    func writeJSONLine<T: Encodable>(_ value: T) {
-        let encoder = JSONEncoder()
-        if var data = try? encoder.encode(value) {
-            data.append(UInt8(ascii: "\n"))
-            writeData(data)
+    func finish<T: Encodable>(_ frame: CLIResponseFrame, value: T, text: String, copy: Bool) throws {
+        if copy { CLIOutput.copyToClipboard(text) }
+        switch format {
+        case .json:
+            try CLIOutput.writePrettyJSON(value, to: path)
+        case .jsonl:
+            let line = try jsonLine(frame)
+            if streamed {
+                try write(line + "\n")
+            } else {
+                try CLIOutput.writeText(line, to: path)
+            }
+        case .text:
+            if !streamed {
+                try CLIOutput.writeText(text, to: path)
+            } else if !text.hasSuffix("\n") {
+                try write("\n")
+            }
         }
-    }
-
-    func close() {
-        try? handle?.close()
-        handle = nil
+        try file?.close()
+        file = nil
     }
 
     // MARK: Private
 
-    private let url: URL
-    private var handle: FileHandle?
+    private let format: CLIOutputFormat
+    private let path: String?
+    private var file: FileHandle?
+    private var streamed = false
 
-    private func writeData(_ data: Data) {
-        guard !failed else { return }
-        if handle == nil {
-            guard FileManager.default.createFile(atPath: url.path, contents: Data()),
-                  let opened = try? FileHandle(forWritingTo: url)
-            else {
-                failed = true
-                CLIOutput.writeStderrLine("easydict: Failed to open output file: \(url.path)")
-                return
+    private func jsonLine(_ frame: CLIResponseFrame) throws -> String {
+        try String(decoding: JSONEncoder().encode(frame), as: UTF8.self)
+    }
+
+    private func write(_ text: String) throws {
+        guard let path else {
+            CLIOutput.writeStdout(text)
+            return
+        }
+        if file == nil {
+            guard FileManager.default.createFile(atPath: path, contents: nil) else {
+                throw ValidationError("Failed to open output file: \(path)")
             }
-            handle = opened
+            file = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
         }
-        do {
-            try handle?.write(contentsOf: data)
-        } catch {
-            failed = true
-            CLIOutput.writeStderrLine("easydict: Failed to write output file: \(error.localizedDescription)")
-        }
+        try file?.write(contentsOf: Data(text.utf8))
     }
 }

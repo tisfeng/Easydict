@@ -4,7 +4,7 @@ Easydict 内置原生命令行工具 `easydict`（同时提供简短命令别名
 
 ## 启用与安装
 
-在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权，以在 `/usr/local/bin/easydict` 和 `/usr/local/bin/edict` 创建软链接（若 `/usr/local/bin/edict` 已被其他程序占用，会自动保留原文件并仅安装 `easydict`；若从仅安装了 `easydict` 的旧版升级且 `/usr/local/bin` 需要管理员权限，重新切换一次开关或运行下方手动命令即可补建 `edict`）。关闭开关会移除命令入口，不会卸载 Easydict。
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权，以在 `/usr/local/bin/easydict` 和 `/usr/local/bin/edict` 创建软链接（若 `/usr/local/bin/edict` 已被其他程序占用，会自动保留原文件并仅安装 `easydict`）。关闭开关会移除命令入口，不会卸载 Easydict。
 
 也可以手动创建软链接（假设 Easydict 位于「应用程序」目录）：
 
@@ -32,7 +32,7 @@ done
 
 ## 常用文本输入源与输出控制
 
-`translate`、`polish`、`detect`、`speak`、`query`、`anki add` 均支持多种文本输入方式（每次指定一种）：
+`translate`、`polish`、`summary`、`explain`、`detect`、`speak`、`query`、`anki add` 均支持多种文本输入方式（每次指定一种）：
 
 - 位置参数：`edict translate "Hello, world!"`
 - 文本文件（UTF-8）：`-i, --input <path>`（如 `edict t -i article.txt --to zh-Hans`）
@@ -40,10 +40,10 @@ done
 - 剪贴板：`--clipboard`
 - 前台应用选中文本：`--selected`
 
-输出格式与文件保存（适用于 `translate`、`polish`、`ocr`、`detect`、`selected-text`、`services`、`history`、`favorites`、`anki`、`status`）：
+`translate`、`polish`、`summary`、`explain`、`ocr`、`detect`、`selected-text`、`services`、`languages`、`history list`、`favorites list`、`anki add` 和 `status` 支持以下输出选项。
 
-- `--format <text|json|jsonl>`：指定输出格式（默认 `text`；`jsonl` 适用于 `translate`/`polish`；保留 `--json` / `--jsonl` 简写）
-- `-o, --output <path>`：将结果保存到指定文件（`translate` / `polish` 在默认 `--stream` 下支持实时流式写入文件，`--no-stream` 或 `--format json` 完成后原子写入）
+- `--format <text|json|jsonl>` 默认输出纯文本。翻译、润色、摘要和解释支持 `jsonl`。也可以用 `--json` 或 `--jsonl` 指定格式。
+- `-o, --output <path>` 将结果写入文件。流式输出从收到第一段内容时开始写入，中途失败可能留下部分内容。使用 `--no-stream` 或 `--format json` 可在完成后一次性写入。
 
 ---
 
@@ -72,6 +72,8 @@ done
 | `--favorite` / `--fav` | 将本次翻译直接保存到应用内收藏（单服务模式） |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
 
+多服务翻译会保留每个服务的结果或错误。至少一个服务成功时退出码为 `0`，全部失败或 `--all` 对应窗口未启用任何服务时返回非零退出码。使用 `--anki` 时，制卡失败会保留译文并返回非零退出码。
+
 示例：
 
 ```sh
@@ -92,7 +94,7 @@ echo "Bonjour" | edict t -f fr -t en --json
 
 | 参数 | 说明 |
 | --- | --- |
-| `-s, --service <id\|name>` | 指定润色服务或配置了润色提示词的 AI 服务（默认 `Polishing`） |
+| `-s, --service <id\|name>` | 指定润色服务或支持聊天提示词的 AI 服务（默认 `Polishing`） |
 | `-f, --from <code\|auto>` | 源语言代码（默认自动检测） |
 | `-i, --input <path>` | 从 UTF-8 文本文件读取输入 |
 | `--clipboard` / `--selected` | 从剪贴板或选中文本读取输入 |
@@ -110,7 +112,7 @@ edict p --clipboard --copy
 
 ### `summary`（别名 `sum`）与 `explain`（别名 `exp`）— AI 总结与解释
 
-分别调用内置 `Summary` 与 `Explain` 服务（也支持 `-s` 指定其他 AI 服务），参数与 `polish` 一致：支持 `-i/--input`、`--clipboard`、`--selected`、`-f/--from`、`-o/--output`（默认流式写入）、`--format <text|json|jsonl>`、`--stream`/`--no-stream`、`--copy`。
+分别调用内置 `Summary` 与 `Explain` 服务（也支持 `-s` 指定支持聊天提示词的 AI 服务），参数与 `polish` 一致：支持 `-i/--input`、`--clipboard`、`--selected`、`-f/--from`、`-o/--output`（默认流式写入）、`--format <text|json|jsonl>`、`--stream`/`--no-stream`、`--copy`。
 
 ```sh
 edict summary -i article.md -o summary.md

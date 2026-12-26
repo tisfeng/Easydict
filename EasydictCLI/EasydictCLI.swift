@@ -243,61 +243,25 @@ struct TranslateCommand: ParsableCommand {
             text: inputText,
             sourceLanguage: from,
             targetLanguage: to,
-            serviceType: service.count == 1 ? service[0] : nil,
-            serviceTypes: service.isEmpty ? nil : service,
-            allEnabledServices: all ? true : nil,
+            serviceTypes: service,
+            allEnabledServices: all,
             window: window,
             appleDictionaryNames: dict.isEmpty ? nil : dict,
             queryMode: type,
             stream: shouldStream,
             recordVocabulary: record,
-            addToFavorites: favorite ? true : nil,
-            addToAnki: anki ? true : nil
+            addToFavorites: favorite,
+            addToAnki: anki
         )
 
-        let streamWriter: CLIStreamFileWriter? = if let path = outputPath, shouldStream || resolvedFormat == .jsonl {
-            CLIStreamFileWriter(path: path)
-        } else {
-            nil
-        }
-        defer { streamWriter?.close() }
-
-        var streamedAnyChunk = false
+        let writer = CLIStreamOutput(format: resolvedFormat, path: outputPath)
         let response = try runClient {
-            try client.send(CLIRequest(cmd: .translate, translate: payload)) { chunk in
-                streamedAnyChunk = true
-                if resolvedFormat == .jsonl {
-                    if let streamWriter {
-                        streamWriter.writeJSONLine(CLIResponseFrame.chunk(chunk))
-                    } else {
-                        CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
-                    }
-                } else if let streamWriter {
-                    streamWriter.writeText(chunk)
-                } else {
-                    CLIOutput.writeStdout(chunk)
-                }
-            }
+            try client.send(CLIRequest(cmd: .translate, translate: payload), onChunk: writer.writeChunk)
         }
 
         if let batch = response.translateBatch {
-            let formatted = formatBatchOutput(batch)
-            if copy {
-                CLIOutput.copyToClipboard(formatted)
-            }
-            switch resolvedFormat {
-            case .jsonl:
-                if let streamWriter {
-                    streamWriter.writeJSONLine(response)
-                } else {
-                    CLIOutput.writeJSONLine(response)
-                }
-            case .json:
-                try CLIOutput.writePrettyJSON(batch, to: outputPath)
-            case .text:
-                try CLIOutput.writeText(formatted, to: outputPath)
-            }
-            if streamWriter?.failed == true {
+            try writer.finish(response, value: batch, text: formatBatchOutput(batch), copy: copy)
+            if batch.allSatisfy({ $0.error != nil }) {
                 throw ExitCode(CLIExitCode.generalError.rawValue)
             }
             return
@@ -306,49 +270,18 @@ struct TranslateCommand: ParsableCommand {
         guard let result = response.translate else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
+        try writer.finish(response, value: result, text: result.translatedText, copy: copy)
 
-        if copy {
-            CLIOutput.copyToClipboard(result.translatedText)
-        }
-
-        switch resolvedFormat {
-        case .jsonl:
-            if let streamWriter {
-                streamWriter.writeJSONLine(response)
-            } else {
-                CLIOutput.writeJSONLine(response)
-            }
-        case .json:
-            try CLIOutput.writePrettyJSON(result, to: outputPath)
-        case .text:
-            if streamedAnyChunk {
-                if !result.translatedText.hasSuffix("\n") {
-                    if let streamWriter {
-                        streamWriter.writeText("\n")
-                    } else {
-                        CLIOutput.writeStdout("\n")
-                    }
-                }
-            } else {
-                try CLIOutput.writeText(result.translatedText, to: outputPath)
-            }
-        }
-
-        if streamWriter?.failed == true {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
-
-        if let favoriteResult = result.favoriteResult, resolvedFormat == .text {
-            if let message = favoriteResult.message, !message.isEmpty {
+        if resolvedFormat == .text {
+            if let message = result.favoriteResult?.message {
                 CLIOutput.writeStderrLine("Favorites: \(message)")
             }
-        }
-
-        if let ankiResult = result.ankiResult, resolvedFormat == .text {
-            let prefix = ankiResult.ok ? "Anki" : "Anki error"
-            if let message = ankiResult.message, !message.isEmpty {
-                CLIOutput.writeStderrLine("\(prefix): \(message)")
+            if let action = result.ankiResult, let message = action.message {
+                CLIOutput.writeStderrLine("\(action.ok ? "Anki" : "Anki error"): \(message)")
             }
+        }
+        if anki, result.ankiResult?.ok != true {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
         }
     }
 
@@ -368,6 +301,8 @@ struct TranslateCommand: ParsableCommand {
 // MARK: - PolishCommand
 
 struct PolishCommand: ParsableCommand {
+    // MARK: Internal
+
     static let configuration = CommandConfiguration(
         commandName: "polish",
         abstract: "Polish text silently using Easydict's Polishing service or another AI service.",
@@ -381,37 +316,20 @@ struct PolishCommand: ParsableCommand {
         aliases: ["p"]
     )
 
-    @OptionGroup var global: GlobalOptions
-    @OptionGroup var source: TextSourceOptions
-    @OptionGroup var output: StreamOutputOptions
-
-    @Argument(help: "Text to polish. Reads from stdin when omitted or '-'.") var text: [String] = []
-
-    @Option(
-        name: [.short, .long],
-        help: "Polishing or custom-prompt AI service ID/name (defaults to Polishing)."
-    ) var service: String?
-
-    @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
-
-    @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
-
-    @Flag(name: .long, help: "Copy the polished text to the macOS clipboard.") var copy = false
-
     func run() throws {
-        try AIToolRunner.run(
-            command: .polish,
-            global: global,
-            source: source,
-            output: output,
-            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
-        )
+        try options.run(.polish)
     }
+
+    // MARK: Private
+
+    @OptionGroup private var options: AIToolOptions
 }
 
 // MARK: - SummaryCommand
 
 struct SummaryCommand: ParsableCommand {
+    // MARK: Internal
+
     static let configuration = CommandConfiguration(
         commandName: "summary",
         abstract: "Summarize text silently using Easydict's Summary service or another AI service.",
@@ -424,34 +342,20 @@ struct SummaryCommand: ParsableCommand {
         aliases: ["sum"]
     )
 
-    @OptionGroup var global: GlobalOptions
-    @OptionGroup var source: TextSourceOptions
-    @OptionGroup var output: StreamOutputOptions
-
-    @Argument(help: "Text to summarize. Reads from stdin when omitted or '-'.") var text: [String] = []
-
-    @Option(name: [.short, .long], help: "Summary or AI service ID/name (defaults to Summary).") var service: String?
-
-    @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
-
-    @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
-
-    @Flag(name: .long, help: "Copy the summary to the macOS clipboard.") var copy = false
-
     func run() throws {
-        try AIToolRunner.run(
-            command: .summary,
-            global: global,
-            source: source,
-            output: output,
-            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
-        )
+        try options.run(.summary)
     }
+
+    // MARK: Private
+
+    @OptionGroup private var options: AIToolOptions
 }
 
 // MARK: - ExplainCommand
 
 struct ExplainCommand: ParsableCommand {
+    // MARK: Internal
+
     static let configuration = CommandConfiguration(
         commandName: "explain",
         abstract: "Explain phrases, idioms, code, or errors using Easydict's Explain service.",
@@ -464,123 +368,50 @@ struct ExplainCommand: ParsableCommand {
         aliases: ["exp"]
     )
 
+    func run() throws {
+        try options.run(.explain)
+    }
+
+    // MARK: Private
+
+    @OptionGroup private var options: AIToolOptions
+}
+
+// MARK: - AIToolOptions
+
+private struct AIToolOptions: ParsableArguments {
     @OptionGroup var global: GlobalOptions
     @OptionGroup var source: TextSourceOptions
     @OptionGroup var output: StreamOutputOptions
 
-    @Argument(help: "Text to explain. Reads from stdin when omitted or '-'.") var text: [String] = []
+    @Argument(help: "Input text. Reads from stdin when omitted or '-'.") var text: [String] = []
 
-    @Option(name: [.short, .long], help: "Explain or AI service ID/name (defaults to Explain).") var service: String?
+    @Option(name: [.short, .long], help: "Chat service ID or name. Defaults to the built-in tool.") var service: String?
 
     @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
 
     @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
 
-    @Flag(name: .long, help: "Copy the explanation to the macOS clipboard.") var copy = false
+    @Flag(name: .long, help: "Copy the result to the macOS clipboard.") var copy = false
 
-    func run() throws {
-        try AIToolRunner.run(
-            command: .explain,
-            global: global,
-            source: source,
-            output: output,
-            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
-        )
-    }
-}
-
-// MARK: - AIToolParams
-
-private struct AIToolParams {
-    let text: [String]
-    let service: String?
-    let from: String?
-    let stream: Bool
-    let copy: Bool
-}
-
-// MARK: - AIToolRunner
-
-private enum AIToolRunner {
-    static func run(
-        command: CLICommand,
-        global: GlobalOptions,
-        source: TextSourceOptions,
-        output: StreamOutputOptions,
-        params: AIToolParams
-    ) throws {
-        let resolvedFormat = try output.resolveFormat()
-        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
-
+    func run(_ command: CLICommand) throws {
+        let format = try output.resolveFormat()
+        let path = try output.output.map(CLIOutput.validateOutputPath)
+        let writer = CLIStreamOutput(format: format, path: path)
         let client = global.makeClient()
-        let inputText = try CLIInput.resolveText(arguments: params.text, source: source, client: client)
-        let shouldStream = params.stream && (resolvedFormat != .json)
-
-        let payload = CLIPolishPayload(
-            text: inputText,
-            sourceLanguage: params.from,
-            serviceType: params.service,
-            stream: shouldStream
+        let payload = CLIAIToolPayload(
+            text: try CLIInput.resolveText(arguments: text, source: source, client: client),
+            sourceLanguage: from,
+            serviceType: service,
+            stream: stream && format != .json
         )
-
-        let streamWriter: CLIStreamFileWriter? = if let path = outputPath, shouldStream || resolvedFormat == .jsonl {
-            CLIStreamFileWriter(path: path)
-        } else {
-            nil
-        }
-        defer { streamWriter?.close() }
-
-        var streamedAnyChunk = false
         let response = try runClient {
-            try client.send(CLIRequest(cmd: command, polish: payload)) { chunk in
-                streamedAnyChunk = true
-                if resolvedFormat == .jsonl {
-                    if let streamWriter {
-                        streamWriter.writeJSONLine(CLIResponseFrame.chunk(chunk))
-                    } else {
-                        CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
-                    }
-                } else if let streamWriter {
-                    streamWriter.writeText(chunk)
-                } else {
-                    CLIOutput.writeStdout(chunk)
-                }
-            }
+            try client.send(CLIRequest(cmd: command, aiTool: payload), onChunk: writer.writeChunk)
         }
-
-        guard let result = response.polish else {
+        guard let result = response.aiTool else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
-
-        if params.copy {
-            CLIOutput.copyToClipboard(result.polishedText)
-        }
-
-        switch resolvedFormat {
-        case .jsonl:
-            if let streamWriter {
-                streamWriter.writeJSONLine(response)
-            } else {
-                CLIOutput.writeJSONLine(response)
-            }
-        case .json:
-            try CLIOutput.writePrettyJSON(result, to: outputPath)
-        case .text:
-            if streamedAnyChunk {
-                if !result.polishedText.hasSuffix("\n") {
-                    if let streamWriter {
-                        streamWriter.writeText("\n")
-                    } else {
-                        CLIOutput.writeStdout("\n")
-                    }
-                }
-            } else {
-                try CLIOutput.writeText(result.polishedText, to: outputPath)
-            }
-        }
-        if streamWriter?.failed == true {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
+        try writer.finish(response, value: result, text: result.text, copy: copy)
     }
 }
 
@@ -661,74 +492,37 @@ struct OCRCommand: ParsableCommand {
             throw ValidationError("Specify only one image source: <image-path>, --clipboard, or --screenshot.")
         }
 
-        let shouldTranslate: Bool? = translate ? true : nil
-
+        let source: CLIOCRPayload.Source
+        var path: String?
+        var imageData: String?
         if clipboard {
-            return CLIOCRPayload(
-                source: .clipboard,
-                sourceLanguage: from,
-                engine: engine,
-                translate: shouldTranslate,
-                targetLanguage: to,
-                serviceType: service
-            )
-        }
-        if screenshot {
-            return CLIOCRPayload(
-                source: .screenshot,
-                sourceLanguage: from,
-                engine: engine,
-                translate: shouldTranslate,
-                targetLanguage: to,
-                serviceType: service
-            )
-        }
-
-        if let imagePath {
-            if imagePath == "-" {
-                let data = FileHandle.standardInput.readDataToEndOfFile()
-                guard !data.isEmpty else {
-                    throw ValidationError("No image data received from stdin.")
-                }
-                return CLIOCRPayload(
-                    source: .data,
-                    imageDataBase64: data.base64EncodedString(),
-                    sourceLanguage: from,
-                    engine: engine,
-                    translate: shouldTranslate,
-                    targetLanguage: to,
-                    serviceType: service
-                )
-            }
-            let absolutePath = URL(fileURLWithPath: imagePath).standardizedFileURL.path
-            return CLIOCRPayload(
-                source: .file,
-                imagePath: absolutePath,
-                sourceLanguage: from,
-                engine: engine,
-                translate: shouldTranslate,
-                targetLanguage: to,
-                serviceType: service
-            )
-        }
-
-        if isatty(STDIN_FILENO) == 0 {
+            source = .clipboard
+        } else if screenshot {
+            source = .screenshot
+        } else if let imagePath, imagePath != "-" {
+            source = .file
+            path = URL(fileURLWithPath: imagePath).standardizedFileURL.path
+        } else if imagePath == "-" || isatty(STDIN_FILENO) == 0 {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             guard !data.isEmpty else {
                 throw ValidationError("No image data received from stdin.")
             }
-            return CLIOCRPayload(
-                source: .data,
-                imageDataBase64: data.base64EncodedString(),
-                sourceLanguage: from,
-                engine: engine,
-                translate: shouldTranslate,
-                targetLanguage: to,
-                serviceType: service
-            )
+            source = .data
+            imageData = data.base64EncodedString()
+        } else {
+            throw ValidationError("Provide an image path, '-', --clipboard, or --screenshot.")
         }
 
-        throw ValidationError("Provide an image path, '-', --clipboard, or --screenshot.")
+        return CLIOCRPayload(
+            source: source,
+            imagePath: path,
+            imageDataBase64: imageData,
+            sourceLanguage: from,
+            engine: engine,
+            translate: translate,
+            targetLanguage: to,
+            serviceType: service
+        )
     }
 }
 

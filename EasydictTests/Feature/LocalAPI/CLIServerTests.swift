@@ -213,15 +213,15 @@ struct CLIServerTests {
 
         let polishFrame = CLIResponseFrame(
             type: .result,
-            polish: CLIPolishResult(
-                polishedText: "Better sentence.",
+            aiTool: CLIAIToolResult(
+                text: "Better sentence.",
                 sourceLanguage: "en",
                 serviceType: "Polishing",
                 serviceName: "Polishing"
             )
         )
         let decodedPolish = try JSONDecoder().decode(CLIResponseFrame.self, from: JSONEncoder().encode(polishFrame))
-        #expect(decodedPolish.polish?.polishedText == "Better sentence.")
+        #expect(decodedPolish.aiTool?.text == "Better sentence.")
 
         let ankiFrame = CLIResponseFrame(
             type: .result,
@@ -315,21 +315,35 @@ struct CLIServerTests {
             enableSystemPrompt: true
         )
 
-        let cases: [(ServiceType, String)] = [
-            (.polishing, "Polish the following"),
+        let cases: [(CLICommand, String)] = [
+            (.polish, "Polish the following"),
             (.summary, "summarize the following"),
             (.explain, "explain the following"),
         ]
 
         for (toolType, expectedFragment) in cases {
-            let provider = try #require(
-                QueryServiceFactory.shared.service(withTypeId: ServiceType.openAI.rawValue) as? StreamService
-            )
-            api.configureAIToolPromptOverride(for: provider, toolServiceType: toolType)
+            let provider = try api.resolveAIToolService(command: toolType, requested: "openai")
             let messages = provider.chatMessageDicts(query)
             #expect(messages.count >= 2)
             #expect(messages.last?.content.contains(expectedFragment) == true)
         }
+    }
+
+    @Test("Reject incompatible AI and speech providers before dispatch")
+    func incompatibleProviders() throws {
+        let socketPath = "/tmp/ed-tools-\(UUID().uuidString.prefix(8)).sock"
+        let server = CLIServer(socketPath: socketPath)
+        defer { server.stop() }
+        try #require(server.start())
+
+        for name in ["Polishing", "Doubao", "DeepL"] {
+            let payload = CLIAIToolPayload(text: "Hello", sourceLanguage: "en", serviceType: name, stream: false)
+            let response = try sendRequest(CLIRequest(cmd: .summary, aiTool: payload), to: socketPath)
+            #expect(response.error?.code == .unsupportedService)
+        }
+        let speech = CLISpeakPayload(text: "Hello", language: "en", serviceType: "DeepL", wait: false)
+        let response = try sendRequest(CLIRequest(cmd: .speak, speak: speech), to: socketPath)
+        #expect(response.error?.code == .unsupportedService)
     }
 
     @Test("CLIServer still returns response when client half-closes write side with SHUT_WR")

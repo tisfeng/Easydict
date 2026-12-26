@@ -61,9 +61,6 @@ final class CLIInstaller: ObservableObject {
     @MainActor
     func refresh() {
         status = Self.currentStatus()
-        if status == .installed {
-            ensureAliasIfWritable()
-        }
     }
 
     @MainActor
@@ -110,7 +107,6 @@ final class CLIInstaller: ObservableObject {
     }
 
     @MainActor @Published private var isUpdating = false
-    @MainActor private var isEnsuringAlias = false
 
     private static func currentStatus() -> CLIInstallStatus {
         let fm = FileManager.default
@@ -140,11 +136,11 @@ final class CLIInstaller: ObservableObject {
         let parentDir = (linkPath as NSString).deletingLastPathComponent
         var commands: [String] = []
 
-        if let primaryCommand = try primaryInstallCommand(in: fm) {
-            commands.append(primaryCommand)
+        if let primary = try installCommand(at: linkPath, in: fm) {
+            commands.append(primary)
         }
-        if let aliasCommand = optionalAliasInstallCommand(in: fm) {
-            commands.append(aliasCommand)
+        if let alias = try? installCommand(at: aliasLinkPath, in: fm) {
+            commands.append("{ ( \(alias) ) || true; }")
         }
         guard !commands.isEmpty else { return }
 
@@ -170,42 +166,24 @@ final class CLIInstaller: ObservableObject {
         )
     }
 
-    private static func primaryInstallCommand(in fm: FileManager) throws -> String? {
-        let link = shellQuoted(linkPath)
+    private static func installCommand(at path: String, in fm: FileManager) throws -> String? {
+        let link = shellQuoted(path)
         var steps: [String] = []
-        if let previous = try? fm.destinationOfSymbolicLink(atPath: linkPath) {
+        if let previous = try? fm.destinationOfSymbolicLink(atPath: path) {
             if previous == bundledCLIURL.path { return nil }
             guard isCLIPath(previous) else {
                 throw CocoaError(.fileWriteFileExists)
             }
             steps.append(removalCommand(link: link, destination: previous))
-        } else if fm.fileExists(atPath: linkPath) {
-            throw CLIInstallError.regularFileExists(linkPath)
+        } else if fm.fileExists(atPath: path) {
+            throw CLIInstallError.regularFileExists(path)
         }
         steps.append("[ ! -e \(link) ] && [ ! -L \(link) ] && /bin/ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)")
         return steps.joined(separator: " && ")
     }
 
-    /// Best-effort command for `/usr/local/bin/edict`: skips silently if occupied by another tool.
-    private static func optionalAliasInstallCommand(in fm: FileManager) -> String? {
-        let link = shellQuoted(aliasLinkPath)
-        var steps: [String] = []
-        if let previous = try? fm.destinationOfSymbolicLink(atPath: aliasLinkPath) {
-            if previous == bundledCLIURL.path { return nil }
-            guard isCLIPath(previous) else { return nil }
-            steps.append(removalCommand(link: link, destination: previous))
-        } else if fm.fileExists(atPath: aliasLinkPath) {
-            return nil
-        }
-        steps.append("[ ! -e \(link) ] && [ ! -L \(link) ] && /bin/ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)")
-        return "{ ( \(steps.joined(separator: " && ")) ) || true; }"
-    }
-
     private static func isCLIPath(_ path: String) -> Bool {
-        // Also recognize links created by earlier CLI builds.
         path.hasSuffix(".app/Contents/MacOS/easydict-cli")
-            || path.hasSuffix(".app/Contents/MacOS/EasydictCLI")
-            || path.hasSuffix(".app/Contents/MacOS/easydict")
     }
 
     // Recheck after authorization, in the same process that removes the link.
@@ -241,23 +219,5 @@ final class CLIInstaller: ObservableObject {
 
     private static func shellQuoted(_ value: String) -> String {
         "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
-    }
-
-    /// Opportunistically installs `/usr/local/bin/edict` for users upgrading from an earlier
-    /// release that only linked `/usr/local/bin/easydict`, without prompting for admin privileges.
-    @MainActor
-    private func ensureAliasIfWritable() {
-        guard !isUpdating, !isEnsuringAlias else { return }
-        let parentDir = (Self.aliasLinkPath as NSString).deletingLastPathComponent
-        guard FileManager.default.isWritableFile(atPath: parentDir) else { return }
-        guard let aliasCommand = Self.optionalAliasInstallCommand(in: FileManager.default) else { return }
-
-        isEnsuringAlias = true
-        DispatchQueue.global(qos: .utility).async {
-            try? Self.run(aliasCommand, in: parentDir)
-            Task { @MainActor in
-                CLIInstaller.shared.isEnsuringAlias = false
-            }
-        }
     }
 }

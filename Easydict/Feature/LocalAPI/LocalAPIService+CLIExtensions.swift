@@ -31,15 +31,9 @@ extension LocalAPIService {
     /// Runs translation concurrently across multiple services and returns results in requested order.
     func translateBatchForCLI(payload: CLITranslatePayload) async throws -> [CLITranslateItem] {
         let targetWindow = mapWindowType(payload.window ?? .fixed)
-        var rawIDs: [String]
-        if payload.allEnabledServices == true {
-            rawIDs = ServiceStore.shared.enabledServiceTypeIDs(targetWindow)
-            if rawIDs.isEmpty {
-                rawIDs = [resolveServiceTypeID(nil, window: payload.window)]
-            }
-        } else {
-            rawIDs = (payload.serviceTypes ?? []).map { resolveServiceTypeID($0, window: payload.window) }
-        }
+        let rawIDs = payload.allEnabledServices
+            ? ServiceStore.shared.enabledServiceTypeIDs(targetWindow)
+            : payload.serviceTypes.map { resolveServiceTypeID($0, window: payload.window) }
 
         var seen = Set<String>()
         let serviceIDs = rawIDs.filter { seen.insert($0).inserted }
@@ -140,101 +134,45 @@ extension LocalAPIService {
 
     // MARK: - AI Tools (Polish, Summary, Explain)
 
-    /// Polishes text using `PolishingService` by default or a user-specified AI service.
-    func polishForCLI(
-        payload: CLIPolishPayload,
-        onChunk: @Sendable (String) async throws -> ()
-    ) async throws
-        -> CLIPolishResult {
-        try await runAIToolForCLI(
-            defaultServiceType: .polishing,
-            toolLabel: "polishing",
-            payload: payload,
-            onChunk: onChunk
-        )
-    }
-
-    /// Summarizes text using `SummaryService` by default or a user-specified AI service.
-    func summaryForCLI(
-        payload: CLIPolishPayload,
-        onChunk: @Sendable (String) async throws -> ()
-    ) async throws
-        -> CLIPolishResult {
-        try await runAIToolForCLI(
-            defaultServiceType: .summary,
-            toolLabel: "summary",
-            payload: payload,
-            onChunk: onChunk
-        )
-    }
-
-    /// Explains text using `ExplainService` by default or a user-specified AI service.
-    func explainForCLI(
-        payload: CLIPolishPayload,
-        onChunk: @Sendable (String) async throws -> ()
-    ) async throws
-        -> CLIPolishResult {
-        try await runAIToolForCLI(
-            defaultServiceType: .explain,
-            toolLabel: "explanation",
-            payload: payload,
-            onChunk: onChunk
-        )
-    }
-
-    func configureAIToolPromptOverride(
-        for streamService: StreamService,
-        toolServiceType: ServiceType
-    ) {
-        guard streamService.serviceType() != toolServiceType else { return }
-        let toolService: AIToolService? = switch toolServiceType {
-        case .polishing:
-            PolishingService()
+    func resolveAIToolService(command: CLICommand, requested: String?) throws -> StreamService {
+        let tool: AIToolService
+        switch command {
+        case .polish:
+            tool = PolishingService()
         case .summary:
-            SummaryService()
+            tool = SummaryService()
         case .explain:
-            ExplainService()
+            tool = ExplainService()
         default:
-            nil
+            throw LocalAPIError(code: .invalidRequest, message: "Expected an AI tool command")
         }
-        guard let toolService else { return }
-        streamService.overrideChatMessageBuilder = { chatQuery in
-            toolService.chatMessageDicts(chatQuery)
+
+        guard let name = requested?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return tool
         }
+        // Translation-only providers and other tools bypass the shared chat prompt builder.
+        guard let id = canonicalServiceTypeID(name),
+              let provider = QueryServiceFactory.shared.service(withTypeId: id) as? StreamService,
+              !(provider is DoubaoService)
+        else {
+            throw LocalAPIError(code: .unsupportedService, message: "Unsupported \(command.rawValue) service: \(name)")
+        }
+        if provider.serviceType() == tool.serviceType() { return provider }
+        guard !(provider is AIToolService) else {
+            throw LocalAPIError(code: .unsupportedService, message: "Cannot use \(name) for \(command.rawValue)")
+        }
+        provider.overrideChatMessageBuilder = tool.chatMessageDicts
+        return provider
     }
 
-    private func runAIToolForCLI(
-        defaultServiceType: ServiceType,
-        toolLabel: String,
-        payload: CLIPolishPayload,
+    func runAIToolForCLI(
+        command: CLICommand,
+        payload: CLIAIToolPayload,
         onChunk: @Sendable (String) async throws -> ()
     ) async throws
-        -> CLIPolishResult {
-        let resolvedType: String = if let requested = payload.serviceType?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !requested.isEmpty {
-            canonicalServiceTypeID(requested) ?? requested
-        } else {
-            defaultServiceType.rawValue
-        }
-
-        guard let service = QueryServiceFactory.shared.service(withTypeId: resolvedType) else {
-            throw LocalAPIError(
-                code: .unsupportedService,
-                message: "Unsupported \(toolLabel) service type: \(resolvedType)"
-            )
-        }
-
-        guard let streamService = service as? StreamService else {
-            throw LocalAPIError(
-                code: .unsupportedService,
-                message: "Service '\(resolvedType)' does not support \(toolLabel). "
-                    + "Use '\(defaultServiceType.rawValue)' or an AI service."
-            )
-        }
-
-        configureAIToolPromptOverride(for: streamService, toolServiceType: defaultServiceType)
-
+        -> CLIAIToolResult {
+        let service = try resolveAIToolService(command: command, requested: payload.serviceType)
+        let resolvedType = service.serviceTypeWithUniqueIdentifier()
         let sourceLanguage: TranslationLanguage
         if let raw = payload.sourceLanguage, !raw.isEmpty, raw.lowercased() != "auto" {
             sourceLanguage = TranslationLanguage.language(fromCode: raw)
@@ -243,7 +181,7 @@ extension LocalAPIService {
             sourceLanguage = detected.detectedLanguage
         }
 
-        let targetLanguage: TranslationLanguage = defaultServiceType == .polishing
+        let targetLanguage: TranslationLanguage = command == .polish
             ? sourceLanguage
             : AppConfiguration.shared.firstLanguage
 
@@ -263,8 +201,8 @@ extension LocalAPIService {
             onChunk: onChunk
         )
 
-        return CLIPolishResult(
-            polishedText: output.translatedText,
+        return CLIAIToolResult(
+            text: output.translatedText,
             sourceLanguage: sourceLanguage.code,
             serviceType: resolvedType,
             serviceName: service.name()
@@ -291,7 +229,8 @@ extension LocalAPIService {
         if let rawService = payload.serviceType?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawService.isEmpty {
             guard let resolved = canonicalServiceTypeID(rawService),
-                  let resolvedService = QueryServiceFactory.shared.service(withTypeId: resolved)
+                  let resolvedService = QueryServiceFactory.shared.service(withTypeId: resolved),
+                  TTSServiceType(rawValue: resolvedService.serviceType().rawValue) != nil
             else {
                 throw LocalAPIError(
                     code: .unsupportedService,

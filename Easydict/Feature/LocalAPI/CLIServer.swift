@@ -310,8 +310,7 @@ final class CLIServer: @unchecked Sendable {
                 guard let payload = request.translate else {
                     throw LocalAPIError(code: .invalidRequest, message: "Missing translate payload")
                 }
-                let isBatch = payload.allEnabledServices == true || (payload.serviceTypes?.count ?? 0) > 1
-                if isBatch {
+                if payload.isBatch {
                     let items = try await apiService.translateBatchForCLI(payload: payload)
                     _ = connection.sendFrame(CLIResponseFrame(type: .result, translateBatch: items))
                 } else {
@@ -422,7 +421,7 @@ final class CLIServer: @unchecked Sendable {
     }
 
     private func handleAIToolRequest(_ request: CLIRequest, on connection: ActiveConnection) async throws {
-        guard let payload = request.polish else {
+        guard let payload = request.aiTool else {
             throw LocalAPIError(code: .invalidRequest, message: "Missing \(request.cmd.rawValue) payload")
         }
         let sendChunk: @Sendable (String) async throws -> () = { chunk in
@@ -431,15 +430,8 @@ final class CLIServer: @unchecked Sendable {
                 throw CancellationError()
             }
         }
-        let result: CLIPolishResult = switch request.cmd {
-        case .summary:
-            try await apiService.summaryForCLI(payload: payload, onChunk: sendChunk)
-        case .explain:
-            try await apiService.explainForCLI(payload: payload, onChunk: sendChunk)
-        default:
-            try await apiService.polishForCLI(payload: payload, onChunk: sendChunk)
-        }
-        _ = connection.sendFrame(CLIResponseFrame(type: .result, polish: result))
+        let result = try await apiService.runAIToolForCLI(command: request.cmd, payload: payload, onChunk: sendChunk)
+        _ = connection.sendFrame(CLIResponseFrame(type: .result, aiTool: result))
     }
 
     private func isOwnedSocket(_ info: stat) -> Bool {

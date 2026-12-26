@@ -72,7 +72,7 @@ struct CLIRequest: Codable, Sendable {
     var version: Int = CLIProtocol.version
     var cmd: CLICommand
     var translate: CLITranslatePayload?
-    var polish: CLIPolishPayload?
+    var aiTool: CLIAIToolPayload?
     var ocr: CLIOCRPayload?
     var detect: CLIDetectPayload?
     var speak: CLISpeakPayload?
@@ -89,21 +89,22 @@ struct CLITranslatePayload: Codable, Sendable {
     var text: String
     var sourceLanguage: String?
     var targetLanguage: String?
-    var serviceType: String?
-    var serviceTypes: [String]?
-    var allEnabledServices: Bool?
+    var serviceTypes: [String] = []
+    var allEnabledServices = false
     var window: CLIWindowTarget?
     var appleDictionaryNames: [String]?
     var queryMode: CLIQueryMode?
     var stream: Bool
     var recordVocabulary: Bool
-    var addToFavorites: Bool?
-    var addToAnki: Bool?
+    var addToFavorites = false
+    var addToAnki = false
+
+    var isBatch: Bool { allEnabledServices || serviceTypes.count > 1 }
 }
 
-// MARK: - CLIPolishPayload
+// MARK: - CLIAIToolPayload
 
-struct CLIPolishPayload: Codable, Sendable {
+struct CLIAIToolPayload: Codable, Sendable {
     var text: String
     var sourceLanguage: String?
     var serviceType: String?
@@ -125,7 +126,7 @@ struct CLIOCRPayload: Codable, Sendable {
     var imageDataBase64: String?
     var sourceLanguage: String?
     var engine: String?
-    var translate: Bool?
+    var translate: Bool
     var targetLanguage: String?
     var serviceType: String?
 }
@@ -225,7 +226,7 @@ struct CLIResponseFrame: Codable, Sendable {
     var content: String?
     var translate: CLITranslateResult?
     var translateBatch: [CLITranslateItem]?
-    var polish: CLIPolishResult?
+    var aiTool: CLIAIToolResult?
     var ocr: CLIOCRResult?
     var detect: CLIDetectResult?
     var selectedText: CLISelectedTextResult?
@@ -280,10 +281,10 @@ struct CLITranslateItem: Codable, Sendable {
     var error: String?
 }
 
-// MARK: - CLIPolishResult
+// MARK: - CLIAIToolResult
 
-struct CLIPolishResult: Codable, Sendable {
-    var polishedText: String
+struct CLIAIToolResult: Codable, Sendable {
+    var text: String
     var sourceLanguage: String
     var serviceType: String
     var serviceName: String?

@@ -4,7 +4,7 @@ Easydict ships with a native `easydict` command-line interface (with a short ali
 
 ## Setup
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create symbolic links at `/usr/local/bin/easydict` and `/usr/local/bin/edict` (if `/usr/local/bin/edict` is already occupied by another tool, it is left untouched and `easydict` is still installed; if upgrading from an older version where `/usr/local/bin` requires admin privileges, toggle the switch off and on or run the manual command below to add `edict`). Turning the switch off removes the command entries without uninstalling Easydict.
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create symbolic links at `/usr/local/bin/easydict` and `/usr/local/bin/edict` (if `/usr/local/bin/edict` is already occupied by another tool, it is left untouched and `easydict` is still installed). Turning the switch off removes the command entries without uninstalling Easydict.
 
 For manual setup (assuming Easydict is in `/Applications`):
 
@@ -32,7 +32,7 @@ Available on every subcommand:
 
 ## Common text input and output options
 
-`translate`, `polish`, `detect`, `speak`, `query`, and `anki add` all accept one text input source:
+`translate`, `polish`, `summary`, `explain`, `detect`, `speak`, `query`, and `anki add` all accept one text input source:
 
 - Positional arguments: `edict translate "Hello, world!"`
 - UTF-8 text file: `-i, --input <path>` (e.g. `edict t -i article.txt --to zh-Hans`)
@@ -40,10 +40,10 @@ Available on every subcommand:
 - Clipboard: `--clipboard`
 - Selected text in the frontmost app: `--selected`
 
-Output format and file saving (supported on `translate`, `polish`, `ocr`, `detect`, `selected-text`, `services`, `history`, `favorites`, `anki`, and `status`):
+The following output options apply to `translate`, `polish`, `summary`, `explain`, `ocr`, `detect`, `selected-text`, `services`, `languages`, `history list`, `favorites list`, `anki add`, and `status`.
 
-- `--format <text|json|jsonl>`: choose output format (`text` by default; `jsonl` on `translate`/`polish`; `--json` and `--jsonl` remain available as shorthands)
-- `-o, --output <path>`: write output to a file path (`translate`/`polish` stream incrementally to the file by default under `--stream` for `text` and `jsonl`; `--no-stream` and `--format json` write atomically on completion)
+- `--format <text|json|jsonl>` defaults to plain text. Translation, polishing, summary, and explanation also support `jsonl`. Use `--json` or `--jsonl` as shortcuts.
+- `-o, --output <path>` writes to a file. Streaming starts with the first chunk and may leave partial output on failure. Use `--no-stream` or `--format json` to write only on completion.
 
 ---
 
@@ -72,6 +72,8 @@ Prints translations directly to stdout, with incremental streaming for single-se
 | `--favorite` / `--fav` | Save the translation directly to Easydict favorites (single-service mode) |
 | `--anki` | Add the translation result to Anki via AnkiConnect (single-service mode) |
 
+Batch translation reports each result or error. It exits with `0` if at least one service succeeds. It exits with a nonzero status if all fail or if `--all` finds no enabled services in the selected window. If `--anki` fails to create a note, the command keeps the translation and exits with a nonzero status.
+
 Examples:
 
 ```sh
@@ -92,7 +94,7 @@ Polishes text using the built-in `Polishing` service by default, or another AI s
 
 | Option | Description |
 | --- | --- |
-| `-s, --service <id\|name>` | Polishing or custom-prompt AI service ID/name (default: `Polishing`) |
+| `-s, --service <id\|name>` | Polishing or chat service ID/name (default: `Polishing`) |
 | `-f, --from <code\|auto>` | Source language code (default: `auto`) |
 | `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
@@ -110,7 +112,7 @@ edict p --clipboard --copy
 
 ### `summary` (alias `sum`) & `explain` (alias `exp`) — AI summarization and explanation
 
-Uses the built-in `Summary` and `Explain` services (or another AI service via `-s`), with the same options as `polish`: `-i/--input`, `--clipboard`, `--selected`, `-f/--from`, `-o/--output` (streaming by default), `--format <text|json|jsonl>`, `--stream`/`--no-stream`, and `--copy`.
+Uses the built-in `Summary` and `Explain` services (or a chat service via `-s`), with the same options as `polish`: `-i/--input`, `--clipboard`, `--selected`, `-f/--from`, `-o/--output` (streaming by default), `--format <text|json|jsonl>`, `--stream`/`--no-stream`, and `--copy`.
 
 ```sh
 edict summary -i article.md -o summary.md

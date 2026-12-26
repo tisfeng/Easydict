@@ -167,8 +167,7 @@ final class LocalAPIService: @unchecked Sendable {
         onChunk: @Sendable (String) async throws -> ()
     ) async throws
         -> CLITranslateResult {
-        let requestedService = payload.serviceTypes?.first ?? payload.serviceType
-        let resolvedType = resolveServiceTypeID(requestedService, window: payload.window)
+        let resolvedType = resolveServiceTypeID(payload.serviceTypes.first, window: payload.window)
         guard let service = QueryServiceFactory.shared.service(withTypeId: resolvedType) else {
             throw LocalAPIError(
                 code: .unsupportedService,
@@ -204,7 +203,7 @@ final class LocalAPIService: @unchecked Sendable {
         )
 
         var favoriteResult: CLIActionResult?
-        if payload.addToFavorites == true {
+        if payload.addToFavorites {
             let insertedID = await MainActor.run {
                 QueryRecordManager.shared.addRecord(
                     queryText: payload.text,
@@ -219,7 +218,7 @@ final class LocalAPIService: @unchecked Sendable {
         }
 
         var ankiResult: CLIActionResult?
-        if payload.addToAnki == true {
+        if payload.addToAnki {
             if let queryResult {
                 ankiResult = await addAnkiNote(result: queryResult)
             } else {
@@ -312,13 +311,13 @@ final class LocalAPIService: @unchecked Sendable {
         }
 
         var result = try await ocr(image: image, sourceLanguage: payload.sourceLanguage, engine: payload.engine)
-        if payload.translate == true, !result.ocrText.isEmpty {
+        if payload.translate, !result.ocrText.isEmpty {
             let translated = try await translateForCLI(
                 payload: CLITranslatePayload(
                     text: result.ocrText,
                     sourceLanguage: result.sourceLanguage,
                     targetLanguage: payload.targetLanguage,
-                    serviceType: payload.serviceType,
+                    serviceTypes: payload.serviceType.map { [$0] } ?? [],
                     stream: false,
                     recordVocabulary: false
                 ),
@@ -356,7 +355,6 @@ final class LocalAPIService: @unchecked Sendable {
         let storage = ServiceStore.shared
         let enabledIDs = Set(storage.enabledServiceTypeIDs(targetWindow))
         let ocrIDs = Set(OCRController.ocrServiceOptions.map(\.id))
-        let ttsTypes = Set(TTSServiceType.allCases.map(\.rawValue))
         var seen = Set<String>()
         var orderedIDs = storage.allServiceTypes(targetWindow).filter { seen.insert($0).inserted }
 
@@ -375,7 +373,7 @@ final class LocalAPIService: @unchecked Sendable {
                 return nil
             }
             let supportsOCR = ocrIDs.contains(id)
-            let supportsTTS = ttsTypes.contains(metadata.serviceType.rawValue)
+            let supportsTTS = TTSServiceType(rawValue: metadata.serviceType.rawValue) != nil
             if ocrOnly, !supportsOCR {
                 return nil
             }
