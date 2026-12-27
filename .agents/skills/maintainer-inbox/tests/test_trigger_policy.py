@@ -9,6 +9,7 @@ import unittest
 from test_inbox import inbox, make_item
 import coordination
 import maintenance_time
+import outreach
 import policy
 import workflow
 
@@ -77,6 +78,20 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         inbox.kv_put(self.db, "manualHold:1", True)
         self.assertEqual(inbox.restriction(self.db, self.pr, "threads"), "no bot/manualHold")
+
+    def test_only_merged_release_notice_can_pass_pending_ui(self):
+        pr = make_item(2, kind="pullRequest", state="MERGED")
+        pr["labels"] = [dict(name="awaiting UI verification")]
+        inbox.kv_put(self.db, "uiPending:2", dict(reason="external display"))
+        outreach.require_allowed(self.db, pr, "release-comment")
+        self.assertEqual(inbox.kv_get(self.db, "uiPending:2")["reason"], "external display")
+        for item, operation in ((pr, "comment"), (dict(pr, state="OPEN"), "release-comment"),
+                                (dict(pr, kind="issue", state="CLOSED"), "release-comment")):
+            with self.assertRaisesRegex(ValueError, "UI verification"):
+                outreach.require_allowed(self.db, item, operation)
+        inbox.kv_put(self.db, "manualHold:2", True)
+        with self.assertRaises(outreach.Protected):
+            outreach.require_allowed(self.db, pr, "release-comment")
 
     def test_thread_ui_scope_does_not_consume_pr_queue(self):
         inbox.kv_put(self.db, "uiPending:1", dict(reason="verify on external display"))
