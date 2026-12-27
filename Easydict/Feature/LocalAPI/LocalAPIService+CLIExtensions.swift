@@ -66,7 +66,7 @@ extension LocalAPIService {
                         )
                     }
 
-                    if let appleDictionary = service as? AppleDictionary,
+                    if let appleDictionary = service as? AppleDictionaryService,
                        let names = payload.appleDictionaryNames {
                         appleDictionary.appleDictionaryNames = names
                     }

@@ -51,7 +51,7 @@ extension String {
 
         // If text is a single English word, don't split it
         if isSingleWord {
-            let isEnglishWord = AppleDictionary.shared.queryDictionary(
+            let isEnglishWord = AppleDictionaryService.shared.queryDictionary(
                 forText: queryText, language: .english
             )
             if !isEnglishWord {

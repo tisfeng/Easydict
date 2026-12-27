@@ -69,7 +69,7 @@ def _norm_comments(raw_list: Any) -> list[dict[str, Any]]:
             continue
         actor = c.get("user") or c.get("author") or {}
         author = actor.get("login")
-        out.append({"id": c.get("id"), "author": author, "author_type": actor.get("type"), "body": c.get("body") or "", "created_at": c.get("created_at") or c.get("createdAt"), "url": c.get("html_url") or c.get("url")})
+        out.append({"id": c.get("id"), "author": author, "author_type": actor.get("type"), "body": c.get("body") or "", "created_at": c.get("created_at") or c.get("createdAt"), "updated_at": c.get("updated_at") or c.get("updatedAt"), "url": c.get("html_url") or c.get("url")})
     return out
 
 def fetch_issue_comments(repository: str, number: int) -> list[dict[str, Any]]:
@@ -77,12 +77,18 @@ def fetch_issue_comments(repository: str, number: int) -> list[dict[str, Any]]:
     flat = [item for p in pages for item in (p if isinstance(p, list) else [p]) if isinstance(item, dict)] if isinstance(pages, list) else []
     return _norm_comments(flat)
 
-def latest_issue_transition(repository: str, number: int) -> int:
+def issue_transitions(repository: str, number: int) -> list[dict[str, Any]]:
     pages = _run_json(["gh", "api", "--paginate", "--slurp", f"repos/{repository}/issues/{number}/events?per_page=100"])
     if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
         raise ReleaseIssueError(f"cannot verify issue #{number} history")
-    return max((int(event["id"]) for page in pages for event in page
-                if event["event"] in ("closed", "reopened")), default=0)
+    events = [{"id": int(e["id"]), "event": e["event"], "actor": (e.get("actor") or {}).get("login"),
+               "at": e.get("created_at"), "commit": e.get("commit_id")}
+              for page in pages for e in page if e["event"] in ("closed", "reopened")]
+    return sorted(events, key=lambda e: e["id"])
+
+def latest_issue_transition(repository: str, number: int) -> int:
+    events = issue_transitions(repository, number)
+    return events[-1]["id"] if events else 0
 
 def fetch_pr(repository: str, number: int) -> dict[str, Any]:
     pr = _run_json(["gh", "pr", "view", str(number), "--repo", repository, "--json", "number,title,body,mergedAt,mergeCommit,url,author,closingIssuesReferences,commits,files,comments"])
@@ -98,6 +104,7 @@ def fetch_issue(repository: str, number: int) -> dict[str, Any] | None:
         "number": number, "title": issue.get("title"), "body": issue.get("body") or "",
         "state": issue.get("state"), "state_reason": issue.get("state_reason"),
         "url": issue.get("html_url"), "created_at": issue.get("created_at"), "updated_at": issue.get("updated_at"), "closed_at": issue.get("closed_at"),
+        "transitions": issue_transitions(repository, number) if _reopened(issue) else [],
         "labels": [(lb or {}).get("name") for lb in issue.get("labels") or [] if isinstance(lb, dict) and lb.get("name")],
         "comments": comments,
     }
@@ -280,6 +287,10 @@ def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) ->
             raise ReleaseIssueError(f"issue #{inum} without fixing PRs must use not_applicable")
         if not str(dec.get("reason") or "").strip():
             raise ReleaseIssueError(f"issue #{inum} decision requires a non-empty reason")
+        if "premature_reopen_comment" in dec:
+            url = dec["premature_reopen_comment"]
+            if not (fixing and res == "resolved" and isinstance(url, str) and url.strip()):
+                raise ReleaseIssueError(f"issue #{inum} needs a resolved fixing PR and reopen explanation URL")
         dec_map[inum] = dec
     if set(dec_map) != set(cand_map):
         raise ReleaseIssueError("decisions must cover every candidate issue")
@@ -287,7 +298,7 @@ def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) ->
 
 # MARK: - Planning, Notifications & Concurrent Execution
 def load_published_release(repository: str, version: str, input_json: Path | None = None) -> dict[str, Any]:
-    rel = read_json(input_json) if input_json is not None else _run_json(["gh", "release", "view", version, "--repo", repository, "--json", "databaseId,isDraft,isPrerelease,tagName,url,name,body"])
+    rel = read_json(input_json) if input_json is not None else _run_json(["gh", "release", "view", version, "--repo", repository, "--json", "databaseId,isDraft,isPrerelease,tagName,url,name,body,publishedAt"])
     if rel.get("tagName") != version or rel.get("isDraft") is not False or not isinstance(rel.get("isPrerelease"), bool):
         raise ReleaseIssueError(f"release {version} is not published")
     url = rel.get("url")
@@ -299,7 +310,7 @@ def load_published_release(repository: str, version: str, input_json: Path | Non
             raise ReleaseIssueError(f"published release URL mismatch: {url}")
     body = rel.get("body")
     body_sha = sha256_text(normalize_body(body)) if isinstance(body, str) and body.strip() else None
-    return {"database_id": rel.get("databaseId"), "tag_name": version, "url": url, "name": rel.get("name"), "channel": "beta" if rel["isPrerelease"] else "stable", "body_sha256": body_sha}
+    return {"published_at": rel.get("publishedAt"), "database_id": rel.get("databaseId"), "tag_name": version, "url": url, "name": rel.get("name"), "channel": "beta" if rel["isPrerelease"] else "stable", "body_sha256": body_sha}
 
 def marker_for(version: str, target: str, target_number: int, channel: str) -> str:
     return f"<!-- easydict-release-notification:{version}:{channel}:{target}:{target_number} -->"
@@ -374,6 +385,59 @@ def release_comment(version: str, channel: str, release_url: str, language: str,
 def _reopened(issue: dict[str, Any]) -> bool:
     return str(issue.get("state_reason")).lower() == "reopened"
 
+def protect_reopen(candidates: dict[str, Any], decision: dict[str, Any],
+                   issue: dict[str, Any], release: dict[str, Any], *, required_receipt: str | None = None) -> bool:
+    """Only a reviewed, commit-triggered early closure may bypass reopen protection."""
+    original = next(c["issue"] for c in candidates["candidates"] if c["issue_number"] == decision["issue_number"])
+    if not _reopened(issue) and not _reopened(original):
+        return False
+    url = decision.get("premature_reopen_comment")
+    events = issue.get("transitions") or []
+    if (not url or not _reopened(issue) or len(events) != 2 or events != original.get("transitions")
+            or any(issue.get(k) != original.get(k) for k in ("title", "body"))
+            or any(FIXED_IN_NEXT_RELEASE not in record.get("labels", []) for record in (issue, original))):
+        return True
+    closed, reopened = events
+    owner = candidates["repository"].split("/")[0]
+    fixing = {a["pr_number"] for a in decision["associations"] if a["relationship"] == "fixes"}
+    if (closed["event"] != "closed" or reopened["event"] != "reopened" or reopened["actor"] != owner
+            or not closed["commit"] or not any(
+                pr["number"] in fixing and pr["merged_at"] and
+                (closed["commit"] == pr["merge_commit"] or any(c.get("oid") == closed["commit"] for c in pr["commits"]))
+                for pr in candidates["prs"])):
+        return True
+    note = next((c for c in original["comments"] if c.get("url") == url), None)
+    if not note or note not in issue["comments"] or not note["body"].strip():
+        return True
+    bot = note["author"] == "easydict-bot[bot]" and note["author_type"] == "Bot" and "<!-- maintainer-inbox:" in note["body"]
+    if not bot and note["author"] != owner:
+        return True
+    # GitHub REST and gh return UTC timestamps with second precision.
+    times = [closed["at"], reopened["at"], note["created_at"], note["updated_at"], release.get("published_at")]
+    if not all(times) or not times[0] < times[1] <= times[2] <= times[3] < times[4]:
+        return True
+    # Legacy deduplication also matches human reports linking the release.
+    marker = marker_for(candidates["version"], "issue", issue["number"], release["channel"])
+    receipt = find_marker_comment(issue["comments"], candidates["version"], "issue", issue["number"],
+                                  default_trusted_authors(candidates["repository"]), release["channel"])
+    if required_receipt and (not receipt or receipt.get("url") != required_receipt):
+        return True
+    if receipt and not (
+        receipt.get("author") == "easydict-bot[bot]" and receipt.get("author_type") == "Bot"
+        and (receipt.get("body") or "").rstrip().endswith(marker)
+        and receipt.get("updated_at") == receipt.get("created_at")
+        and (receipt.get("created_at") or "") >= release["published_at"]
+    ):
+        return True
+    for comment in issue["comments"]:
+        if comment == receipt or comment == note or (comment.get("updated_at") and comment["updated_at"] < closed["at"]):
+            continue
+        author = {"login": comment.get("author"), "__typename": comment.get("author_type")}
+        if outreach.inbox._is_noise_bot_comment({"author": author, "body": comment.get("body")}):
+            continue
+        return True
+    return False
+
 def build_plan(
     candidates: dict[str, Any], decisions: dict[str, Any], release: dict[str, Any],
     issue_loader: IssueLoader | None = None, *, initial_channel: str | None = None, trusted_authors: set[str] | None = None,
@@ -415,7 +479,8 @@ def build_plan(
         st = str(issue.get("state") or "").lower()
         if st not in {"open", "closed"}:
             raise ReleaseIssueError(f"issue #{inum} has invalid state")
-        close = resolved and st == "open" and not _reopened(issue)
+        protected = protect_reopen(candidates, dec, issue, release)
+        close = resolved and st == "open" and not protected
         cat = (CLOSE_AND_NOTIFY if close else NOTIFY_ONLY) if resolved else UNRESOLVED_RELATED
         prs = [{"number": a["pr_number"], "url": pr_map[a["pr_number"]].get("url"), "title": pr_map[a["pr_number"]].get("title"), "relationship": a["relationship"]} for a in assocs if a["relationship"] != "rejected"]
         items.append({
@@ -423,8 +488,8 @@ def build_plan(
             "category": cat, "resolution": dec["resolution"], "outcome": dec["outcome"], "language": dec["language"], "reason": dec["reason"].strip(), "prs": prs,
             "comment_needed": find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors, channel) is None,
             "close_needed": close,
-            "body": release_comment(version, channel, release["url"], dec["language"], dec["outcome"] if resolved and not _reopened(issue) else "related", target="issue", target_number=inum,
-                                    public_note="" if _reopened(issue) else public_notes.get(str(inum), "")),
+            "body": release_comment(version, channel, release["url"], dec["language"], dec["outcome"] if resolved and not protected else "related", target="issue", target_number=inum,
+                                    public_note="" if protected else public_notes.get(str(inum), "")),
         })
     pr_notes = []
     for n, comments in pr_comments.items():
@@ -466,7 +531,7 @@ def render_summary(plan: dict[str, Any]) -> str:
                 act = "已按 Done 关闭并完成版本通知" if executed else f"计划发送 {ver} 版本通知并按 Done 关闭"
             elif cat == NOTIFY_ONLY:
                 if executed and res.get("close") == "reopened_after_release_close":
-                    act = "已发版本通知（发布关闭后曾被人工重开，已保留开启状态）"
+                    act = "已发版本通知（重开保护生效，已保留开启状态）"
                 elif executed and res.get("comment") == "already_present":
                     act = "已有版本通知，无需重复评论"
                 else:
@@ -551,7 +616,8 @@ def execute_plan(
             raise ReleaseIssueError(f"issue #{inum} invalid or resolved to PR")
         istate = str(issue["state"]).lower()
         existing = find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors, channel)
-        prev_closed = st.get("closed") is True or _reopened(issue)
+        prev_closed = (st.get("closed") is True or (resolved and not item["close_needed"])
+                       or protect_reopen(cands, dec_map[inum], issue, plan["release"]))
         transition = None
         if "close_pending" in st:
             transition = latest_issue_transition(repo, inum)
@@ -575,7 +641,7 @@ def execute_plan(
             "close": "not_applicable" if not resolved else "reopened_after_release_close" if (istate == "open" and prev_closed) else ("closed" if close_need else "already_closed"),
         }
         if close_need:
-            transition = latest_issue_transition(repo, inum)
+            transition = issue["transitions"][-1]["id"] if _reopened(issue) else latest_issue_transition(repo, inum)
         if istate == "open" and prev_closed:
             item["body"] = release_comment(version, channel, plan["release"]["url"], item["language"],
                                             "related", target="issue", target_number=inum)
@@ -597,9 +663,16 @@ def execute_plan(
                 if issue_closer:
                     issue_closer(repo, inum)
                 else:
-                    def check_transition():
+                    def check_transition() -> bool:
+                        if _reopened(issue):
+                            current = issue_loader(repo, inum)
+                            if not current or protect_reopen(cands, dec_map[inum], current, plan["release"],
+                                                             required_receipt=st["comment_url"]):
+                                raise outreach.Protected("Reopen evidence changed before closure")
+                            return True
                         if latest_issue_transition(repo, inum) != transition:
                             raise ReleaseIssueError("Issue changed before closure")
+                        return False
                     def verify_notice():
                         notice = find_marker_comment(comments_loader(repo, inum), version, "issue", inum, t_authors, channel)
                         if not notice or notice["url"] != st["comment_url"]:
