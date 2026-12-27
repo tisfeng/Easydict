@@ -18,7 +18,7 @@ struct AnkiSettings: View {
     // MARK: Internal
 
     var body: some View {
-        ModalSheetContainer(titleKey: "setting.advance.header.anki_connect", width: 860, height: 600) {
+        ModalSheetContainer(titleKey: "setting.advance.header.anki_connect", width: .wide, height: 600) {
             Form {
                 Section {
                     Toggle(isOn: $enableAnkiConnect) {
@@ -155,10 +155,10 @@ extension AnkiSettings {
 
             if let preview { AnkiPreviewView(preview: preview) }
         }
-        .onChange(of: previewTextInput) { _ in
+        .onChange(of: previewTextInput) {
             clearPreview()
         }
-        .onChange(of: previewServiceID) { _ in
+        .onChange(of: previewServiceID) {
             clearPreview()
         }
     }

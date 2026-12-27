@@ -132,7 +132,7 @@ struct OCRBandCard: View {
         .background(Color(nsColor: .textBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
-        .onChange(of: selectedSectionIndex) { newSelectedIndex in
+        .onChange(of: selectedSectionIndex) { _, newSelectedIndex in
             if let selectedIndex = newSelectedIndex {
                 let bandEndIndex = bandStartIndex + band.sections.count - 1
                 if selectedIndex >= bandStartIndex, selectedIndex <= bandEndIndex {
