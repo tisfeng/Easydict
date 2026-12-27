@@ -84,8 +84,7 @@ private struct PreferredLanguagesView: View {
                 }
             }
         }
-        .onChange(of: firstLanguage) { [firstLanguage] newValue in
-            let oldValue = firstLanguage
+        .onChange(of: firstLanguage) { oldValue, newValue in
             if newValue == secondLanguage {
                 secondLanguage = oldValue
                 languageDuplicatedAlert = .init(
@@ -93,8 +92,7 @@ private struct PreferredLanguagesView: View {
                 )
             }
         }
-        .onChange(of: secondLanguage) { [secondLanguage] newValue in
-            let oldValue = secondLanguage
+        .onChange(of: secondLanguage) { oldValue, newValue in
             if newValue == firstLanguage {
                 firstLanguage = oldValue
                 languageDuplicatedAlert = .init(
