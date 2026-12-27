@@ -76,6 +76,24 @@ file_header:
   forbidden_pattern: '(?i)//\s*Created by .*\b(?:Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b'
 
 custom_rules:
+  deprecated_on_change:
+    name: "Deprecated onChange(of:perform:)"
+    regex: |-
+      (?x)\.onChange(?=
+        \s*\(\s*of:\s*(?:[^(){}]|\([^(){}]*\))+
+        (?:
+          ,\s*perform:
+          | \)\s*\{\s*(?:\[[^\]]*\]\s*)?
+            (?:
+              (?:\w+|\(\s*\w+\s*(?::\s*[^,()]+)?\))\s+in\b
+              | (?![^{}]*\$1\b)[^{}"/]*\$0\b[^{}"/]*\}
+            )
+        )
+      )
+    match_kinds: identifier
+    message: "Use onChange(of:) with a zero- or two-parameter closure."
+    severity: warning
+
   no_foreground_color:
     name: "No Deprecated foregroundColor"
     regex: '\.foregroundColor\s*\('
