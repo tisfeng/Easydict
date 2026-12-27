@@ -6,7 +6,7 @@ Easydict is a macOS dictionary and translation app supporting typed input, text 
 
 ## Installation
 
-Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)).
+Requires macOS 14 or later. Download [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0) for macOS 13 or [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2) for macOS 11 and 12.
 
 - **Homebrew (recommended)**: `brew install --cask easydict`
 - **Manual**: download the latest release from [GitHub Releases](https://github.com/tisfeng/Easydict/releases).
