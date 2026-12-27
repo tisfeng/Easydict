@@ -24,7 +24,8 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 ### 通用规则
 
 - 发现用户指令有明显错误或决策冲突时明确指出原因；无法确认修改授权时保持只读。
-- 用户的禁止、范围和顺序要求优先；`push`、创建 Pull Request、发布及其他外部写入仅在用户明确要求时执行。
+- 用户的禁止、范围和顺序要求优先。除下述维护授权外，`push`、创建 Pull Request、发布及其他外部写入仅在用户明确要求时执行。
+- [维护收件箱处理 Issue](.agents/skills/maintainer-inbox/references/tasks-and-verification.md#issue-开发与交付)时，按该流程自动同步进展、推送任务分支并提交修复 PR，无需逐次确认。此授权不包含合并、发布或关单。
 - 回复使用用户当前请求的语言；已有文档保持原语言；代码标识、API 名称、命令、路径、品牌名称和固定输出契约保留原文。
 - 文档使用相对仓库路径，不提交机器本地绝对路径。
 - 历史记录与设计文档仅在被当前任务明确采用时构成约束。
@@ -52,7 +53,7 @@ Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-i
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
-- 修改或集成 maintainer-inbox 时，执行[技能部署与生效核验](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)，合入本地 dev 后自动收尾。
+- 修改或集成 maintainer-inbox 本身或其配套规则时，首次修改前从本地 `dev` 单独建临时分支和独立工作树。按[技能集成与清理流程](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)自动合入本地 `dev`、部署并删除临时分支。仅使用收件箱处理 Issue/PR 时不适用。
 - GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
