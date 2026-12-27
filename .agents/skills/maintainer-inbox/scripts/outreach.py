@@ -120,13 +120,13 @@ def close_released(repo, number, receipt, transition, require_label, verify, ver
         raise ValueError("Invalid release closure")
     with locked() as db, policy.audit(db, "release-close", number=number):
         verify()
-        transition()
         item = checked(db, "issue", number, "close")
+        premature = transition() is True
         decision = inbox.kv_get(db, f"direction:{number}", {})
         if decision.get("releaseVersion") != version:
             raise ValueError("Assess current feedback for this release before closing")
-        if (item["state"] != "OPEN" or item.get("stateReason") == "REOPENED"
-                or require_label and not any(l["name"] == "fixed in next release" for l in item["labels"])
+        if (item["state"] != "OPEN" or (item.get("stateReason") == "REOPENED") != premature
+                or (require_label or premature) and not any(l["name"] == "fixed in next release" for l in item["labels"])
                 or not any(c["url"] == receipt and inbox._sender(c) for c in item["comments"])):
             raise ValueError("Release state or notification changed")
         inbox.api(f"repos/{repo}/issues/{number}", {"state": "closed", "state_reason": "completed"}, "PATCH")

@@ -26,6 +26,7 @@
 状态统一落在 `.tmp/release/<version>/state/issue-followup/`（普通发布与单独跟进）：
 
 - 执行前重新计算候选摘要，并核对仓库、版本、Release ID 和正文摘要。旧候选缺少来源或正文已变时，保留动作记录，重新采集候选并复核决策。
+- 对重开的候选按[重开保护与发布前误关规则](issue-followup-policy.md#解决状态与关闭阈值)核实原因，符合条件时在原决策中记录 `premature_reopen_comment`。规划、执行和关单前均复核证据。
 - 关闭前持久化 Issue 事件位置和待确认状态，关闭后回读状态及原因。恢复时如发现新的关闭或重开事件，保留人工处理结果。
 - `decisions.json` 必须包含 `schema_version: 3`、`source_sha256` 与 `decisions` 数组；每条记录校验：
   - `issue_number` 与 `source_prs` 完全匹配候选
