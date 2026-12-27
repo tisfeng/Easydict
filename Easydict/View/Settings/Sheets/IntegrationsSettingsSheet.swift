@@ -27,7 +27,7 @@ struct IntegrationsSettingsSheet: View {
                     }
                     .frame(width: 100)
                     .fixedSize(horizontal: true, vertical: false)
-                    .onChange(of: httpPort) { newValue in
+                    .onChange(of: httpPort) { _, newValue in
                         httpPort = newValue.filter { $0.isNumber }
                     }
                 } label: {

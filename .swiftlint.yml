@@ -76,15 +76,46 @@ file_header:
   forbidden_pattern: '(?i)//\s*Created by .*\b(?:Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b'
 
 custom_rules:
+  deprecated_on_change:
+    name: "Deprecated onChange(of:perform:)"
+    regex: |-
+      (?x)\.onChange(?=
+        \s*\(\s*of:\s*(?:[^(){}]|\([^(){}]*\))+
+        (?:
+          ,\s*perform:
+          | \)\s*\{\s*(?:\[[^\]]*\]\s*)?
+            (?:
+              (?:\w+|\(\s*\w+\s*(?::\s*[^,()]+)?\))\s+in\b
+              | (?![^{}]*\$1\b)[^{}"/]*\$0\b[^{}"/]*\}
+            )
+        )
+      )
+    match_kinds: identifier
+    message: "Use onChange(of:) with a zero- or two-parameter closure."
+    severity: warning
+
   no_foreground_color:
     name: "No Deprecated foregroundColor"
-    regex: '\.foregroundColor\s*\('
+    regex: '\.foregroundColor(?=\s*\()'
+    match_kinds: identifier
     message: "Use .foregroundStyle(...) instead of deprecated .foregroundColor(...)."
     severity: error
 
   use_sf_safe_symbols:
     name: "Use SFSafeSymbols"
-    regex: '\b(?:(?:NS)?Image\(\s*(?:systemName|systemSymbolName)\s*:|(?:Label|Button)\([^)\n]*\bsystemImage\s*:)'
+    regex: |-
+      (?x)\b(?:
+        (?:NS)?Image(?=\s*\(\s*(?:systemName|systemSymbolName)\s*:)
+        | (?:Label|Button)(?=
+            \s*\(
+            (?: [^()",/] | "(?:\\.|[^"\\])*"
+              | //[^\n]*\n | /\*(?:[^*]|\*(?!/))*\*/
+              | \((?:[^()"]|"(?:\\.|[^"\\])*"|\([^()]*\))*\)
+            )+
+            , (?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)* systemImage\s*:
+          )
+      )
+    match_kinds: identifier
     message: "Use SFSafeSymbols (systemSymbol:) instead of hardcoded SF Symbol names."
     severity: error
 
