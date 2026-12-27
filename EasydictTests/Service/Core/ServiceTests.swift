@@ -70,7 +70,7 @@ struct ServiceTests {
     }
 
     private func validationResult(for service: QueryService) async -> QueryResult {
-        guard service is AppleDictionary else { return await service.validate() }
+        guard service is AppleDictionaryService else { return await service.validate() }
         let currentResult = service.resetServiceResult()
         do {
             return try await service.translate("good", from: .english, to: .english)
