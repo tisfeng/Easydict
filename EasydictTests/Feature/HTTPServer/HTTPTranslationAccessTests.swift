@@ -295,15 +295,27 @@ struct HTTPTranslationAccessTests {
 
     @Test("Examples encode public fields and quote service IDs for the shell")
     func examples() throws {
-        let mdict = HTTPTranslationExample(address: "http://127.0.0.1:18080", serviceID: "MDict", isStream: false)
-        let lookup = try JSONDecoder().decode(TranslationRequest.self, from: Data(mdict.json.utf8))
-        #expect(lookup.text == "orchard")
-        #expect(lookup.queryType == .dictionary)
-        #expect(!lookup.recordVocabulary)
-        #expect(lookup.context == nil)
+        let address = "http://127.0.0.1:18080"
+        for serviceID in ["AppleDictionary", "MDict"] {
+            let example = HTTPTranslationExample(address: address, serviceID: serviceID, isStream: false)
+            let lookup = try JSONDecoder().decode(TranslationRequest.self, from: Data(example.json.utf8))
+            #expect(lookup.serviceType == serviceID)
+            #expect(lookup.text == "orchard")
+            #expect(lookup.queryType == .dictionary)
+            #expect(!lookup.recordVocabulary)
+            #expect(lookup.context == nil)
+            #expect(example.curl(stream: false).contains("--data-raw '\(example.json)'"))
+        }
+
+        for serviceID in ["Apple", "Youdao", "Baidu", "Google", "Bing"] {
+            let example = HTTPTranslationExample(address: address, serviceID: serviceID, isStream: false)
+            let translation = try JSONDecoder().decode(TranslationRequest.self, from: Data(example.json.utf8))
+            #expect(translation.text == "They have long trunks.")
+            #expect(translation.queryType == .translation)
+        }
 
         let id = "CustomOpenAI#it's-a-test"
-        let example = HTTPTranslationExample(address: "http://127.0.0.1:18080", serviceID: id, isStream: true)
+        let example = HTTPTranslationExample(address: address, serviceID: id, isStream: true)
         let body = try JSONDecoder().decode(TranslationRequest.self, from: Data(example.json.utf8))
         #expect(body.serviceType == id)
         #expect(body.queryType.rawValue == 1)
