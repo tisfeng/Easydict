@@ -52,7 +52,7 @@ struct RemoteModelsSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 520, height: 440)
+        .settingsSheetFrame(width: .standard, height: 440)
         .task {
             await loadModels()
         }

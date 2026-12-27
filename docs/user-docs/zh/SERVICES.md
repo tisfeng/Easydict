@@ -71,7 +71,7 @@ GitHub Copilot 和 Antigravity 的翻译会话与日常对话隔离，不写入�
 | 服务 | 使用条件 | 说明 |
 | --- | --- | --- |
 | DeepL、Google 翻译、Bing 翻译 | 无需密钥 | 联网即可使用。 |
-| Apple 翻译 | 无需密钥 | macOS 15 及以上可开启离线翻译。未开启或使用 macOS 13/14 时，需[安装快捷指令](./How-to-use-macOS-system-translation-in-Easydict.md)。 |
+| Apple 翻译 | 无需密钥 | macOS 15 及以上可开启离线翻译。未开启或使用 macOS 14 时，需[安装快捷指令](./How-to-use-macOS-system-translation-in-Easydict.md)。 |
 | 百度翻译、火山翻译、阿里翻译、豆包翻译 | 用户密钥 | 填写对应翻译平台的凭据。 |
 | 小牛翻译、彩云小译 | 项目内置 | 无需自行申请密钥。 |
 

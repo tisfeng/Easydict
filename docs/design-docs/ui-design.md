@@ -2,7 +2,7 @@
 
 - 状态：adopted
 - 初次记录：2026-12-10
-- 最近更新：2026-12-21
+- 最近更新：2026-12-27
 
 ## 背景
 
@@ -27,7 +27,7 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 ### 2. 原生 macOS 视觉克制
 
-- **优先原生控件与语义样式**：优先使用系统原生布局（如分组 `Form().formStyle(.grouped)`、标准列表与分段控件）、系统语义色（`.foregroundStyle`，不使用已废弃的 `.foregroundColor`）与 `SFSafeSymbols`（`systemSymbol:`）。
+- **优先原生控件与语义样式**：优先使用系统原生布局（如分组表单、标准列表与分段控件）、系统语义色和系统图标。
 - **禁止装饰性视觉噪音**：普通行项以简洁标题与必要的次级说明文字为主，禁止堆砌彩色圆角方块图标墙（如已移除的旧版 `AdvancedTabItemView` 模式）或无信息增量的装饰徽章。
 - **克制使用图标与色彩**：单色 SF Symbols 用于导航栏、工具栏和动作提示；彩色图标仅保留给具备强品牌辨识度的对象（如翻译服务图标）。
 - **复用统一原语**：同类交互（说明行、带箭头二级入口、标准 Sheet 容器、快捷键行）统一复用公共组件，不按页面各写一套样式和关闭逻辑。
@@ -53,6 +53,7 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 - **顶层导航与窗口尺寸**：6 个顶层 Tab（`通用`、`服务`、`翻译`、`划词`、`截图`、`关于`），其中「服务」使用 `.briefcase` 图标、「翻译」在 `macOS 14.4+` 使用 `.translate` 并在低版本回退为 `.characterBubble`、「关于」使用 `.infoBubble` 图标；统一窗口基线 `960 × 720` 并按当前屏幕 `visibleFrame.insetBy(dx: 20, dy: 20)` 与 `floor(visibleFrame.height * 0.88)` 自适应夹紧，禁用 zoom 与 resize（见 `Easydict/View/Settings/SettingsView.swift`）。
   - *macOS 27 窗口样式时序护栏*：配置设置窗口时必须**先**完成样式调整（包括在 macOS 27 移除 `.fullSizeContentView`、禁用 `.resizable`），**再**按外框计算并执行 `window.setFrame(...)`，同时锁定 `window.minSize` / `window.maxSize` 为目标尺寸，防止首次冷启动开窗与切换 Tab 之间出现标题栏/工具栏高度跳动；仅在屏幕变化或窗口重新显示时按左上角锚点重算边界，不在切换 Tab 时重新缩放。
+- **设置弹窗宽度**：统一使用 `SettingsSheetWidth`。简单选项或短列表用 `.compact`（560 pt），普通表单默认 `.standard`（640 pt），长路径、字段映射或多列内容用 `.wide`（680 pt）。带自定义底栏的弹窗也用 `settingsSheetFrame` 按屏幕可见范围收窄。
 - **共享原语**：
   - `SettingRowLabel`、`SheetChevronTextLabel`、`SheetChevronRow`、`ModalSheetContainer`（`Easydict/View/Settings/Components/SheetChevronRow.swift`）：统一整行点击、顶部标题、底部右下角突出 `Done` 按钮、键盘触发、`Esc` 关闭与 `locale` 透传。
   - 自带标题和完成按钮的独立配置页（如 `AnkiSettings`）直接由 `SheetChevronRow` 承载，不重复包裹 `ModalSheetContainer`，也不嵌套在其他 Sheet 内部。
@@ -66,7 +67,7 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 1. **明确 `Form` 与 `Section` 所有权，禁止嵌套 `Section`**：在 macOS 分组 `Form` 中嵌套 `Section` 会破坏视觉层次与排版。由外层容器统一拥有 `Form`（如 `ServiceDetailView`），子视图仅按需提供行或顶层分组。
 2. **跨弹窗/面板边界透传应用内语言（`locale`）**：SwiftUI `.sheet(...)` 在应用内语言与系统语言不一致时可能丢失环境 `locale`。统一复用透传 `.environment(\.locale, locale)` 的封装，并在非系统语言下核对标题、按钮和系统控件。
-3. **系统版本兼容边界**：当前最低支持 macOS 13.0，使用单参数 `.onChange(of:)` 并为 macOS 14+ / 27+ API 加 `#available` 守卫；修改窗口样式时保留 macOS 27 移除 `.fullSizeContentView` 的兼容处理，避免标题栏遮挡顶部内容或侧栏。
+3. **窗口样式兼容**：修改窗口样式时保留 macOS 27 移除 `.fullSizeContentView` 的兼容处理，避免标题栏遮挡顶部内容或侧栏。
 4. **实机视觉与状态切换验收**：涉及用户可见布局、窗口尺寸、留白对齐或动态显隐的改动，须按 [`build-and-test.md`](../agents/build-and-test.md#界面验证与截图) 使用 Debug 实机截图验收，重点核对：
    - 首屏与关键状态无底部裁切，自定义分栏与系统表单左右/顶边对齐。
    - 弹窗支持键盘打开、`Esc` 关闭、主操作按钮可达，且应用内语言一致。
@@ -74,6 +75,6 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 ## 重新评估条件
 
-- 最低支持系统版本提升至 macOS 14/15+，使现有 `Form` 边距、窗口样式或 `.sheet` `locale` 兼容处理不再必要。
+- 最低支持系统版本提升至 macOS 15 或更高版本，使现有 `Form` 边距、窗口样式或 `.sheet` `locale` 兼容处理不再必要。
 - 应用新增与现有顶层结构明显正交的高频核心模块，需要调整顶层信息架构。
 - 后续决定正式移除当前收口在二级视图中的低价值旧选项。
