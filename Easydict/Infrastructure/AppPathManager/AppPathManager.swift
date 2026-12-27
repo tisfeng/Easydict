@@ -52,6 +52,13 @@ final class AppPathManager {
         cachesBaseURL.appendingPathComponent(bundleIdentifier, isDirectory: true)
     }
 
+    /// An empty preference follows the current app's storage location.
+    func vocabularyDirectory(customPath: String) -> URL {
+        customPath.isEmpty
+            ? appSupportDirectory.appendingPathComponent("Vocabulary", isDirectory: true)
+            : URL(fileURLWithPath: customPath, isDirectory: true)
+    }
+
     /// Creates a directory and any missing ancestors.
     func ensureDirectoryExists(
         at directoryURL: URL,
