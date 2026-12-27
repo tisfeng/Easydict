@@ -57,6 +57,10 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
    - 关闭前先发说明再关闭（支持原子 `close` 附 `comment` 与 `state_reason`）。
    - 核对预览后执行 `apply --approved TOKEN ...` 并回读远端；超时/5xx 保留 `uncertain` 先对账，仅确认未发送后才 `reconcile --confirmed-unsent TOKEN`。
 
+## Issue 开发与交付
+
+手动指定推进 Issue 和自动维护派工均按 [Issue 开发与交付](references/tasks-and-verification.md#issue-开发与交付) 登记、同步进展并提交修复 PR。仅查阅、讨论、分诊或推荐方案不触发开发。
+
 ## 验收与合并
 
 1. **取证与审查**：用 `review-pr` 的 `pr_review_api.py collect` 收集线程与 CI，核对同一 head/base 快照的准确 diff 并配合 `review` 审查；推送更新、授权审查或复审后按[审查线程处理](references/outreach.md#审查线程处理)逐条核实并回读。
