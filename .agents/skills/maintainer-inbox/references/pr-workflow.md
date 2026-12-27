@@ -7,7 +7,7 @@
 当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在普通 PR 分诊前先运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
 
 - **放行渠道**：写权限账号、`allow` 白名单用户 ID、开放 Issue 上仓库所有者直接添加的 `PR invited` 标签，或有写权限的维护者指令。邀请绑定 Issue 与数字用户 ID，有效 30 天。
-- **邀请指令**：在 Issue 评论中单独一行写 `/invite`（原帖作者）或 `/invite @login`（指定用户），前后可有说明。引用、代码块和行内代码中的示例不生效。每条评论只写一条指令。引用后请空一行，再写邀请，避免被 Markdown 解析为引用续行。Issue 的 `/revoke`、`/revoke @login` 和 PR 的 `/accept` 仍须独占整条评论。
+- **邀请指令**：在 Issue 评论中单独一行写 `/invite`（原帖作者）或 `/invite @login`（指定用户），前后可有说明。引用、代码块和行内代码中的示例不生效。每条评论只写一条指令。说明中再次提及 `/invite` 时请用反引号包住示例，普通文本或链接里重复出现该字符串会拒绝邀请。引用后请空一行，再写邀请，避免被 Markdown 解析为引用续行。Issue 的 `/revoke`、`/revoke @login` 和 PR 的 `/accept` 仍须独占整条评论。
 - **执行协议**：对到期 `pending` 项先传 `number` 预览（`invite`/`revoke`/`admit`/`close`/`restore`），核对后传 `approved` token 执行并回读。`PR admitted` 为辅助放行标记，不自动清理。
 - **关闭初评**：对 `assess` 列表读取正文与 diff（不运行外部代码），调用 `flow` `pr-assess` 标记 `ordinary` / `review` / `urgent`，供晚报汇总。
 

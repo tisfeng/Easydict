@@ -1,5 +1,6 @@
 """Invitation decisions for the bound local patrol. Never execute fork content."""
 from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
 import json
 import os
@@ -8,7 +9,7 @@ from urllib.parse import quote
 
 import inbox as core
 from inbox import api, kv_get, kv_put, now_iso, comment_bot
-from issue_refs import extract_text_references
+from issue_refs import extract_text_references, mask_hidden
 
 ROOT = "repos/" + core.REPO
 LABEL = core.ADMITTED
@@ -79,19 +80,21 @@ def comment_command(comment):
     whole = COMMAND.fullmatch(body)
     if whole or "/invite" not in body or not comment.get("bodyHTML"):
         return whole
-    # Check the literal line too: rendering strips indentation and Markdown syntax.
+    # Do not pair an example in hidden Markdown with an escaped command
+    # elsewhere. Require one unambiguous literal invitation before rendering.
+    source = mask_hidden(body.replace("\r\n", "\n"))
+    if unescape(source).count("/invite") != 1:
+        return None
     rendered = InvitationText()
     rendered.feed(comment["bodyHTML"])
     rendered.close()
-    raw = {line.rstrip(" \t") for line in body.replace("\r\n", "\n").split("\n")}
-    matches = []
-    for line in "".join(rendered.parts).split("\n"):
-        line = line.rstrip(" \t")
-        if line in raw and (match := COMMAND.fullmatch(line)):
-            matches.append(match)
-    # One comment ID can authorize only one grant. Never guess between commands.
-    if len(matches) == 1 and matches[0][1] == "invite":
-        return matches[0]
+    # Rendering can remove escapes and indentation. Check ambiguity on both
+    # sides, then require an exact, unindented source line for the same grant.
+    raw = [line.rstrip(" \t") for line in source.split("\n") if COMMAND.fullmatch(line.strip(" \t"))]
+    visible = [line.strip(" \t") for line in "".join(rendered.parts).split("\n")
+               if COMMAND.fullmatch(line.strip(" \t"))]
+    if len(raw) == 1 and raw == visible and raw[0].startswith("/invite"):
+        return COMMAND.fullmatch(raw[0])
 
 
 def commands(item, since):

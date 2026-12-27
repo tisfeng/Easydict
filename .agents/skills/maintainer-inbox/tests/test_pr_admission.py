@@ -46,6 +46,11 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(parse("> /invite @bob\n\n/invite", "<blockquote><p>/invite @bob</p></blockquote><p>/invite</p>"),
                          [("invite", None)])
         for body, html in [
+            ("~~~\n/invite\n~~~\n\n\\/invite", "<pre><code>/invite\n</code></pre><p>/invite</p>"),
+            ("> 示例\n/invite\n\n\\/invite", "<blockquote><p>示例<br>/invite</p></blockquote><p>/invite</p>"),
+            ("> 示例\n/invite\n\n&#47;invite", "<blockquote><p>示例<br>/invite</p></blockquote><p>/invite</p>"),
+            ("/invite\n /revoke", "<p>/invite<br>/revoke</p>"),
+            ("/invite\n/accept", "<p>/invite<br>/accept</p>"),
             ("> 示例\n/invite", "<blockquote><p>示例<br>\n/invite</p></blockquote>"),
             ("~~~swift\n/invite", "<pre><code>/invite\n</code></pre>"),
             ("示例\n\n    /invite", "<pre><code>/invite</code></pre>"),
