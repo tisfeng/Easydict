@@ -57,7 +57,7 @@ jobs:
       group: translate-${{ github.event.workflow_run.event }}-${{ needs.identify.outputs.source_id }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
+      - uses: tisfeng/issues-translate-action@dcdb504e4a08877fcf0041056b8a96205683afd0 # v2.12.1
         with:
           REVIEW_ID: ${{ github.event.workflow_run.event == 'pull_request_review' && needs.identify.outputs.source_id || '' }}
           REVIEW_COMMENT_ID: ${{ github.event.workflow_run.event == 'pull_request_review_comment' && needs.identify.outputs.source_id || '' }}
