@@ -211,12 +211,13 @@ def _is_not_found(err, expected_path):
 def _is_definite_rejection(err):
     return isinstance(err, ApiError) and err.status in DEFINITE_HTTP_REJECTIONS
 
-def connection(field, cursor=None):
-    return f"{field}(first:50,after:{encode(cursor)}){{{PAGE} nodes{{{FIELDS[field]}}}}}"
+def connection(field, cursor=None, *, kind=None):
+    selection = FIELDS[field] + (" bodyHTML" if kind == "issue" and field == "comments" else "")
+    return f"{field}(first:50,after:{encode(cursor)}){{{PAGE} nodes{{{selection}}}}}"
 
 ITEM_FIELDS = {"issue": ("labels", "comments"), "pullRequest": tuple(FIELDS)}
 SELECTION = {kind: " ".join([COMMON, PR_SEL if kind == "pullRequest" else ISSUE_SEL,
-                             *map(connection, fields)]) for kind, fields in ITEM_FIELDS.items()}
+                             *(connection(field, kind=kind) for field in fields)]) for kind, fields in ITEM_FIELDS.items()}
 
 
 def _hydrate_item(item, kind):
@@ -224,9 +225,13 @@ def _hydrate_item(item, kind):
         part = item[field]
         values = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
-            part = query(f"{kind}(number:{item['number']}){{{connection(field, part['pageInfo']['endCursor'])}}}")[kind][field]
+            part = query(f"{kind}(number:{item['number']}){{{connection(field, part['pageInfo']['endCursor'], kind=kind)}}}")[kind][field]
             values.extend(part["nodes"])
         item[field] = values
+    # Retain Markdown context only for potential Issue invitations.
+    for comment in item["comments"]:
+        if "/invite" not in (comment.get("body") or ""):
+            comment.pop("bodyHTML", None)
     for thread in item.get("reviewThreads", []):
         part = thread["comments"]
         comments = part["nodes"]
@@ -320,7 +325,7 @@ def fingerprint(item, strict=False):
     data = dict(item)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
     if "comments" in data:
-        data["comments"] = [{k: v for k, v in c.items() if k != "createdAt"} for c in data["comments"]]
+        data["comments"] = [{k: v for k, v in c.items() if k not in ("createdAt", "bodyHTML")} for c in data["comments"]]
     if not strict:
         data.pop("updatedAt", None)
         data.pop("baseRefOid", None)
@@ -1043,7 +1048,11 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
             gone.append(n)
 
 
-def sync_result(db, changed, gone, targets=None):
+def sync_result(db, changed, gone, targets=None, *, all_holds=False):
+    patrol = kv_get(db, "patrol")
+    if targets and patrol and patrol.get("deliveries"):
+        synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
+        kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
     # Retry missing-label checks even when a prior sync already stored the new version.
     for n, raw, key in db.execute("""
@@ -1051,7 +1060,7 @@ def sync_result(db, changed, gone, targets=None):
             ON key='manualHold:' || number OR key='manualReview:' || number
             WHERE state='OPEN' AND (key LIKE 'manualHold:%' OR
                 (json_extract(value,'$.active') AND json_extract(value,'$.labeled')))"""):
-        if targets is not None and n not in targets:
+        if not all_holds and targets is not None and n not in targets:
             continue
         label = coord.MANUAL if key.startswith("manualReview:") else "no bot"
         item = json.loads(raw)
@@ -1065,14 +1074,16 @@ def sync_result(db, changed, gone, targets=None):
             pass  # Retain protection until a subsequent sync can verify removal.
         pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
-    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending)
+    import pr_admission
+    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending,
+                prInvitations=pr_admission.refresh_invitations(db))
 
 
 def sync_numbers(db, numbers, *, all_holds=False):
     numbers = list(numbers)
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
-    return sync_result(db, changed, gone, None if all_holds else set(numbers))
+    return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
 
 
 def evidence_members(evidence):
