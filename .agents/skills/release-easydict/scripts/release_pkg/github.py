@@ -766,7 +766,9 @@ def review_draft(ctx: ReleaseContext) -> None:
         current = _check_review(ctx, snap, record)
         if notes.read_notes(path, ctx.version) != body or ctx.resolve_local_ref_or_raise("HEAD^{tree}") != source["tree"]:
             raise ReleaseError("source changed during review")
-        if current != digest or record["name"] != ctx.version or record["source"] != source:
+        # Rewriting an untagged release can rotate its temporary GitHub URL.
+        # Local-only source changes need a new receipt, not another remote edit.
+        if current != digest or record["name"] != ctx.version or record["source"]["dev"] != source["dev"]:
             record.update(digest=current, pending=digest)
             atomic_write_json(receipt, record)
             ctx.run(["gh", "api", "--method", "PATCH", f"{api}/{record['id']}", "--input", "-"],
