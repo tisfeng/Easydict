@@ -1,5 +1,6 @@
 """Invitation decisions for the bound local patrol. Never execute fork content."""
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 import json
 import os
 import re
@@ -38,13 +39,69 @@ def policy():
     return p
 
 
+class InvitationText(HTMLParser):
+    """Read only plain paragraph lines and GitHub mentions outside quotes and code."""
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("p", "br"):
+            self.parts.append("\n")
+        if tag == "br":
+            return
+        if tag == "a" and "user-mention" in (dict(attrs).get("class") or "").split():
+            tag = "mention"
+        if tag not in ("p", "mention"):
+            self.parts.append("|")
+        if tag not in ("area", "base", "col", "embed", "hr", "img", "input", "link",
+                       "meta", "param", "source", "track", "wbr"):
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.parts.append("\n" if tag == "br" else "|")
+
+    def handle_endtag(self, tag):
+        if self.stack:
+            self.stack.pop()
+        if tag == "p":
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self.stack in (["p"], ["p", "mention"]):
+            self.parts.append(data)
+
+
+def comment_command(comment):
+    body = (comment.get("body") or "").rstrip()
+    whole = COMMAND.fullmatch(body)
+    if whole or "/invite" not in body or not comment.get("bodyHTML"):
+        return whole
+    # Check the literal line too: rendering strips indentation and Markdown syntax.
+    rendered = InvitationText()
+    rendered.feed(comment["bodyHTML"])
+    rendered.close()
+    raw = {line.rstrip(" \t") for line in body.replace("\r\n", "\n").split("\n")}
+    matches = []
+    for line in "".join(rendered.parts).split("\n"):
+        line = line.rstrip(" \t")
+        if line in raw and (match := COMMAND.fullmatch(line)):
+            matches.append(match)
+    # One comment ID can authorize only one grant. Never guess between commands.
+    if len(matches) == 1 and matches[0][1] == "invite":
+        return matches[0]
+
+
 def commands(item, since):
     for c in item["comments"]:
-        # A whole comment only. Quotes, Markdown and translated echoes aren't commands.
-        match = COMMAND.fullmatch((c["body"] or "").rstrip())
-        if (not match or c.get("createdAt", "") < since
+        if (c.get("createdAt", "") < since
                 or (c.get("author") or {}).get("__typename") != "User"
                 or c.get("authorAssociation") not in ("OWNER", "COLLABORATOR", "MEMBER")):
+            continue
+        match = comment_command(c)
+        if not match:
             continue
         verb, name, accept = match.groups()
         if bool(accept) == (item["kind"] == "pullRequest"):

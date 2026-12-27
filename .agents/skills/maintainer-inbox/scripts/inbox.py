@@ -211,12 +211,13 @@ def _is_not_found(err, expected_path):
 def _is_definite_rejection(err):
     return isinstance(err, ApiError) and err.status in DEFINITE_HTTP_REJECTIONS
 
-def connection(field, cursor=None):
-    return f"{field}(first:50,after:{encode(cursor)}){{{PAGE} nodes{{{FIELDS[field]}}}}}"
+def connection(field, cursor=None, *, kind=None):
+    selection = FIELDS[field] + (" bodyHTML" if kind == "issue" and field == "comments" else "")
+    return f"{field}(first:50,after:{encode(cursor)}){{{PAGE} nodes{{{selection}}}}}"
 
 ITEM_FIELDS = {"issue": ("labels", "comments"), "pullRequest": tuple(FIELDS)}
 SELECTION = {kind: " ".join([COMMON, PR_SEL if kind == "pullRequest" else ISSUE_SEL,
-                             *map(connection, fields)]) for kind, fields in ITEM_FIELDS.items()}
+                             *(connection(field, kind=kind) for field in fields)]) for kind, fields in ITEM_FIELDS.items()}
 
 
 def _hydrate_item(item, kind):
@@ -224,9 +225,13 @@ def _hydrate_item(item, kind):
         part = item[field]
         values = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
-            part = query(f"{kind}(number:{item['number']}){{{connection(field, part['pageInfo']['endCursor'])}}}")[kind][field]
+            part = query(f"{kind}(number:{item['number']}){{{connection(field, part['pageInfo']['endCursor'], kind=kind)}}}")[kind][field]
             values.extend(part["nodes"])
         item[field] = values
+    # Retain Markdown context only for potential Issue invitations.
+    for comment in item["comments"]:
+        if "/invite" not in (comment.get("body") or ""):
+            comment.pop("bodyHTML", None)
     for thread in item.get("reviewThreads", []):
         part = thread["comments"]
         comments = part["nodes"]
@@ -320,7 +325,7 @@ def fingerprint(item, strict=False):
     data = dict(item)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
     if "comments" in data:
-        data["comments"] = [{k: v for k, v in c.items() if k != "createdAt"} for c in data["comments"]]
+        data["comments"] = [{k: v for k, v in c.items() if k not in ("createdAt", "bodyHTML")} for c in data["comments"]]
     if not strict:
         data.pop("updatedAt", None)
         data.pop("baseRefOid", None)

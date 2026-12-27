@@ -33,6 +33,31 @@ class AdmissionTests(unittest.TestCase):
             self.assertFalse(parse(body))
         self.assertFalse(parse("/invite", author={"__typename": "Bot"}))
 
+    def test_invitation_line_requires_visible_markdown_and_one_command(self):
+        def parse(body, html):
+            comment = dict(self.command, body=body, bodyHTML=html)
+            return [(op, name) for _, op, name in gate.commands(dict(self.issue, comments=[comment]),
+                                                               self.policy["since"])]
+
+        mention = '<a class="user-mention notranslate">@alice</a>'
+        self.assertEqual(parse("谢谢！\r\n\r\n/invite @alice\r\n欢迎贡献",
+                               f"<p>谢谢！</p>\n<p>/invite {mention}<br>\n欢迎贡献</p>"), [("invite", "alice")])
+        self.assertEqual(parse("可以的\n/invite", "<p>可以的<br>\n/invite</p>"), [("invite", None)])
+        self.assertEqual(parse("> /invite @bob\n\n/invite", "<blockquote><p>/invite @bob</p></blockquote><p>/invite</p>"),
+                         [("invite", None)])
+        for body, html in [
+            ("> 示例\n/invite", "<blockquote><p>示例<br>\n/invite</p></blockquote>"),
+            ("~~~swift\n/invite", "<pre><code>/invite\n</code></pre>"),
+            ("示例\n\n    /invite", "<pre><code>/invite</code></pre>"),
+            ("示例`\n/invite\n`", "<p>示例<code>/invite</code></p>"),
+            ("/invite\n/invite @alice", f"<p>/invite<br>/invite {mention}</p>"),
+            ("谢谢\n/revoke", "<p>谢谢<br>/revoke</p>"),
+            ("请 /invite", "<p>请 /invite</p>"),
+        ]:
+            with self.subTest(body=body):
+                self.assertFalse(parse(body, html))
+        self.assertIsNone(gate.comment_command(dict(body="谢谢\n/accept", bodyHTML="<p>谢谢<br>/accept</p>")))
+
     def test_only_direct_owner_label_events_can_invite(self):
         owner = dict(login="tisfeng", id=25194972, type="User")
         event = dict(actor=owner, event="labeled", id=17, label={"name": "PR invited"}, created_at=self.issue["createdAt"])
