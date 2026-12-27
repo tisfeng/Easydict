@@ -81,7 +81,7 @@ struct GeneralTab: View {
                     PrivacySettingsSheet()
                 }
 
-                SheetChevronRow("setting.general.integrations") {
+                SheetChevronRow("setting.general.integrations", width: 680) {
                     IntegrationsSettingsSheet()
                 }
 
