@@ -27,6 +27,7 @@ Easydict 自主管理的持久文件统一位于：
 
 ```text
 ~/Library/Application Support/<bundle-id>/
+├── Vocabulary/words.jsonl   # 生词本默认位置，可自定义目录，切换目录时保留原文件
 ├── logs/
 │   ├── app/
 │   │   ├── Default/         # CocoaLumberjack 应用日志

@@ -40,6 +40,6 @@ struct AppleSpeechServiceTests {
         ([], nil),
     ])
     func preferredVoiceSelection(voiceIds: [String], expected: String?) {
-        #expect(AppleSpeechService().preferredVoiceIdentifier(from: voiceIds) == expected)
+        #expect(AppleSpeechService.preferredVoiceIdentifier(from: voiceIds) == expected)
     }
 }

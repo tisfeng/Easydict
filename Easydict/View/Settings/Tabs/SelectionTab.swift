@@ -23,7 +23,7 @@ struct SelectionTab: View {
                 Toggle("setting.advance.click_icon_query_info", isOn: $clickQuery)
 
                 if autoShowQueryIcon {
-                    SheetChevronRow("setting.selection.icon_conditions", width: 560) {
+                    SheetChevronRow("setting.selection.icon_conditions") {
                         IconTriggerConditionSheet()
                     }
                 }
@@ -56,16 +56,13 @@ struct SelectionTab: View {
             }
 
             Section {
-                SheetChevronRow(
-                    "setting.translation.sheet.selection_and_replacement",
-                    width: 580
-                ) {
+                SheetChevronRow("setting.translation.sheet.selection_and_replacement") {
                     SelectionAndReplacementSheet()
                 }
 
                 SheetChevronRow(
                     "setting.selection.disabled_apps",
-                    width: 540,
+                    width: .compact,
                     height: 460
                 ) {
                     DisabledAppSettingsSheet()

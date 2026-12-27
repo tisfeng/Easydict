@@ -292,7 +292,7 @@ def message(plan):
             return (f"@{plan['login']} 欢迎提交 PR！请在 30 天内为这个 Issue 提交一个 PR，"
                     "在「关联 Issue」中填写本帖编号。提交前请阅读[贡献指南]"
                     "(https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，并验证改动。")
-        return f"已邀请 @{plan['login']} 在 30 天内为这个 Issue 提交一个 PR。请在「关联 Issue」中填写本帖编号，提交前完成验证。"
+        return f"已邀请 @{plan['login']} 在 30 天内为这个 Issue 提交一个 PR。感谢参与！请在「关联 Issue」中填写本帖编号并完成验证。提交后我们会继续审查。"
     if op == "revoke":
         return f"已撤销 @{plan['login']} 在这个 Issue 下尚未使用的邀请。"
     if op == "restore":
@@ -340,14 +340,17 @@ def invitations(db):
 
 
 def refresh_invitations(db):
-    pending = invitations(db)
+    import invitation_state
+    handoffs = list(invitation_state.candidates(db))
+    kv_put(db, "prHandoffPending", handoffs)
+    pending = sorted(set(invitations(db)).union(handoffs))
     kv_put(db, "prInvitationPending", pending)
     return pending
 
 
 def queue(db, p):
     if p["mode"] == "open":
-        return []
+        return kv_get(db, "prHandoffPending", [])
     pending = []
     for raw, in db.execute("SELECT item_json FROM items WHERE state IN ('OPEN','CLOSED') AND updated_at>=?", (p["since"],)):
         item = json.loads(raw)
@@ -359,7 +362,7 @@ def queue(db, p):
                 item["state"] == "OPEN" or revisit(db, item)):
             pending.append((1, n))
     interrupted = [int(k.split(":")[1]) for k, in db.execute("SELECT key FROM kv WHERE key GLOB 'prPending:*'")]
-    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)]))
+    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)] + kv_get(db, "prHandoffPending", [])))
 
 
 def archive(db, item, plan, result, receipt):
@@ -433,6 +436,9 @@ def run(db, req):
     if not plan:
         if p["mode"] == "invite-only" and item["state"] == "OPEN" and has_invitation_label(item):
             kv_put(db, f"prLabelChecked:{n}", item["updatedAt"])
+        if req.get("decline") or n in kv_get(db, "prHandoffPending", []):
+            import invitation_state
+            return invitation_state.run(db, req)
         return dict(skipped=n, invalidTargets=invalid)
     body = core.discussion_body(db, item, message(plan))
     token = core.digest([p, plan, core.fingerprint(item, True), body])
@@ -516,4 +522,4 @@ def reconcile(db, live, pending):
                 kv_put(db, "prUsed:" + reason, n)
             kv_put(db, f"prAdmitted:{n}", dict(reason=reason, receipt=receipt))
     db.execute("DELETE FROM kv WHERE key=?", (f"prPending:{n}",))
-    return dict(number=n, op=op, receipt=receipt)
+    return dict(number=n, op=op, receipt=receipt, prInvitations=refresh_invitations(db))

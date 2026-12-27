@@ -13,7 +13,7 @@ import Combine
 /// Owns one playback session. A new request or a stop invalidates outstanding work
 /// before a provider can finish downloading audio and start playing an old word.
 @MainActor
-final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
+final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
     // MARK: Lifecycle
 
     override init() {
@@ -72,24 +72,24 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         synthesizer?.delegate = nil
-        synthesizer?.stopSpeaking()
+        synthesizer?.stopSpeaking(at: .immediate)
         synthesizer = nil
         isPlaying = false
     }
 
-    nonisolated func speechSynthesizer(_ sender: NSSpeechSynthesizer, didFinishSpeaking finishedSpeaking: Bool) {
-        let finished = ObjectIdentifier(sender)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let synthesizer, ObjectIdentifier(synthesizer) == finished else { return }
-            isPlaying = false
-        }
+    nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        finishSpeech(sender)
+    }
+
+    nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        finishSpeech(sender)
     }
 
     // MARK: Private
 
     private var task: Task<(), Never>?
     private var player: AVPlayer?
-    private var synthesizer: NSSpeechSynthesizer?
+    private var synthesizer: AVSpeechSynthesizer?
     private var subscriptions = Set<AnyCancellable>()
 
     private static func resolve(
@@ -114,6 +114,15 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
             source: source, for: request,
             serviceType: service.serviceType(), preferYoudao: preferYoudao
         )
+    }
+
+    private nonisolated func finishSpeech(_ sender: AVSpeechSynthesizer) {
+        let finished = ObjectIdentifier(sender)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let synthesizer, ObjectIdentifier(synthesizer) == finished else { return }
+            self.synthesizer = nil
+            isPlaying = false
+        }
     }
 
     private func start(_ request: Pronunciation, audioURL: String?, service: QueryService?, isPhonetic: Bool) {
@@ -157,10 +166,10 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
     }
 
     private func speak(_ text: String, language: TranslationLanguage) {
-        let speech = AppleService.shared.playTextAudio(text, textLanguage: language)
-        speech?.delegate = self
+        let speech = AVSpeechSynthesizer()
+        speech.delegate = self
         synthesizer = speech
-        isPlaying = speech != nil
+        speech.speak(AppleSpeechService.utterance(for: text, language: language))
     }
 
     private func play(_ asset: AVURLAsset) {
