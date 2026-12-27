@@ -36,7 +36,7 @@ struct QueryPlanTests {
         let model = QueryModel()
         model.inputText = "Das ist ein vollständiger Satz."
         model.userSourceLanguage = .german
-        let services: [QueryService] = [AppleDictionary(), AppleService()]
+        let services: [QueryService] = [AppleDictionaryService(), AppleService()]
         let rows = services.map { service in
             service.windowType = .none
             service.queryModel = model
