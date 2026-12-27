@@ -1,531 +1,182 @@
+// AppleDictionary.swift
 //
-//  AppleDictionary.swift
-//  Easydict
+// Copyright (c) 2014 Mattt Thompson
 //
-//  Created by tisfeng on 2023/7/29.
-//  Copyright © 2023 izual. All rights reserved.
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
 //
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
 
-import AppKit
+import CoreServices
 import Foundation
-import SystemPackage
-import UniformTypeIdentifiers
-
-// MARK: - Constants
-
-private let kMaxEmbeddedResourceSize = 8 * 1024 * 1024
-/// Icon fonts are a few KB; larger text fonts are left as file URLs to keep query HTML small.
-private let kMaxEmbeddedFontSize = 512 * 1024
-private let kMaxEmbeddedResourceBytesPerQuery = 16 * 1024 * 1024
-private let kLegacyHTMLDirectories = [
-    "Dict HTML",
-    ".Dict HTML",
-    "easydict-apple-dictionary-html",
-    ".easydict-apple-dictionary-html.noindex",
-]
-
-// MARK: - ResourceEmbeddingState
-
-private struct ResourceEmbeddingState {
-    var dataURLs: [URL: String] = [:]
-    var embeddedBytes = 0
-    var loadingURLs: Set<URL> = []
-}
 
 // MARK: - AppleDictionary
 
-/// Query service that wraps Apple's built-in dictionaries.
-/// Marked as `@unchecked Sendable` because lookups are dispatched to background queues.
-class AppleDictionary: QueryService, @unchecked Sendable {
+/// A strong reference to one DictionaryServices dictionary. The active list is ordered
+/// by the user, whereas lookup by name includes inactive, installed dictionaries.
+struct AppleDictionary {
     // MARK: Lifecycle
 
-    required init() {
-        super.init()
-        self.appleDictionaries = SystemDictionary.active
+    init?(named name: String) {
+        guard let dictionary = Self.available[name] else { return nil }
+        self = dictionary
     }
 
-    init(dictionaryNames names: [String]) {
-        super.init()
-        self.appleDictionaryNames = names
+    private init?(_ reference: DCSDictionary) {
+        guard let name = DictionaryServicesAPI.name?(reference)?.takeUnretainedValue() else { return nil }
+        self.reference = reference
+        self.name = name as String
+        self.shortName = DictionaryServicesAPI.shortName?(reference)?.takeUnretainedValue() as String? ?? self.name
+        self.identifier = DictionaryServicesAPI.identifier?(reference)?.takeUnretainedValue() as String?
+        self.url = DictionaryServicesAPI.url?(reference)?.takeUnretainedValue() as URL?
     }
 
     // MARK: Internal
 
-    // MARK: - Singleton
+    struct Entry {
+        let headword: String
+        let text: String
+        let html: String
+    }
 
-    static let shared = AppleDictionary()
-
-    var appleDictionaryNames: [String] {
-        get {
-            appleDictionaries.map { $0.name }
+    static let active: [AppleDictionary] = {
+        guard let list = DictionaryServicesAPI.active?()?.takeUnretainedValue() else { return [] }
+        let dictionaries = readDictionaries(list)
+        for (index, dictionary) in dictionaries.enumerated() {
+            let path = dictionary.url?.lastPathComponent ?? "<missing>"
+            logInfo(
+                "Active Apple dictionary [\(index)]: \(dictionary.name), \(dictionary.identifier ?? "<missing>"), file=\(path)"
+            )
         }
-        set {
-            appleDictionaries = newValue.compactMap { SystemDictionary(named: $0) }
-        }
+        return dictionaries
+    }()
+
+    static let languageNames: [(language: TranslationLanguage, name: String)] = [
+        (.simplifiedChinese, "现代汉语规范词典"),
+        (.traditionalChinese, "五南國語活用辭典"),
+        (.english, "New Oxford American Dictionary"),
+        (.japanese, "スーパー大辞林"),
+        (.korean, "New Ace Korean Language Dictionary"),
+        (.french, "Multidictionnaire de la langue française"),
+        (.german, "Duden-Wissensnetz deutsche Sprache"),
+        (.italian, "Dizionario italiano da un affiliato di Oxford University Press"),
+        (.spanish, "Diccionario General de la Lengua Española Vox"),
+        (.portuguese, "Dicionário de Português licenciado para Oxford University Press"),
+        (.dutch, "Prisma woordenboek Nederlands"),
+    ]
+
+    let name: String
+    let shortName: String
+    let identifier: String?
+    let url: URL?
+
+    func entries(for term: String) -> [Entry] {
+        guard !term.isEmpty else { return [] }
+        let range = DCSGetTermRangeInString(reference, term as CFString, 0)
+        guard range.location != kCFNotFound,
+              let match = Range(NSRange(location: range.location, length: range.length), in: term) else { return [] }
+
+        let unlimited: Int64 = 0
+        return entries(matching: String(term[match]), mode: .exact, limit: unlimited)
     }
 
-    // MARK: - Override Methods
-
-    override func serviceType() -> ServiceType {
-        .appleDictionary
-    }
-
-    override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
-        .none
-    }
-
-    override func supportedQueryType() -> QueryTextType {
-        [.dictionary, .sentence]
-    }
-
-    override func intelligentQueryTextType() -> QueryTextType {
-        [.dictionary, .sentence]
-    }
-
-    override func wordLink(_ queryModel: QueryModel) -> String? {
-        let encodedText = self.queryModel.queryText.encode()
-        return "dict://\(encodedText)"
-    }
-
-    override func name() -> String {
-        NSLocalizedString("service.apple_dictionary.name", comment: "")
-    }
-
-    /// Translate text using Apple Dictionary HTML lookup.
-    override func translate(
-        _ text: String,
-        from: TranslationLanguage,
-        to: TranslationLanguage
-    ) async throws
-        -> QueryResult {
-        let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
-        let dictionaries = appleDictionaries
-        try Task.checkCancellation()
-
-        // A lookup may take over a second. Never write partially built content into
-        // the reusable service result while a new request can take its place.
-        let page = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .default).async {
-                self.removeLegacyHTMLDirectories()
-                let articles = dictionaries.compactMap { dictionary -> Article? in
-                    let entries = self.entries(for: text, in: dictionary, language: from)
-                    guard !entries.isEmpty else { return nil }
-                    if dictionary.url == nil {
-                        logWarn(
-                            "Apple dictionary has no resource URL: \(dictionary.name), \(dictionary.identifier ?? "<missing>")"
-                        )
-                    }
-                    return Article(
-                        title: dictionary.shortName,
-                        contentsURL: dictionary.url?.appendingPathComponent("Contents"),
-                        entries: entries
-                    )
-                }
-                continuation.resume(returning: self.render(word: text, articles: articles))
-            }
-        }
-
-        return try updateResultLock.withLock {
-            try Task.checkCancellation()
-            guard generation == resultGeneration else { throw CancellationError() }
-            guard let page else { throw QueryError(type: .noResult) }
-            let output = result ?? QueryResult()
-            output.htmlString = page.html
-            output.htmlStrings = page.entries.map(\.html)
-            let texts = page.entries.map(\.text)
-            output.innerTexts = texts
-            output.translatedResults = texts
-            output.copiedText = texts.joined(separator: "\n\n")
-            return output
-        }
-    }
-
-    override func detectText(_ text: String) async throws -> TranslationLanguage {
-        dictionaryLanguage(for: text)
-    }
-
-    override func detectText(
-        _ text: String,
-        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
-    ) {
-        completionHandler(dictionaryLanguage(for: text), nil)
-    }
-
-    /// Apple Dictionary does not support OCR.
-    override func ocr(
-        _ image: NSImage,
-        from: TranslationLanguage,
-        to: TranslationLanguage
-    ) async throws
-        -> OCRResult? {
-        _ = image
-        _ = from
-        _ = to
-        throw QueryError.error(type: .unsupportedQueryType, message: "Apple Dictionary does not support OCR")
-    }
-
-    // MARK: - Public Methods
-
-    func queryDictionary(forText text: String, language: TranslationLanguage) -> Bool {
-        guard let name = SystemDictionary.languageNames.first(where: { $0.language == language })?.name,
-              let dictionary = SystemDictionary(named: name) else { return false }
-        return !entries(for: text, in: dictionary, language: language).isEmpty
+    func entries(startingWith prefix: String, limit: Int) -> [Entry] {
+        // An incomplete word may not have a recognized term range.
+        guard !prefix.isEmpty, limit > 0 else { return [] }
+        return entries(matching: prefix, mode: .prefix, limit: Int64(limit))
     }
 
     // MARK: Private
 
-    private var appleDictionaries: [SystemDictionary] = []
-
-    private func dictionaryLanguage(for text: String) -> TranslationLanguage {
-        SystemDictionary.languageNames.first { queryDictionary(forText: text, language: $0.language) }?
-            .language ?? .auto
+    private enum SearchMode: UInt64 {
+        case exact = 0
+        case prefix = 1
     }
 
-    private func entries(
-        for word: String,
-        in dictionary: SystemDictionary,
-        language: TranslationLanguage
-    )
-        -> [SystemDictionary.Entry] {
-        dictionary.entries(for: word).filter {
-            !$0.html.isEmpty && isValidHeadword($0.headword, queryWord: word, language: language)
+    private enum RecordFormat: Int {
+        case htmlWithAppCSS = 1
+        case text = 3
+    }
+
+    private static let available: [String: AppleDictionary] = {
+        guard let list = DictionaryServicesAPI.available?()?.takeRetainedValue() else { return [:] }
+        // Unlike the ordered active array, the full installed collection is a CFSet.
+        let dictionaries = (list as NSSet).allObjects.compactMap { AppleDictionary($0 as! DCSDictionary) }
+        return Dictionary(dictionaries.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+    }()
+
+    private let reference: DCSDictionary
+
+    private static func readDictionaries(_ list: CFArray) -> [AppleDictionary] {
+        withExtendedLifetime(list) {
+            (0 ..< CFArrayGetCount(list)).compactMap { index in
+                guard let item = CFArrayGetValueAtIndex(list, index) else { return nil }
+                return AppleDictionary(Unmanaged<DCSDictionary>.fromOpaque(item).takeUnretainedValue())
+            }
         }
     }
-}
 
-// MARK: - HTML rendering
-
-extension AppleDictionary {
-    /// Matched entries and their resource root are independent of the system dictionary handle.
-    struct Article {
-        let title: String
-        let contentsURL: URL?
-        let entries: [SystemDictionary.Entry]
-    }
-
-    func render(word: String, articles: [Article]) -> (html: String, entries: [SystemDictionary.Entry])? {
-        let entryStyle = DictionaryHTMLRenderer.entryStyle(
-            bodyMargin: 10,
-            extraCSS: ".custom-iframe-container{margin-top:0;margin-bottom:0;width:100%;}"
-        )
-        var state = ResourceEmbeddingState()
-        let sections = articles.map { article in
-            let body = article.entries.map { entry in
-                guard let url = article.contentsURL else { return entry.html }
-                return embedDictionaryResources(ofHTML: entry.html, in: url, state: &state)
-            }.joined()
-            return DictionaryHTMLSection(title: article.title, html: "\(entryStyle)\n\n\(body)")
-        }
-        guard let page = DictionaryHTMLRenderer.render(word: word, sections: sections) else { return nil }
-        return (page.htmlString, articles.flatMap(\.entries))
-    }
-
-    private func removeLegacyHTMLDirectories() {
-        let fileManager = FileManager.default
-        let dictionaryURL = URL(
-            fileURLWithPath: ("~/Library/Dictionaries" as NSString).expandingTildeInPath,
-            isDirectory: true
-        )
-        for legacyHTMLDirectory in kLegacyHTMLDirectories {
-            let legacyHTMLDirectoryURL = dictionaryURL.appendingPathComponent(
-                legacyHTMLDirectory,
-                isDirectory: true
-            )
-            if fileManager.fileExists(atPath: legacyHTMLDirectoryURL.path) {
-                do {
-                    try fileManager.removeItem(at: legacyHTMLDirectoryURL)
-                } catch {
-                    logError("remove legacy HTML directory error: \(error)")
-                }
+    private func entries(matching query: String, mode: SearchMode, limit: Int64) -> [Entry] {
+        guard let records = DictionaryServicesAPI.records?(reference, query as CFString, mode.rawValue, limit)?
+            .takeRetainedValue()
+        else { return [] }
+        return withExtendedLifetime(records) {
+            (0 ..< CFArrayGetCount(records)).compactMap { index in
+                guard let record = CFArrayGetValueAtIndex(records, index),
+                      let headword = DictionaryServicesAPI.headword?(record)?.takeUnretainedValue(),
+                      let html = DictionaryServicesAPI.data?(record, RecordFormat.htmlWithAppCSS.rawValue)?
+                          .takeRetainedValue()
+                else { return nil }
+                let text = DictionaryServicesAPI.data?(record, RecordFormat.text.rawValue)?.takeRetainedValue()
+                return Entry(headword: headword as String, text: text as String? ?? "", html: html as String)
             }
         }
     }
 }
 
-// MARK: - Path Replacement Methods
+// MARK: - DictionaryServicesAPI
 
-extension AppleDictionary {
+/// Only DCSGetTermRangeInString is public. Resolve the remaining DictionaryServices
+/// symbols once, so an unavailable SPI disables the corresponding lookup without failing launch.
+private enum DictionaryServicesAPI {
+    // MARK: Internal
+
+    typealias Available = @convention(c) () -> Unmanaged<CFSet>?
+    typealias Dictionaries = @convention(c) () -> Unmanaged<CFArray>?
+    typealias Name = @convention(c) (DCSDictionary) -> Unmanaged<CFString>?
+    typealias Location = @convention(c) (DCSDictionary) -> Unmanaged<CFURL>?
+    typealias Records = @convention(c) (DCSDictionary, CFString, UInt64, Int64) -> Unmanaged<CFArray>?
+    typealias Headword = @convention(c) (UnsafeRawPointer) -> Unmanaged<CFString>?
+    typealias Data = @convention(c) (UnsafeRawPointer, Int) -> Unmanaged<CFString>?
+
+    static let active: Dictionaries? = resolve("DCSGetActiveDictionaries")
+    static let available: Available? = resolve("DCSCopyAvailableDictionaries")
+    static let name: Name? = resolve("DCSDictionaryGetName")
+    static let shortName: Name? = resolve("DCSDictionaryGetShortName")
+    static let identifier: Name? = resolve("DCSDictionaryGetIdentifier")
+    static let url: Location? = resolve("DCSDictionaryGetURL")
+    static let records: Records? = resolve("DCSCopyRecordsForSearchString")
+    static let headword: Headword? = resolve("DCSRecordGetHeadword")
+    static let data: Data? = resolve("DCSRecordCopyData")
+
     // MARK: Private
 
-    /// Embeds dictionary media, styles and small fonts so in-memory HTML does not require file access.
-    private func embedDictionaryResources(
-        ofHTML html: String,
-        in contentsURL: URL,
-        state: inout ResourceEmbeddingState,
-        relativeTo baseURL: URL? = nil
-    )
-        -> String {
-        let patterns: [(pattern: String, pathGroup: Int, extensions: Set<String>?)] = [
-            (#"new\s+Audio\(\s*(?:&quot;|&apos;|["'])(.*?)(?:&quot;|&apos;|["'])\s*\)"#, 1, nil),
-            (#"<(?:audio|source|img|video)\b[^>]*?\ssrc\s*=\s*(["'])(.*?)\1"#, 2, nil),
-            (#"<link\b[^>]*?\shref\s*=\s*(["'])(.*?)\1"#, 2, nil),
-            // Font-face declarations are handled separately with a smaller size limit.
-            (
-                #"@font-face\s*\{[^}]*\}|\burl\(\s*(&quot;|&apos;|["']?)(.*?)\1\s*\)"#, 2,
-                ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif", "css"]
-            ),
-        ]
-        var resolvedHTML = html
-
-        for item in patterns {
-            guard let regex = try? NSRegularExpression(
-                pattern: item.pattern,
-                options: [.caseInsensitive, .dotMatchesLineSeparators]
-            ) else {
-                continue
-            }
-            let matches = regex.matches(
-                in: resolvedHTML,
-                range: NSRange(resolvedHTML.startIndex..., in: resolvedHTML)
-            )
-            for match in matches.reversed() {
-                guard match.range(at: item.pathGroup).location != NSNotFound,
-                      let pathRange = Range(match.range(at: item.pathGroup), in: resolvedHTML),
-                      let dataURL = resourceDataURL(
-                          for: String(resolvedHTML[pathRange]),
-                          in: contentsURL,
-                          state: &state,
-                          relativeTo: baseURL,
-                          allowedExtensions: item.extensions
-                      )
-                else {
-                    continue
-                }
-                resolvedHTML.replaceSubrange(pathRange, with: dataURL)
-            }
-        }
-        return embedFontResources(ofHTML: resolvedHTML, in: contentsURL, state: &state, relativeTo: baseURL)
-    }
-
-    /// Resolves font URLs only within inline font-face declarations.
-    private func embedFontResources(
-        ofHTML html: String,
-        in contentsURL: URL,
-        state: inout ResourceEmbeddingState,
-        relativeTo baseURL: URL? = nil
-    )
-        -> String {
-        guard let fontFaceRegex = try? NSRegularExpression(
-                  pattern: #"@font-face\s*\{[^}]*\}"#,
-                  options: [.caseInsensitive, .dotMatchesLineSeparators]
-              ),
-              let urlRegex = try? NSRegularExpression(
-                  pattern: #"url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)"#,
-                  options: [.caseInsensitive]
-              )
-        else { return html }
-
-        var resolvedHTML = html
-        let fontFaces = fontFaceRegex.matches(in: html, range: NSRange(html.startIndex..., in: html))
-        for fontFace in fontFaces.reversed() {
-            guard let fontFaceRange = Range(fontFace.range, in: resolvedHTML) else { continue }
-            var declaration = String(resolvedHTML[fontFaceRange])
-            let urls = urlRegex.matches(in: declaration, range: NSRange(declaration.startIndex..., in: declaration))
-            for url in urls.reversed() {
-                guard let group = (1 ... 3).first(where: { url.range(at: $0).location != NSNotFound }),
-                      let pathRange = Range(url.range(at: group), in: declaration),
-                      let dataURL = resourceDataURL(
-                          for: String(declaration[pathRange]), in: contentsURL, state: &state,
-                          relativeTo: baseURL,
-                          allowedExtensions: ["ttf", "otf", "woff", "woff2"],
-                          maxFileSize: kMaxEmbeddedFontSize
-                      )
-                else { continue }
-                declaration.replaceSubrange(pathRange, with: dataURL)
-            }
-            resolvedHTML.replaceSubrange(fontFaceRange, with: declaration)
-        }
-        return resolvedHTML
-    }
-
-    private func resourceDataURL(
-        for resourcePath: String,
-        in contentsURL: URL,
-        state: inout ResourceEmbeddingState,
-        relativeTo baseURL: URL? = nil,
-        allowedExtensions: Set<String>? = nil,
-        maxFileSize: Int = kMaxEmbeddedResourceSize
-    )
-        -> String? {
-        let fragment = resourcePath.firstIndex(of: "#").map {
-            String(resourcePath[$0...])
-        } ?? ""
-        let fragmentIndex = resourcePath.firstIndex(of: "#") ?? resourcePath.endIndex
-        let pathWithoutFragment = resourcePath[..<fragmentIndex]
-        let queryIndex = pathWithoutFragment.firstIndex(of: "?") ?? pathWithoutFragment.endIndex
-        let escapedPath = String(pathWithoutFragment[..<queryIndex]).unescapedXMLString().trim()
-        let decodedPath = escapedPath.removingPercentEncoding ?? escapedPath
-        guard !decodedPath.isEmpty,
-              let resourceURL = localResourceURL(for: decodedPath, in: contentsURL, relativeTo: baseURL),
-              allowedExtensions?.contains(resourceURL.pathExtension.lowercased()) != false
-        else {
-            return nil
-        }
-
-        // Check the size before the cache so a caller's smaller limit also applies to cached data.
-        guard let resourceValues = try? resourceURL.resourceValues(
-                  forKeys: [.fileSizeKey, .isRegularFileKey]
-              ),
-              resourceValues.isRegularFile == true,
-              let fileSize = resourceValues.fileSize,
-              fileSize <= maxFileSize
-        else {
-            return nil
-        }
-
-        if let dataURL = state.dataURLs[resourceURL] {
-            guard state.embeddedBytes + dataURL.utf8.count <= kMaxEmbeddedResourceBytesPerQuery else {
-                return nil
-            }
-            state.embeddedBytes += dataURL.utf8.count
-            return dataURL + fragment
-        }
-
-        let rootURL = contentsURL.standardizedFileURL.resolvingSymlinksInPath()
-        let rootPath = FilePath(rootURL.path).lexicallyNormalized()
-        let resolvedPath = FilePath(resourceURL.path).lexicallyNormalized()
-        guard resolvedPath.starts(with: rootPath),
-              resolvedPath != rootPath,
-              var resourceData = FileManager.default.contents(atPath: resolvedPath.string)
-        else {
-            return nil
-        }
-
-        guard !state.loadingURLs.contains(resourceURL), state.loadingURLs.count < 8 else {
-            return nil
-        }
-        var stylesheetState: ResourceEmbeddingState?
-        if resourceURL.pathExtension.lowercased() == "css" {
-            guard let css = String(data: resourceData, encoding: .utf8) else { return nil }
-            // Resolve children provisionally; only the final stylesheet consumes the outer budget.
-            var provisionalState = state
-            provisionalState.loadingURLs.insert(resourceURL)
-            let resolvedCSS = embedDictionaryResources(
-                ofHTML: css, in: contentsURL, state: &provisionalState,
-                relativeTo: resourceURL.deletingLastPathComponent()
-            )
-            resourceData = Data(resolvedCSS.utf8)
-            stylesheetState = provisionalState
-        }
-
-        let mimeType = UTType(filenameExtension: resourceURL.pathExtension)?.preferredMIMEType
-            ?? "application/octet-stream"
-        let dataURL = "data:\(mimeType);base64,\(resourceData.base64EncodedString())"
-        guard state.embeddedBytes + dataURL.utf8.count <= kMaxEmbeddedResourceBytesPerQuery else {
-            return nil
-        }
-        if let stylesheetState {
-            state.dataURLs = stylesheetState.dataURLs
-        }
-        state.dataURLs[resourceURL] = dataURL
-        state.embeddedBytes += dataURL.utf8.count
-        return dataURL + fragment
-    }
-
-    private func localResourceURL(
-        for resourcePath: String,
-        in contentsURL: URL,
-        relativeTo baseURL: URL?
-    )
-        -> URL? {
-        guard !resourcePath.hasPrefix("//"),
-              URL(string: resourcePath)?.scheme == nil
-        else {
-            return nil
-        }
-
-        let rootURL = contentsURL.standardizedFileURL.resolvingSymlinksInPath()
-        let rootPath = FilePath(rootURL.path).lexicallyNormalized()
-        let candidates: [URL]
-        if resourcePath.hasPrefix("/") {
-            // Dictionary entries may provide absolute paths within their bundle.
-            candidates = [URL(fileURLWithPath: resourcePath)]
-        } else if let baseURL {
-            candidates = [baseURL.appendingPathComponent(resourcePath)]
-        } else {
-            candidates = [
-                rootURL.appendingPathComponent("Resources", isDirectory: true)
-                    .appendingPathComponent(resourcePath),
-                rootURL.appendingPathComponent(resourcePath),
-            ]
-        }
-        for candidate in candidates {
-            let resourceURL = candidate
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
-            let resolvedPath = FilePath(resourceURL.path).lexicallyNormalized()
-            if resolvedPath.starts(with: rootPath),
-               resolvedPath != rootPath,
-               (try? resourceURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                return resourceURL
-            }
-        }
-        return nil
-    }
-}
-
-// MARK: - Headword Validation
-
-extension AppleDictionary {
-    // MARK: Private
-
-    private func isValidHeadword(_ headword: String, queryWord word: String, language: TranslationLanguage?)
-        -> Bool {
-        // Convert to case-insensitive and accent-insensitive normalized string
-        let normalizedWord = word.foldedString()
-        let normalizedHeadword = headword.foldedString()
-
-        // Filter results like "-log", "log-" when querying "log"
-        let remainedText = normalizedHeadword.replacingOccurrences(of: normalizedWord, with: "")
-        if remainedText == "-" {
-            return false
-        }
-
-        // If text is Chinese
-        if let language, language.isChinese {
-            if word.count == 1 {
-                return true
-            }
-
-            let simplifiedWord = normalizedWord.toSimplifiedChinese()
-            let simplifiedHeadword = normalizedHeadword.toSimplifiedChinese()
-
-            let pureChineseHeadwords = simplifiedHeadword.removingAlphabet().trim()
-            let hasWordSubstring = pureChineseHeadwords.contains(simplifiedWord)
-            return hasWordSubstring
-        }
-
-        // If text is not Chinese
-        let isQueryDictionary: Bool
-        if let language {
-            isQueryDictionary = word.shouldQueryDictionary(withLanguage: language, maxWordCount: 1)
-        } else {
-            isQueryDictionary = false
-        }
-
-        if isQueryDictionary {
-            // LaTeX == latex
-            if normalizedWord.caseInsensitiveCompare(normalizedHeadword) == .orderedSame {
-                return true
-            }
-
-            // Filter cases like queryViewController --> query
-            if word.isEnglishWordWithMaxLength(30) {
-                let splitWord = word.splitCodeText().lowercased()
-                let splitHeadword = headword.splitCodeText().lowercased()
-
-                if splitWord.wordCount != splitHeadword.wordCount,
-                   splitWord.contains(splitHeadword) {
-                    return false
-                }
-            }
-            return true
-        } else {
-            if normalizedHeadword.contains(normalizedWord) {
-                return true
-            }
-        }
-
-        return false
+    private static func resolve<Function>(_ symbol: String) -> Function? {
+        // RTLD_DEFAULT searches the framework already linked through CoreServices.
+        guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), symbol) else { return nil }
+        return unsafeBitCast(address, to: Function.self)
     }
 }

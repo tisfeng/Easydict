@@ -13,9 +13,12 @@
 - 仅已合并 PR 的版本通知可在等待界面验证时发送，保留标签和待验证记录。普通评论、Issue 和未合并 PR 仍按原规则检查，人工保护与在途操作检查照常生效。
 - 发布关单前复核最新反馈并在 `direction` 中记录与发布版本一致的 `releaseVersion`；若新反馈表明未解决，改判 `not_resolved` 并保持开放。
 
-## 手动新建 PR 后的关联通知
+## 修复 PR 关联通知
 
-先按 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进) 确认新建 PR、最新 `head`、同仓直接关联与授权（可含已关闭 Issue，已有维护者或 Bot 等价说明则复用）。
+维护收件箱交付修复 PR 时，手动及自动任务均须跟进所处理的 Issue。按 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进) 核实开放 PR、最新 `head` 和同仓直接关联。原帖已有维护者或 Bot 等价说明时复用，其他关联帖沿用原授权范围。
+
+- **自动任务或复用已有 PR**：保留原触发来源，走日常维护 `preview` / `apply`（`op:"comment"`、`purpose:"result"`），正文直链相关 PR，说明验证结果和下一步，回读确认。不要调用仅限手动新建的 `linked`。
+- **手动新建 PR**：对已授权的直接关联 Issue（可含已关闭 Issue），使用下方 `linked` 入口。
 
 从本技能目录将 JSON 通过 stdin 传给 `python3 scripts/outreach.py linked` 获取预览，核对后附 `approved` token 执行并回读（不改状态）：
 
