@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -27,7 +27,9 @@ from .core import (
 RELEASE_SNAPSHOT_FIELDS = "databaseId,tagName,name,isDraft,isPrerelease,body,assets,url"
 EXPECTED_ASSETS = (("Easydict.zip", "application/zip"), ("Easydict.dmg", "application/x-apple-diskimage"), ("SHA256SUMS.txt", "text/plain; charset=utf-8"))
 USAGE = """Usage:
-  release-easydict.sh <prepare|draft|publish|release> <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]
+  release-easydict.sh draft <version> [--channel beta|stable] [--dry-run]
+  release-easydict.sh replace-draft <version> [--channel beta|stable] [--dry-run]
+  release-easydict.sh <prepare|publish|release> <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]
   release-easydict.sh promote <version> [--dry-run]
   release-easydict.sh resume <run-id> [--dry-run]
   release-easydict.sh issue-followup <plan|apply|resume> <version> [--input-json PATH] [--decisions-json PATH] [--dry-run]
@@ -206,6 +208,18 @@ def step_snapshot_draft_replacement(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"frozen replacement Draft {ctx.version} (ID {draft_id})")
 
+def _validate_new_notes(ctx: ReleaseContext, body: str) -> None:
+    highlights = notes.validate_layout(body, ctx.version, ctx.repository)
+    if highlights:
+        releases = json.loads(ctx.run(["gh", "release", "list", "--repo", ctx.repository,
+                                       "--exclude-drafts", "--limit", "5", "--json", "tagName,publishedAt"]).stdout)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=90)
+        eligible = {item["tagName"] for item in releases
+                    if datetime.fromisoformat(item["publishedAt"].replace("Z", "+00:00")) >= cutoff}
+        if not set(highlights) <= eligible:
+            raise ReleaseError("highlights must reference recent published releases")
+
+
 def step_preflight_release(ctx: ReleaseContext) -> None:
     ctx.require_version()
     check_active_publication(ctx.source_root, ctx.version, env_map=ctx.env)
@@ -218,6 +232,7 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
             raise ReleaseError(f"{rel_path} differs between synced source and release worktree")
     ctx.verify_notes_snapshot()
     notes.validate_pr_policy(ctx.notes_file, ctx.version, ctx.repository, git_dir=ctx.worktree, release_ref="HEAD", require_bilingual=True)
+    _validate_new_notes(ctx, notes.read_notes(ctx.notes_file, ctx.version))
     latest = _remote_latest_version(ctx)
     if latest and not version_is_greater(ctx.version, latest):
         raise ReleaseError(f"release version {ctx.version} must be greater than {latest}")
@@ -227,8 +242,14 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
             raise ReleaseError("frozen GitHub Draft disappeared before release preparation")
     else:
         obj_oid, _ = ctx.remote_tag_oids()
-        if obj_oid or snap is not None:
-            raise ReleaseError(f"Release or Tag {ctx.version} already exists; use --replace-draft for an unpublished Draft")
+        review = ctx.state.data.get("review")
+        if review:
+            if obj_oid or not snap or ctx.resolve_local_ref_or_raise(f"{src_commit}^{{tree}}") != review["source"]["tree"]:
+                raise ReleaseError("release tree or tag changed since Draft review")
+            _check_review(ctx, snap, review)
+            _validate_metadata(ctx, snap, expected_draft=True)
+        elif obj_oid or snap is not None:
+            raise ReleaseError(f"Release or Tag {ctx.version} already exists; use replace-draft for an unpublished Draft")
     ctx.log(f"release preflight passed for {ctx.version} ({ctx.channel})")
 
 def _validate_candidate_appcast(ctx: ReleaseContext) -> None:
@@ -650,42 +671,141 @@ _PUBLISH_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
     ("verify_remote_release", step_verify_remote_release),
     ("sentry_upload", build.step_upload_symbols),
 ]
+def _review_path(ctx: ReleaseContext) -> Path:
+    return resolve_lock_root(ctx.source_root, ctx.env) / f"review-{ctx.version}.json"
+
+
+def _review_source(ctx: ReleaseContext, ref: str) -> dict[str, str]:
+    ctx.validate_remote_urls()
+    dev, main = (f"refs/heads/{branch}" for branch in (ctx.dev_branch, ctx.main_branch))
+    refs = ctx.remote_refs(dev, main, f"refs/tags/{ctx.version}", f"refs/heads/{ctx.release_branch}")
+    if set(refs) != {dev, main} or not ctx.is_ancestor(refs[dev], ref):
+        raise ReleaseError("expected unpublished version and source containing remote dev")
+    return dict(repository=ctx.repository, channel=ctx.channel, version=ctx.version,
+                tree=ctx.resolve_local_ref_or_raise(f"{ref}^{{tree}}"), dev=refs[dev], main=refs[main])
+
+
+def _check_review(ctx: ReleaseContext, snap: dict[str, Any], record: dict[str, Any]) -> str:
+    if (snap.get("isDraft") is not True or snap.get("assets") != []
+            or snap.get("isPrerelease") is not (ctx.channel == "beta")
+            or snap.get("tagName") != ctx.version or snap.get("name") != record["name"]
+            or not snap.get("databaseId") or snap["databaseId"] != record["id"]
+            or not isinstance(snap.get("body"), str) or not snap.get("url")):
+        raise ReleaseError("review Draft identity, channel or assets changed")
+    digest = notes.notes_sha256(snap["body"])
+    if digest not in (record["digest"], record.get("pending")):
+        raise ReleaseError("GitHub Draft was edited independently; reconcile before updating")
+    return digest
+
+
+def review_draft(ctx: ReleaseContext) -> None:
+    """Review only. Never enter the build state machine or invalidate its recovery data."""
+    root = resolve_lock_root(ctx.source_root, ctx.env)
+    with file_lock(root, ctx.version, {"version": ctx.version, "action": "draft"}):
+        require_idle_publication(root)
+        if is_lock_busy(root, "publish-global"):
+            raise ReleaseError("publication in progress")
+        # A failed export or notarization still needs the exact approved body on resume.
+        for state_path in {ctx.state_path, root.parent / ctx.version / "state.json"}:
+            if not state_path.exists():
+                continue
+            state = read_json_object(state_path)
+            if state.get("draft_refs") or {"archive_application", "create_github_draft"}.intersection(state.get("completed_steps", [])):
+                run = state.get("run", {}).get("run_id", "")
+                raise ReleaseError(f"existing Draft already archived; preserve it for publish or resume {run}")
+        source = _review_source(ctx, "HEAD")
+        path = ctx.source_root / CHANGELOG_DIR / f"{ctx.version}.md"
+        body = notes.read_notes(path, ctx.version)
+        if ctx.git("show", f"HEAD:{CHANGELOG_DIR}/{path.name}").stdout != body:
+            raise ReleaseError("commit the reviewed notes before creating the Draft")
+        _validate_new_notes(ctx, body)
+        notes.validate_pr_policy(path, ctx.version, ctx.repository, git_dir=ctx.source_root,
+                                 release_ref="HEAD", require_bilingual=True)
+        latest = _remote_latest_version(ctx)
+        if latest and not version_is_greater(ctx.version, latest):
+            raise ReleaseError(f"version must be newer than {latest}")
+        digest = notes.notes_sha256(body)
+        receipt = _review_path(ctx)
+        record = read_json_object(receipt) if receipt.exists() else None
+        snap = fetch_release_snapshot(ctx, optional=True)
+        api = f"repos/{ctx.repository}/releases"
+        payload = dict(tag_name=ctx.version, name=ctx.version, draft=True, body=body,
+                       prerelease=ctx.channel == "beta", target_commitish=source["dev"])
+        if not record:
+            if snap is None:
+                # A temporary title identifies an accepted POST even after a lost response.
+                record = dict(source=source, name=f"{ctx.version} ({secrets.token_hex(12)})",
+                              id=None, digest=digest)
+                atomic_write_json(receipt, record)
+            else:
+                # Import only our own interrupted, pre-attachment legacy draft.
+                state = optional_json_object(root.parent / ctx.version / "state.json") or {}
+                run = state.get("run", {})
+                if (run.get("workflow") != "draft" or run.get("repository") != ctx.repository
+                        or run.get("version") != ctx.version or run.get("channel") != ctx.channel
+                        or state.get("draft_refs") or not state.get("preview_id")):
+                    raise ReleaseError("existing Draft has no matching review receipt")
+                record = dict(source=source, name=ctx.version, id=state["preview_id"],
+                              digest=state["notes"]["markdown_sha256"])
+        if record["source"]["repository"] != ctx.repository or record["source"]["channel"] != ctx.channel:
+            raise ReleaseError("review repository or channel changed")
+        if not record["id"]:
+            if snap is None:
+                if record["digest"] != digest:
+                    raise ReleaseError("restore the original pending Draft before editing")
+                response = ctx.run(["gh", "api", "--method", "POST", api, "--input", "-"],
+                                   input_text=json.dumps(dict(payload, name=record["name"])))
+                record["id"] = json.loads(response.stdout)["id"]
+                snap = fetch_release_snapshot(ctx)
+            else:
+                record["id"] = snap["databaseId"]
+        if not snap:
+            raise ReleaseError("review Draft disappeared")
+        if record.get("pending") and snap.get("name") == ctx.version:
+            record["name"] = ctx.version
+        current = _check_review(ctx, snap, record)
+        if notes.read_notes(path, ctx.version) != body or ctx.resolve_local_ref_or_raise("HEAD^{tree}") != source["tree"]:
+            raise ReleaseError("source changed during review")
+        # Rewriting an untagged release can rotate its temporary GitHub URL.
+        # Local-only source changes need a new receipt, not another remote edit.
+        if current != digest or record["name"] != ctx.version or record["source"]["dev"] != source["dev"]:
+            record.update(digest=current, pending=digest)
+            atomic_write_json(receipt, record)
+            ctx.run(["gh", "api", "--method", "PATCH", f"{api}/{record['id']}", "--input", "-"],
+                    input_text=json.dumps(payload))
+            snap = fetch_release_snapshot(ctx)
+        record = dict(source=source, id=record["id"], name=ctx.version, digest=digest)
+        _check_review(ctx, snap, record)
+        atomic_write_json(receipt, record)
+        ctx.log(f"GitHub Draft ready for review: {snap['url']}")
+
+
+def _confirmed_review(ctx: ReleaseContext, record: dict[str, Any]) -> None:
+    if record.get("pending") or record["source"] != _review_source(ctx, f"refs/heads/{ctx.dev_branch}"):
+        raise ReleaseError("source changed since review; run draft again and confirm")
+    _check_review(ctx, fetch_release_snapshot(ctx), record)
+
+
 WORKFLOW_STEPS = {
     "prepare": _PREPARE_STEPS,
-    "draft": _DRAFT_STEPS,
+    "replace-draft": _DRAFT_STEPS,
+    "draft": [("review_draft", review_draft)],
     "publish": _PUBLISH_STEPS,
     "release": _DRAFT_STEPS + [s for s in _PUBLISH_STEPS if s[0] != "preflight_environment"],
 }
 
-def _try_reuse_existing_draft(ctx: ReleaseContext) -> bool:
-    if not ctx.state_path.is_file():
-        return False
-    lock_root = resolve_lock_root(ctx.source_root, ctx.env)
-    with file_lock(lock_root, ctx.version, {"version": ctx.version, "action": "draft-reuse"}):
-        ctx._state = None
-        if ctx.state.data.get("preview_id") and "create_github_draft" not in ctx.state.data["completed_steps"]:
-            raise ReleaseError(f"Draft artifacts pending; resume {ctx.state.data['run']['run_id']}")
-        if not ctx.state.section("draft_refs").get("appcast_commit"):
-            return False
-        snap = fetch_release_snapshot(ctx, optional=True)
-        if snap is None:
-            return False
-        if snap.get("isDraft") is False:
-            raise ReleaseError(f"GitHub Release {ctx.version} is already published")
-        if ctx.build_override or ctx.force_clean == "1":
-            raise ReleaseError("cannot apply --build-number or --force-clean when reusing Draft; pass --replace-draft")
-        drefs = ctx.state.section("draft_refs")
-        git_appcast.verify_draft_tag(ctx)
-        r_branch = ctx.remote_refs(f"refs/heads/{ctx.release_branch}").get(f"refs/heads/{ctx.release_branch}", "")
-        if r_branch != drefs.get("appcast_commit"):
-            raise ReleaseError("remote Draft refs differ from local state; pass --replace-draft or resolve manually")
-        step_verify_local_release(ctx)
-        _validate_snapshot_and_notes(ctx, snap, expected_draft=True)
-        print(f"已复用并通过只读校验的 Draft：{ctx.version} ({ctx.channel})")
-        print(f"- GitHub Draft：{snap.get('url') or ''}")
-        return True
-
 def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None, dry_run: bool = False) -> str:
+    ctx.require_version()
+    if action == "draft":
+        if ctx.run_mode == "resume":
+            raise ReleaseError("rerun draft for review")
+        if ctx.is_replacement or ctx.build_override or ctx.force_clean == "1":
+            raise ReleaseError("draft is review-only and takes no build options")
+        if not dry_run:
+            review_draft(ctx)
+            return ""
+    if action == "publish" and ctx.run_mode != "resume" and _review_path(ctx).exists():
+        action = "release"
     steps = WORKFLOW_STEPS[action]
     rid = run_id or f"{action}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
     if dry_run:
@@ -707,28 +827,50 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
             if ctx.run_mode == "resume":
                 if optional_json_object(run_file) != identity or ctx.state.data.get("run") != identity:
                     raise ReleaseError("resume identity mismatch: stale run or changed release parameters")
+                saved = ctx.state.data.get("review")
+                if saved and read_json_object(_review_path(ctx)) != saved:
+                    raise ReleaseError("review changed; do not resume the previous publication")
                 completed: list[str] = list(ctx.state.data.get("completed_steps") or [])
             else:
                 previous = ctx.state.data.get("run") or {}
+                receipt = _review_path(ctx)
+                review = read_json_object(receipt) if action == "release" and receipt.exists() else None
+                if action == "replace-draft" and receipt.exists():
+                    raise ReleaseError("review-only Draft must be edited with draft")
+                if review:
+                    _confirmed_review(ctx, review)
+                prior = ctx.state.data.get("review")
+                restart = (review and ctx.state.data.get("preview_id") == review["id"]
+                           and not ctx.state.data.get("draft_refs")
+                           and (previous.get("workflow") == "draft" or
+                                (prior and prior != review and "archive_application" not in ctx.state.data["completed_steps"])))
                 if "publish_github_release" in ctx.state.data.get("completed_steps", []):
                     raise ReleaseError(f"publication awaiting completion; resume {previous.get('run_id', 'original run')}")
-                if (previous.get("workflow") in ("draft", "release") and (ctx.state.data.get("preview_started") or ctx.state.data.get("preview_id"))
+                if (not restart and previous.get("workflow") in ("draft", "release") and (ctx.state.data.get("preview_started") or ctx.state.data.get("preview_id"))
                         and "create_github_draft" not in ctx.state.data.get("completed_steps", [])):
                     raise ReleaseError(f"Draft artifacts pending; resume {previous['run_id']}")
-                if (action != "publish" and not (action == "draft" and ctx.is_replacement)
+                if (action != "publish" and not (action == "replace-draft" and ctx.is_replacement)
                         and ("create_github_draft" in ctx.state.data.get("completed_steps", [])
                              or ctx.state.data.get("draft_refs", {}).get("appcast_commit"))):
-                    raise ReleaseError("existing Draft protected; use publish, resume or draft --replace-draft")
+                    raise ReleaseError("existing Draft protected; use publish, resume or replace-draft")
                 if previous.get("workflow") in ("publish", "release"):
                     require_idle_publication(lock_root)
                 ctx.ensure_layout()
                 atomic_write_json(run_file, identity)
                 ctx.state.data["run"] = identity
                 completed = []
-                if action in ("prepare", "draft", "release"):
+                if action in ("prepare", "replace-draft", "release"):
+                    ctx.state.data.pop("review", None)
+                    if restart:
+                        old = (ctx.state.data.get("release", {}).get("version_commit")
+                               or ctx.state.data.get("interrupted_head")
+                               or ctx.state.data.get("source", {}).get("commit"))
+                        ctx.state.data["interrupted_head"] = old
                     prev_build = str(ctx.state.section("release").get("build_number") or "0")
                     for sec in ("preview_started", "preview_id", "notes", "release", "build", "notarization", "channel_transition", "draft_refs", "publish", "replacement"):
                         ctx.state.data.pop(sec, None)
+                    if review:
+                        ctx.state.data.update(review=review, preview_id=review["id"])
                     if ctx.is_replacement and prev_build != "0":
                         ctx.state.section("release")["build_number"] = prev_build
                 elif action == "publish":
@@ -740,6 +882,12 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                     if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
                         continue
                     ctx.step = name
+                    if name == "update_version" and ctx.state.data.get("review"):
+                        git_appcast.verify_review_tree(ctx)
+                    if name == "archive_application" and ctx.state.data.get("review"):
+                        git_appcast.verify_review_tree(ctx, versioned=True)
+                        _confirmed_review(ctx, ctx.state.data["review"])
+                        ctx.verify_notes_snapshot()
                     if name == "push_draft_refs" and ctx.state.data.get("preview_id"):
                         preview = fetch_release_snapshot(ctx)
                         _validate_metadata(ctx, preview, expected_draft=True)
@@ -797,6 +945,8 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
                 print(comp_file.read_text(encoding="utf-8"))
                 return 0
             run_rec = read_json_object(run_file)
+            if run_rec["workflow"] == "draft":
+                raise ReleaseError("legacy draft stopped at review; rerun draft for review or publish after confirmation")
             if run_rec["workflow"] == "promote":
                 from .promote import promote
                 promote(ReleaseContext(source_root=root, version=run_rec["version"], channel="stable"),
@@ -858,25 +1008,21 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
         p.add_argument("version")
         p.add_argument("--channel", default="beta", choices=("beta", "stable"))
         p.add_argument("--build-number", default="")
-        for fl in ("--replace-draft", "--force-clean", "--dry-run"):
+        for fl in ("--force-clean", "--dry-run"):
             p.add_argument(fl, action="store_true")
         a = p.parse_args(rest)
         if not VERSION_RE.fullmatch(a.version):
             raise ReleaseError(f"invalid version format: {a.version!r}")
-        if a.replace_draft and (action != "draft" or a.build_number):
-            raise ReleaseError("--replace-draft requires draft without --build-number")
-        if a.build_number and (action not in ("prepare", "draft", "release") or not a.build_number.isdigit() or int(a.build_number) <= 0):
+        if a.build_number and (action not in ("prepare", "release") or not a.build_number.isdigit() or int(a.build_number) <= 0):
             raise ReleaseError(f"invalid --build-number for {action}: {a.build_number!r}")
         env = {
             **os.environ, "RELEASE_SOURCE_ROOT": str(root), "VERSION": a.version, "CHANNEL": a.channel,
-            "DRAFT_MODE": "replace" if a.replace_draft else "normal",
+            "DRAFT_MODE": "replace" if action == "replace-draft" else "normal",
             "BUILD_NUMBER": a.build_number, "FORCE_CLEAN": "1" if a.force_clean else os.environ.get("FORCE_CLEAN", "0"),
         }
-        if not a.dry_run:
+        if action != "draft" and not a.dry_run:
             configure_release_auth_env(env)
         ctx = ReleaseContext.from_env(env)
-        if action == "draft" and not a.replace_draft and not a.dry_run and _try_reuse_existing_draft(ctx):
-            return 0
         run_workflow(ctx, action, dry_run=a.dry_run)
         return 0
     finally:
