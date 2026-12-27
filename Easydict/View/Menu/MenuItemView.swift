@@ -7,7 +7,6 @@
 //
 
 import Defaults
-import SettingsAccess
 import SFSafeSymbols
 import Sparkle
 import SwiftUI
@@ -83,6 +82,7 @@ struct MenuItemView: View {
 
     @State private var latestVersion: String?
 
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.openURL) private var openURL
 
     @Default(.showOCRMenuItems) private var showOCRMenuItems
@@ -149,27 +149,11 @@ struct MenuItemView: View {
     }
 
     /// Settings item
-    @ViewBuilder private var settingItem: some View {
-        let titleKey: LocalizedStringKey = "menubar.settings"
-        if #available(macOS 14.0, *) {
-            SettingsLink {
-                Text(titleKey)
-            } preAction: {
-                logInfo("Open App Settings")
-                NSApplication.shared.activateApp()
-            } postAction: {
-                // nothing to do
-            }
-        } else {
-            Button(titleKey) {
-                logInfo("Open App Settings")
-                NSApplication.shared.activateApp()
-
-                // Refer https://stackoverflow.com/a/77265223/8378840
-                NSApplication.shared.sendAction(
-                    Selector(("showSettingsWindow:")), to: nil, from: nil
-                )
-            }
+    private var settingItem: some View {
+        Button("menubar.settings") {
+            logInfo("Open App Settings")
+            NSApp.activateApp()
+            openSettings()
         }
     }
 
