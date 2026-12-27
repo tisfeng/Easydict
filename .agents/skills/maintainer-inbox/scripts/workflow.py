@@ -16,6 +16,7 @@ import coordination as coord
 from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
 import contribution
 import pr_admission
+import invitation_state
 import policy
 import branch_update
 import reviewer_invites
@@ -293,6 +294,8 @@ def issue_progress(db):
             action = "classify"
         elif n in active:
             action = "inflight"
+        elif core.awaiting_pr(db, item):
+            action = "await_pr"
         elif state == "deferred" and (not until or until > core.today()) and not wake:
             action = "deferred"
         elif pending and state == "author" and not wake:
@@ -340,7 +343,7 @@ def digest(db):
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     risks = {n: risk for n, item in open_items(db, "pullRequest")
              if (risk := coord.review_risk(item))}
-    return dict(date=day, reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -486,7 +489,7 @@ def audit(db):
         else:
             pending = states & {"in progress", "needs triage", "investigating", "needs review", "needs maintainer", "awaiting implementation"}
             due = pending and decision.get("date", "") < today
-        if due and n not in active and n not in queued and not core.pause_reason(db, item):
+        if due and not core.awaiting_pr(db, item) and n not in active and n not in queued and not core.pause_reason(db, item):
             review_due.append(n)
             if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
                     and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
@@ -494,7 +497,7 @@ def audit(db):
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
-        group["ui"] += int(n in queued)
+        group["ui"] += int(n in queued and not core.awaiting_pr(db, item))
         if item["kind"] != "pullRequest":
             continue
         row = snapshot.get("rows", {}).get(str(n))
@@ -645,7 +648,7 @@ def coordination_status(db):
 
 
 def status(db):
-    pending_invitations = pr_admission.invitations(db)
+    pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
     db = task_report(db)
     mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
@@ -1084,6 +1087,10 @@ def run(db, req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
         return pr_admission.run(db, req)
+    if op == "invitation-state":
+        if not manual_trigger():
+            raise policy.Blocked("Use the active patrol admission queue")
+        return invitation_state.run(db, req)
     if op == "issue-progress":
         return issue_progress(task_report(db))
     if op == "digest":

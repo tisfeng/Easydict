@@ -26,7 +26,7 @@ struct GeneralTab: View {
                             .tag(language)
                     }
                 }
-                .onChange(of: appLanguage) { _ in
+                .onChange(of: appLanguage) {
                     NotificationCenter.default.post(name: .languagePreferenceChanged, object: nil)
                 }
 
@@ -45,7 +45,7 @@ struct GeneralTab: View {
                 LaunchAtLogin.Toggle {
                     Text("setting.general.startup_and_update.launch_at_startup")
                 }
-                .onChange(of: LaunchAtLogin.isEnabled) { newValue in
+                .onChange(of: LaunchAtLogin.isEnabled) { _, newValue in
                     logSettings(["launch_at_startup": newValue])
                 }
             } header: {
@@ -64,7 +64,7 @@ struct GeneralTab: View {
                     SheetChevronRow(
                         "setting.general.query_records.view",
                         sheetTitle: "setting.general.query_records",
-                        width: 680,
+                        width: .wide,
                         height: 540
                     ) {
                         QueryRecordsSheet()
@@ -77,11 +77,11 @@ struct GeneralTab: View {
                     MenuBarSettingsSheet()
                 }
 
-                SheetChevronRow("setting.general.privacy", width: 560, height: 340) {
+                SheetChevronRow("setting.general.privacy", width: .compact, height: 340) {
                     PrivacySettingsSheet()
                 }
 
-                SheetChevronRow("setting.general.integrations") {
+                SheetChevronRow("setting.general.integrations", width: .wide) {
                     IntegrationsSettingsSheet()
                 }
 
@@ -97,7 +97,7 @@ struct GeneralTab: View {
                 SheetChevronRow(
                     "app.check_updates",
                     trailingText: "v\(version)",
-                    width: 560
+                    width: .compact
                 ) {
                     UpdatesSheet(version: version)
                 }

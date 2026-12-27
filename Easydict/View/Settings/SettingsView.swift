@@ -121,7 +121,7 @@ struct SettingsView: View {
         .onAppear {
             configureWindowFrame()
         }
-        .onChange(of: window) { _ in
+        .onChange(of: window) {
             configureWindowFrame()
         }
         .onReceive(
