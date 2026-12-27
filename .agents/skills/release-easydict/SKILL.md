@@ -21,8 +21,9 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 
 ## 授权边界
 
-- **本地预检与只读规划**：`prepare`、`--dry-run` 预览以及显式请求的 `issue-followup plan <version>` 只在本地 `.tmp/release/` 写入或查询只读远端信息，不修改远端或发布分支。
-- **需要明确发布授权**：`draft`、`publish`、`release`、`resume`、`sync-notes <version> --execute`、`issue-followup apply|resume` 会推送 Git 引用或修改 GitHub Release / Issue / PR；一旦用户明确授权发布，后续 `issue-followup apply`（含重点内容整理、通知与关闭已解决 Issue）一并执行，不二次停下确认。
+- **本地构建与只读规划**：`prepare`、`--dry-run` 预览以及显式请求的 `issue-followup plan <version>` 只在本地 `.tmp/release/` 写入或查询只读远端信息，不修改远端或发布分支。
+- **草稿审阅**：用户要求先看草稿时仅运行 `draft`，回读并交付 GitHub 链接后结束。即使同时提到发布，也须等下一次明确确认。
+- **需要明确发布或对应操作授权**：`replace-draft`、`publish`、`release`、`resume`、`sync-notes <version> --execute`、`issue-followup apply|resume` 会推送 Git 引用或修改 GitHub Release / Issue / PR；一旦用户明确授权发布，后续 `issue-followup apply`（含重点内容整理、通知与关闭已解决 Issue）一并执行，不二次停下确认。
 - **显式清理授权**：`cleanup <version> --execute` 仅在用户明确要求清理或作为 `publish` / `release` 成功收尾的一部分执行。
 
 ## Beta 转正式版
@@ -33,9 +34,9 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 
 ## 草稿交付和计时
 
-- 已完成 Draft 时使用 publish，原任务中断用 resume，明确替换才用 draft --replace-draft。普通 `draft` / `release` 输出 `GitHub Draft (artifacts pending)` 后立即把 GitHub 链接发给用户审阅，注明附件未齐，继续监控同一进程。草稿阶段不得用本地日志路径代替链接。用户只授权 Draft 时，在附件校验完成后停下。
-- 未完成的草稿按原运行 ID 执行 `resume`，不得另建同名草稿。仅在身份、正文、渠道、Tag 及全部附件通过最终校验后报告完成。替换流程仍先验证新产物再替换旧稿。
-- 交付时区分预览链接可用时间与附件就绪时间。详见[耗时与网络](references/release-architecture.md#耗时与网络)。
+- 先按[统一模板](../../../docs/changelog/README.md#正文结构)整理并提交双语日志。核对最近五个公开版本，筛选 90 天内值得回顾的变化。运行 `draft <version>`，只需 Git 和 GitHub 权限。报告链接、渠道、截图来源及无附件状态，禁止启动构建、后台续跑或推送引用。改文案后再次运行同一命令，保留链接。
+
+明确确认发布后才用 `publish`。源代码、远端分支或正文漂移须报告并重新审阅。只有明确要求直接全流程发布时才用 `release`。已启动的发布按原运行 ID 恢复，旧版草稿中断先走审阅流程。仅明确要求重建已有安装包草稿时用 `replace-draft`。发布任务分开记录审阅、构建和上传耗时。
 
 ## 发布沟通
 
@@ -44,7 +45,7 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 ## 核心不变量
 
 - 仅在 `publish` 或 `release` 通过远程发布验证后，才允许向 Sentry 上传该版本的调试符号和源码上下文。恢复任务沿用原流程，普通构建、归档、`prepare`、`draft` 和预演均不上传。
-- `release` 等价于先执行 `draft` 检查/创建后继续 `publish` 并自动完成 `issue-followup` 与清理。
+- `release` 包括构建、上传、公开发布并自动完成 `issue-followup` 与清理。
 - 严格遵守 [Git 与状态边界](references/release-workflow.md#git-与状态边界)与[发布架构与 Git 模型](references/release-architecture.md#发布架构与-git-模型)：所有构建、公证、Appcast 与发布集成提交均在 `.tmp/release/<version>/` 隔离 worktree 完成，绝不直接重写用户工作树 `dev` 或 `main`。
 - 禁止用 `--admin`、force-push 或手动 `gh release edit` 绕过保护规则或覆盖规范日志。
 - `publish` 与 `release` 只有在完成[发布收尾](references/issue-followup.md#发布收尾)并输出四节中文汇总后才算完成。
