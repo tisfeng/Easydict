@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from test_inbox import inbox, make_item
 import pr_admission as gate
 import workflow
+import webhook_listener
 
 
 class AdmissionTests(unittest.TestCase):
@@ -20,6 +21,56 @@ class AdmissionTests(unittest.TestCase):
                             updatedAt=self.issue["createdAt"], author={"login": "tisfeng", "__typename": "User"})
         self.issue["comments"] = [self.command]
 
+    def test_patrol_cannot_ack_unprocessed_invitation_and_recovers_without_delivery(self):
+        db = self.db
+        inbox.kv_put(db, "prDiscovery", self.policy)
+        event = dict(ids=["delivery"], numbers=[2], scan=False, wake="wake")
+        inbox.kv_put(db, "webhook", event)
+        run = workflow.patrol(db, dict(op="begin", wake="wake"))
+        self.assertEqual(run["prInvitations"], [])
+        inbox._upsert_item(db, self.issue)
+        self.assertEqual(inbox.sync_result(db, [2], [], {2})["prInvitations"], [2])
+        self.assertEqual(workflow.status(db)["prInvitations"], [2])
+        end = workflow.patrol(db, dict(op="end", id=run["id"], completed=True, handled=[2]))
+        self.assertEqual(end["status"], "blocked")
+        self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
+        self.assertIsNone(inbox.kv_get(db, "patrol"))
+        inbox.kv_put(db, "webhook", None)
+        self.assertTrue(webhook_listener.due(db, 0))
+        retry = workflow.patrol(db, dict(op="begin"))
+        self.assertEqual(retry["prInvitations"], [2])
+        inbox.kv_put(db, "prCommand:IC_1", "receipt")
+        end = workflow.patrol(db, dict(op="end", id=retry["id"], completed=True))
+        self.assertEqual(end["prInvitations"], [])
+        self.assertFalse(webhook_listener.due(db, 0))
+
+    def test_legacy_invitation_requires_refresh_not_authorization(self):
+        comment = dict(self.command, body="> Example\n/invite @alice")
+        self.issue["comments"] = [comment]
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [2])
+        self.assertFalse(list(gate.commands(self.issue, self.policy["since"])))
+        comment["bodyHTML"] = "<blockquote><p>Example<br>/invite @alice</p></blockquote>"
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [])
+
+    def test_invalid_target_allows_correction_without_replaying_grant(self):
+        inbox.kv_put(self.db, "prCommand:IC_1", dict(invalidTarget=self.command["body"]))
+        self.assertFalse(gate.needs_invitation(self.db, self.issue, self.policy))
+        self.command["body"] = "/invite @bob"
+        self.assertTrue(gate.needs_invitation(self.db, self.issue, self.policy))
+        inbox.kv_put(self.db, "prCommand:IC_1", "receipt")
+        self.assertFalse(gate.needs_invitation(self.db, self.issue, self.policy))
+
+    def test_invitation_discovery_respects_protection_and_policy(self):
+        inbox._upsert_item(self.db, self.issue)
+        inbox.kv_put(self.db, "prDiscovery", dict(mode="open"))
+        self.assertEqual(gate.invitations(self.db), [])
+        inbox.kv_put(self.db, "prDiscovery", self.policy)
+        self.assertEqual(gate.invitations(self.db), [2])
+        inbox._upsert_item(self.db, dict(self.issue, labels=[dict(name="no bot")]))
+        self.assertEqual(gate.invitations(self.db), [])
+
     def test_commands_allow_edited_human_comment_and_reject_quotes_or_bots(self):
         def parse(body, **values):
             self.issue["comments"] = [dict(self.command, body=body, **values)]
@@ -32,6 +83,36 @@ class AdmissionTests(unittest.TestCase):
         for body in ("> /invite", "    /invite", "```\n/invite\n```", "/accept", "text\n/invite"):
             self.assertFalse(parse(body))
         self.assertFalse(parse("/invite", author={"__typename": "Bot"}))
+
+    def test_invitation_line_requires_visible_markdown_and_one_command(self):
+        def parse(body, html):
+            comment = dict(self.command, body=body, bodyHTML=html)
+            return [(op, name) for _, op, name in gate.commands(dict(self.issue, comments=[comment]),
+                                                               self.policy["since"])]
+
+        mention = '<a class="user-mention notranslate">@alice</a>'
+        self.assertEqual(parse("谢谢！\r\n\r\n/invite @alice\r\n欢迎贡献",
+                               f"<p>谢谢！</p>\n<p>/invite {mention}<br>\n欢迎贡献</p>"), [("invite", "alice")])
+        self.assertEqual(parse("可以的\n/invite", "<p>可以的<br>\n/invite</p>"), [("invite", None)])
+        self.assertEqual(parse("> /invite @bob\n\n/invite", "<blockquote><p>/invite @bob</p></blockquote><p>/invite</p>"),
+                         [("invite", None)])
+        for body, html in [
+            ("~~~\n/invite\n~~~\n\n\\/invite", "<pre><code>/invite\n</code></pre><p>/invite</p>"),
+            ("> 示例\n/invite\n\n\\/invite", "<blockquote><p>示例<br>/invite</p></blockquote><p>/invite</p>"),
+            ("> 示例\n/invite\n\n&#47;invite", "<blockquote><p>示例<br>/invite</p></blockquote><p>/invite</p>"),
+            ("/invite\n /revoke", "<p>/invite<br>/revoke</p>"),
+            ("/invite\n/accept", "<p>/invite<br>/accept</p>"),
+            ("> 示例\n/invite", "<blockquote><p>示例<br>\n/invite</p></blockquote>"),
+            ("~~~swift\n/invite", "<pre><code>/invite\n</code></pre>"),
+            ("示例\n\n    /invite", "<pre><code>/invite</code></pre>"),
+            ("示例`\n/invite\n`", "<p>示例<code>/invite</code></p>"),
+            ("/invite\n/invite @alice", f"<p>/invite<br>/invite {mention}</p>"),
+            ("谢谢\n/revoke", "<p>谢谢<br>/revoke</p>"),
+            ("请 /invite", "<p>请 /invite</p>"),
+        ]:
+            with self.subTest(body=body):
+                self.assertFalse(parse(body, html))
+        self.assertIsNone(gate.comment_command(dict(body="谢谢\n/accept", bodyHTML="<p>谢谢<br>/accept</p>")))
 
     def test_only_direct_owner_label_events_can_invite(self):
         owner = dict(login="tisfeng", id=25194972, type="User")
