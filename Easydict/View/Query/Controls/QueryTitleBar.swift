@@ -201,7 +201,7 @@ final class QueryTitleBar: NSView {
     @objc
     private func openSettings() {
         // Floating query panels do not activate the app, so Settings can open behind other windows.
-        NSApp.activate()
+        NSApplication.shared.activateApp()
         NotificationCenter.default.post(name: .openSettings, object: nil)
     }
 }

@@ -152,7 +152,7 @@ struct MenuItemView: View {
     private var settingItem: some View {
         Button("menubar.settings") {
             logInfo("Open App Settings")
-            NSApp.activate()
+            NSApp.activateApp()
             openSettings()
         }
     }
@@ -161,7 +161,7 @@ struct MenuItemView: View {
     @ViewBuilder private var checkUpdateItem: some View {
         Button("app.check_updates") {
             logInfo("Check Updates")
-            NSApp.activate()
+            NSApp.activateApp()
             AppUpdater.shared.updater.checkForUpdates()
         }
         .disabled(!store.canCheckForUpdates)

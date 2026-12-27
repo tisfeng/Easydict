@@ -140,3 +140,15 @@ class OCRWindowManager {
         window.isPinned = isPinned
     }
 }
+
+// MARK: - NSApplication Extension
+
+extension NSApplication {
+    /// Convenience method to activate the application
+    ///
+    /// - Note: Since new API `activate()` on macOS 14.0 not working as expected, it doesn't bring app to front, so use old API for now.
+    func activateApp() {
+        logInfo("Activating application")
+        activate(ignoringOtherApps: true)
+    }
+}
