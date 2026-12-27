@@ -53,7 +53,7 @@ Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-i
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
-- 修改或集成 maintainer-inbox 时，执行[技能部署与生效核验](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)，合入本地 dev 后自动收尾。
+- 修改或集成 maintainer-inbox 本身或其配套规则时，首次修改前从本地 `dev` 单独建临时分支和独立工作树。按[技能集成与清理流程](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)自动合入本地 `dev`、部署并删除临时分支。仅使用收件箱处理 Issue/PR 时不适用。
 - GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
