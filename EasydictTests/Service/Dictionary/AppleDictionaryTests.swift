@@ -18,13 +18,26 @@ struct AppleDictionaryTests {
 
     @Test("Ignores unavailable dictionary names")
     func ignoresUnavailableDictionaryNames() {
-        #expect(AppleDictionary(dictionaryNames: ["com.easydict.missing-dictionary"]).appleDictionaryNames.isEmpty)
+        #expect(AppleDictionaryService(dictionaryNames: ["com.easydict.missing-dictionary"]).appleDictionaryNames
+            .isEmpty)
     }
 
     @Test("Handles dictionaries without a resource URL")
     func handlesDictionaryWithoutResourceURL() throws {
         let html = try render(entryHTML: "<div>Dictionary definition</div>", contents: nil)
         #expect(html.contains("Dictionary definition"))
+    }
+
+    @Test(
+        "Finds entries for an incomplete prefix and limits the returned records",
+        .enabled(if: AppleDictionary(named: "New Oxford American Dictionary") != nil, "English dictionary unavailable")
+    )
+    func prefixSearch() throws {
+        let dictionary = try #require(AppleDictionary(named: "New Oxford American Dictionary"))
+        let entries = dictionary.entries(startingWith: "applicat", limit: 3)
+        #expect(entries.count == 3)
+        #expect(entries.allSatisfy { $0.headword.lowercased().hasPrefix("applicat") })
+        #expect(dictionary.entries(for: "applicat").isEmpty)
     }
 
     @Test("Leaves the active dictionary list to DictionaryServices")
@@ -34,7 +47,7 @@ struct AppleDictionaryTests {
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "DCSGetActiveDictionaries"))
         let getActiveDictionaries = unsafeBitCast(symbol, to: GetActiveDictionaries.self)
 
-        let dictionaries = SystemDictionary.active
+        let dictionaries = AppleDictionary.active
         // DictionaryServices owns the active-dictionaries array (Get rule), so a subsequent read crashes if
         // the wrapper over-released it.
         let activeList = try #require(getActiveDictionaries()?.takeUnretainedValue())
@@ -130,9 +143,9 @@ struct AppleDictionaryTests {
     }
 
     private func render(entryHTML: String, contents: URL?) throws -> String {
-        let entry = SystemDictionary.Entry(headword: "test", text: "Dictionary definition", html: entryHTML)
-        let article = AppleDictionary.Article(title: "Dictionary", contentsURL: contents, entries: [entry])
-        let page = AppleDictionary(dictionaryNames: []).render(word: "test", articles: [article])
+        let entry = AppleDictionary.Entry(headword: "test", text: "Dictionary definition", html: entryHTML)
+        let article = AppleDictionaryService.Article(title: "Dictionary", contentsURL: contents, entries: [entry])
+        let page = AppleDictionaryService(dictionaryNames: []).render(word: "test", articles: [article])
         return try #require(page).html.unescapedXMLString()
     }
 }
