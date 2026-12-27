@@ -49,6 +49,69 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
             self.assertEqual(uploads.calls[0][0], "sentry-cli")
             self.assertEqual(uploads.calls[0][-1], str(dwarf))
 
+    def test_review_only_command_and_legacy_resume(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ctx = ReleaseContext(root, version="2.31.0")
+            # No project, signing environment or build state exists here.
+            with self.assertRaisesRegex(ReleaseError, "review-only"):
+                github.run_workflow(ReleaseContext(root, version=ctx.version, build_override="77"), "draft")
+            self.assertFalse(ctx.release_dir.exists())
+            with self.assertRaisesRegex(ReleaseError, "rerun draft"):
+                github.run_workflow(ReleaseContext(root, version=ctx.version, run_mode="resume"), "draft")
+            self.assertEqual([name for name, _ in github.WORKFLOW_STEPS["draft"]], ["review_draft"])
+            self.assertFalse(ctx.release_dir.exists())
+
+    def test_interrupted_notarization_freezes_review(self):
+        with tempfile.TemporaryDirectory() as td:
+            ctx = ReleaseContext(Path(td), version="7.8.9")
+            ctx.ensure_layout()
+            ctx.state.data.update(run={"run_id": "release-1", "workflow": "release"},
+                                  completed_steps=["archive_application", "export_application"])
+            ctx.state.save()
+            with self.assertRaisesRegex(ReleaseError, "resume release-1"):
+                github.run_workflow(ctx, "draft")
+
+    def test_review_detects_remote_edits_and_recovers_pending_patch(self):
+        ctx = ReleaseContext(Path.cwd(), version="2.31.0")
+        snap = dict(databaseId=17, name=ctx.version, tagName=ctx.version, isDraft=True,
+                    isPrerelease=True, assets=[], body="first", url="https://example.org/draft")
+        record = dict(id=17, name=ctx.version, digest=github.notes.notes_sha256("first"),
+                      pending=github.notes.notes_sha256("second"))
+        self.assertEqual(github._check_review(ctx, snap, record), record["digest"])
+        self.assertEqual(github._check_review(ctx, dict(snap, body="second"), record), record["pending"])
+        for change in (dict(databaseId=18), dict(body="manual"), dict(isDraft=False),
+                       dict(isPrerelease=False), dict(assets=[{"name": "archive"}])):
+            with self.assertRaises(ReleaseError):
+                github._check_review(ctx, dict(snap, **change), record)
+
+    def test_reviewed_source_allows_only_version_edits(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, _, _ = create_template_repo(Path(td))
+            ctx = ReleaseContext(repo, version="7.8.9")
+            ctx.ensure_layout()
+            ctx.git("worktree", "add", "--detach", str(ctx.worktree), "HEAD")
+            project = ctx.worktree / "Easydict.xcodeproj/project.pbxproj"
+            project.parent.mkdir()
+            for number in (40, 41, 42):
+                project.write_text(f"  CURRENT_PROJECT_VERSION = {number};\n")
+                if number == 42:
+                    (ctx.worktree / "base.txt").write_text("changed")
+                ctx.git("add", ".", repo=ctx.worktree)
+                ctx.git("commit", "-m", "update", repo=ctx.worktree)
+                head = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+                ctx.state.section("release")["version_commit"] = head
+                if number == 40:
+                    ctx.state.data["review"] = {"source": {"tree": ctx.resolve_local_ref_or_raise(f"{head}^{{tree}}")}}
+                    git_appcast.verify_review_tree(ctx)
+                elif number == 41:
+                    git_appcast.verify_review_tree(ctx, versioned=True)
+                else:
+                    with self.assertRaisesRegex(ReleaseError, "reviewed source"):
+                        git_appcast.verify_review_tree(ctx)
+                    with self.assertRaisesRegex(ReleaseError, "unexpected files"):
+                        git_appcast.verify_review_tree(ctx, versioned=True)
+
     def test_completed_draft_preserves_run(self):
         with tempfile.TemporaryDirectory() as td:
             ctx = ReleaseContext(Path(td), version="7.8.9")
