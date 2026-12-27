@@ -1048,7 +1048,11 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
             gone.append(n)
 
 
-def sync_result(db, changed, gone, targets=None):
+def sync_result(db, changed, gone, targets=None, *, all_holds=False):
+    patrol = kv_get(db, "patrol")
+    if targets and patrol and patrol.get("deliveries"):
+        synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
+        kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
     # Retry missing-label checks even when a prior sync already stored the new version.
     for n, raw, key in db.execute("""
@@ -1056,7 +1060,7 @@ def sync_result(db, changed, gone, targets=None):
             ON key='manualHold:' || number OR key='manualReview:' || number
             WHERE state='OPEN' AND (key LIKE 'manualHold:%' OR
                 (json_extract(value,'$.active') AND json_extract(value,'$.labeled')))"""):
-        if targets is not None and n not in targets:
+        if not all_holds and targets is not None and n not in targets:
             continue
         label = coord.MANUAL if key.startswith("manualReview:") else "no bot"
         item = json.loads(raw)
@@ -1070,14 +1074,16 @@ def sync_result(db, changed, gone, targets=None):
             pass  # Retain protection until a subsequent sync can verify removal.
         pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
-    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending)
+    import pr_admission
+    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending,
+                prInvitations=pr_admission.refresh_invitations(db))
 
 
 def sync_numbers(db, numbers, *, all_holds=False):
     numbers = list(numbers)
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
-    return sync_result(db, changed, gone, None if all_holds else set(numbers))
+    return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
 
 
 def evidence_members(evidence):

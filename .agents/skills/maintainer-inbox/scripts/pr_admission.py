@@ -97,12 +97,17 @@ def comment_command(comment):
         return COMMAND.fullmatch(raw[0])
 
 
-def commands(item, since):
+def eligible_comments(item, since):
     for c in item["comments"]:
         if (c.get("createdAt", "") < since
                 or (c.get("author") or {}).get("__typename") != "User"
                 or c.get("authorAssociation") not in ("OWNER", "COLLABORATOR", "MEMBER")):
             continue
+        yield c
+
+
+def commands(item, since):
+    for c in eligible_comments(item, since):
         match = comment_command(c)
         if not match:
             continue
@@ -180,20 +185,34 @@ def last_boundary(issue, command):
     return events[0]["createdAt"] if events else None
 
 
+def command_handled(db, comment):
+    record = kv_get(db, "prCommand:" + comment["id"])
+    # A corrected typo is eligible again, a successful grant is never replayed.
+    if isinstance(record, dict):
+        return record.get("invalidTarget") == comment.get("body", "")
+    return bool(record)
+
+
 def issue_plan(db, issue, p):
     if issue["state"] != "OPEN" or p["mode"] != "invite-only":
         return
     for c, verb, name in issue_commands(issue, p["since"]):
         key = "prCommand:" + c["id"]
-        if kv_get(db, key):
+        if command_handled(db, c):
             continue
         if (not writer(c["author"]["login"]) or
                 not current_command(c["createdAt"], datetime.now(timezone.utc), last_boundary(issue, c["id"]))):
             kv_put(db, key, "inactive")
             continue
-        user = api("users/" + name) if name else api(f"{ROOT}/issues/{issue['number']}")["user"]
-        if user["type"] != "User":
-            raise ValueError("Invitation requires a human account")
+        try:
+            user = api("users/" + name) if name else api(f"{ROOT}/issues/{issue['number']}")["user"]
+        except core.ApiError as err:
+            if not name or err.status != 404:
+                raise
+            user = None
+        if not user or user["type"] != "User":
+            kv_put(db, key, dict(invalidTarget=c.get("body", "")))
+            continue
         return dict(op=verb, uid=user["id"], login=user["login"], command=c["id"], at=c["createdAt"])
 
 
@@ -296,6 +315,36 @@ def revisit(db, item):
                for i in record["issues"])
 
 
+def needs_invitation(db, item, p):
+    if p["mode"] != "invite-only" or item["state"] != "OPEN" or item["updatedAt"] < p["since"]:
+        return False
+    # Legacy snapshots need a fresh rendering before any multiline command can be trusted.
+    if any("bodyHTML" not in c and "/invite" in (c.get("body") or "") and not comment_command(c)
+           for c in eligible_comments(item, p["since"])):
+        return True
+    return ((has_invitation_label(item) and kv_get(db, f"prLabelChecked:{item['number']}") != item["updatedAt"])
+            or any(not command_handled(db, c) for c, _, _ in commands(item, p["since"])))
+
+
+def invitations(db):
+    # Local discovery only. Preview and execution always fetch the live policy.
+    p = kv_get(db, "prDiscovery", {"mode": "invite-only", "since": ""})
+    pending = []
+    for raw, in db.execute("SELECT item_json FROM items WHERE kind='issue' AND state='OPEN' AND updated_at>=?",
+                           (p.get("since", ""),)):
+        item = json.loads(raw)
+        n = item["number"]
+        if (kv_get(db, f"prPending:{n}") or needs_invitation(db, item, p)) and ready(db, item):
+            pending.append(n)
+    return sorted(pending)
+
+
+def refresh_invitations(db):
+    pending = invitations(db)
+    kv_put(db, "prInvitationPending", pending)
+    return pending
+
+
 def queue(db, p):
     if p["mode"] == "open":
         return []
@@ -304,11 +353,7 @@ def queue(db, p):
         item = json.loads(raw)
         n = item["number"]
         if item["kind"] == "issue":
-            if p["mode"] != "invite-only" or item["state"] != "OPEN":
-                continue
-            check_label = (has_invitation_label(item)
-                           and kv_get(db, f"prLabelChecked:{n}") != item["updatedAt"])
-            if check_label or any(not kv_get(db, "prCommand:" + c["id"]) for c, _, _ in commands(item, p["since"])):
+            if needs_invitation(db, item, p):
                 pending.append((0, n))
         elif n >= p["from"] and not any(l["name"] == LABEL for l in item["labels"]) and (
                 item["state"] == "OPEN" or revisit(db, item)):
@@ -366,6 +411,7 @@ def run(db, req):
     if req["op"] == "pr-assess":
         return assess(db, req)
     p = policy()
+    kv_put(db, "prDiscovery", p)
     if "number" not in req:
         return dict(policy=p, pending=queue(db, p),
                     uncertain={k.split(":")[1]: json.loads(v)["token"] for k, v in
@@ -382,14 +428,16 @@ def run(db, req):
             return dict(released=n)
         return reconcile(db, item, pending)
     plan = decide(db, item, p)
+    invalid = [c["id"] for c in item["comments"]
+               if kv_get(db, "prCommand:" + c["id"]) == dict(invalidTarget=c.get("body", ""))]
     if not plan:
         if p["mode"] == "invite-only" and item["state"] == "OPEN" and has_invitation_label(item):
             kv_put(db, f"prLabelChecked:{n}", item["updatedAt"])
-        return dict(skipped=n)
+        return dict(skipped=n, invalidTargets=invalid)
     body = core.discussion_body(db, item, message(plan))
     token = core.digest([p, plan, core.fingerprint(item, True), body])
     if not req.get("approved"):
-        return dict(number=n, plan=plan, body=body, token=token)
+        return dict(number=n, plan=plan, body=body, token=token, invalidTargets=invalid)
     if req["approved"] != token:
         raise ValueError("Stale admission preview")
     credential = comment_bot.installation_token(api, core.ROOT, item["kind"])

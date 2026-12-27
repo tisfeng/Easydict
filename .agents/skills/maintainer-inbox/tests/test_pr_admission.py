@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from test_inbox import inbox, make_item
 import pr_admission as gate
 import workflow
+import webhook_listener
 
 
 class AdmissionTests(unittest.TestCase):
@@ -19,6 +20,56 @@ class AdmissionTests(unittest.TestCase):
         self.command = dict(id="IC_1", authorAssociation="OWNER", body="/invite @alice", createdAt=self.issue["createdAt"],
                             updatedAt=self.issue["createdAt"], author={"login": "tisfeng", "__typename": "User"})
         self.issue["comments"] = [self.command]
+
+    def test_patrol_cannot_ack_unprocessed_invitation_and_recovers_without_delivery(self):
+        db = self.db
+        inbox.kv_put(db, "prDiscovery", self.policy)
+        event = dict(ids=["delivery"], numbers=[2], scan=False, wake="wake")
+        inbox.kv_put(db, "webhook", event)
+        run = workflow.patrol(db, dict(op="begin", wake="wake"))
+        self.assertEqual(run["prInvitations"], [])
+        inbox._upsert_item(db, self.issue)
+        self.assertEqual(inbox.sync_result(db, [2], [], {2})["prInvitations"], [2])
+        self.assertEqual(workflow.status(db)["prInvitations"], [2])
+        end = workflow.patrol(db, dict(op="end", id=run["id"], completed=True, handled=[2]))
+        self.assertEqual(end["status"], "blocked")
+        self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
+        self.assertIsNone(inbox.kv_get(db, "patrol"))
+        inbox.kv_put(db, "webhook", None)
+        self.assertTrue(webhook_listener.due(db, 0))
+        retry = workflow.patrol(db, dict(op="begin"))
+        self.assertEqual(retry["prInvitations"], [2])
+        inbox.kv_put(db, "prCommand:IC_1", "receipt")
+        end = workflow.patrol(db, dict(op="end", id=retry["id"], completed=True))
+        self.assertEqual(end["prInvitations"], [])
+        self.assertFalse(webhook_listener.due(db, 0))
+
+    def test_legacy_invitation_requires_refresh_not_authorization(self):
+        comment = dict(self.command, body="> Example\n/invite @alice")
+        self.issue["comments"] = [comment]
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [2])
+        self.assertFalse(list(gate.commands(self.issue, self.policy["since"])))
+        comment["bodyHTML"] = "<blockquote><p>Example<br>/invite @alice</p></blockquote>"
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [])
+
+    def test_invalid_target_allows_correction_without_replaying_grant(self):
+        inbox.kv_put(self.db, "prCommand:IC_1", dict(invalidTarget=self.command["body"]))
+        self.assertFalse(gate.needs_invitation(self.db, self.issue, self.policy))
+        self.command["body"] = "/invite @bob"
+        self.assertTrue(gate.needs_invitation(self.db, self.issue, self.policy))
+        inbox.kv_put(self.db, "prCommand:IC_1", "receipt")
+        self.assertFalse(gate.needs_invitation(self.db, self.issue, self.policy))
+
+    def test_invitation_discovery_respects_protection_and_policy(self):
+        inbox._upsert_item(self.db, self.issue)
+        inbox.kv_put(self.db, "prDiscovery", dict(mode="open"))
+        self.assertEqual(gate.invitations(self.db), [])
+        inbox.kv_put(self.db, "prDiscovery", self.policy)
+        self.assertEqual(gate.invitations(self.db), [2])
+        inbox._upsert_item(self.db, dict(self.issue, labels=[dict(name="no bot")]))
+        self.assertEqual(gate.invitations(self.db), [])
 
     def test_commands_allow_edited_human_comment_and_reject_quotes_or_bots(self):
         def parse(body, **values):
