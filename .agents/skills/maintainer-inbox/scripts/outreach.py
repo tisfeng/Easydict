@@ -36,8 +36,16 @@ class ThreadNeedsUI(ValueError):
 
 def checked(db, kind, number, operation="comment", *, decision=None):
     item = next(inbox.fetch(kind, inbox._parse_positive_number(number)))
+    require_allowed(db, item, operation, decision)
+    return item
+
+
+def require_allowed(db, item, operation, decision=None):
+    number = item["number"]
     row = db.execute("SELECT inflight_token FROM items WHERE number=?", (number,)).fetchone()
-    ui = policy.ui_reason(operation, inbox.ui_blocked(db, item), decision or {})
+    # A shipped-version notice makes no claim about UI verification.
+    merged_notice = operation == "release-comment" and item["kind"] == "pullRequest" and item["state"] == "MERGED"
+    ui = None if merged_notice else policy.ui_reason(operation, inbox.ui_blocked(db, item), decision or {})
     reason = inbox.restriction(db, item, operation, ui=ui, inflight=bool(row and row[0]))
     if reason in ("manual review", "no bot/manualHold"):
         if any(label["name"].casefold() == "no bot" for label in item["labels"]):
@@ -48,7 +56,6 @@ def checked(db, kind, number, operation="comment", *, decision=None):
         if operation == "threads" and reason == ui and policy.manual_trigger():
             raise ThreadNeedsUI(reason)
         raise ValueError(f"{item['url']} paused: {reason}")
-    return item
 
 
 def checkpoint(db, key, number, status, url=None):
@@ -101,7 +108,7 @@ def release_notice(repo, number, body, marker, kind):
     if repo != inbox.REPO:
         raise ValueError("Unexpected repository")
     with locked() as db, policy.audit(db, "release-comment", number=number):
-        item = checked(db, kind, number)
+        item = checked(db, kind, number, "release-comment")
         if kind == "pullRequest" and item["state"] != "MERGED":
             raise ValueError("PR is not merged")
         return send(db, item, body, marker)
