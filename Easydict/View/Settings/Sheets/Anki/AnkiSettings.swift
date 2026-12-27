@@ -155,10 +155,10 @@ extension AnkiSettings {
 
             if let preview { AnkiPreviewView(preview: preview) }
         }
-        .onChange(of: previewTextInput) { _ in
+        .onChange(of: previewTextInput) {
             clearPreview()
         }
-        .onChange(of: previewServiceID) { _ in
+        .onChange(of: previewServiceID) {
             clearPreview()
         }
     }

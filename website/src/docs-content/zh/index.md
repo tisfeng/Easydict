@@ -6,7 +6,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 安装
 
-支持 macOS 13.0 及以上（macOS 11/12 可使用旧版 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)）。
+支持 macOS 14 及以上版本。macOS 13 用户请下载 [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0)，macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
 
 - **Homebrew（推荐）**：`brew install --cask easydict`
 - **手动安装**：从 [GitHub Releases](https://github.com/tisfeng/Easydict/releases) 下载最新版本。

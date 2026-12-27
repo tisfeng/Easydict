@@ -1,5 +1,6 @@
 ---
-import { copy, dmg, guideFor, repo, type Locale } from '../content';
+import { copy, dmg, guideFor, type Locale } from '../content';
+import LegacyDownloads from './LegacyDownloads.astro';
 import Shell from './Shell.astro';
 import Icon from './Icon.astro';
 import BrewCommand from './BrewCommand.astro';
@@ -28,7 +29,7 @@ const t = copy[locale];
         <BrewCommand locale={locale} />
       </article>
     </div>
-    <p class="legacy">{t.legacy} <a class="text-link" href={`${repo}/releases/tag/2.7.2`}>{t.legacyLink}<Icon name="external" size={15} /></a></p>
+    <p class="legacy"><LegacyDownloads /></p>
     <section class="permissions" aria-labelledby="permissions-title">
       <h2 id="permissions-title">{t.firstRun}</h2>
       <dl>

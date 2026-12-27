@@ -26,7 +26,7 @@ struct GeneralTab: View {
                             .tag(language)
                     }
                 }
-                .onChange(of: appLanguage) { _ in
+                .onChange(of: appLanguage) {
                     NotificationCenter.default.post(name: .languagePreferenceChanged, object: nil)
                 }
 
@@ -45,7 +45,7 @@ struct GeneralTab: View {
                 LaunchAtLogin.Toggle {
                     Text("setting.general.startup_and_update.launch_at_startup")
                 }
-                .onChange(of: LaunchAtLogin.isEnabled) { newValue in
+                .onChange(of: LaunchAtLogin.isEnabled) { _, newValue in
                     logSettings(["launch_at_startup": newValue])
                 }
             } header: {

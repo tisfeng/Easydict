@@ -6,7 +6,6 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
-import AVFoundation
 import Defaults
 import Foundation
 import NaturalLanguage
@@ -115,11 +114,6 @@ public class AppleService: QueryService {
         languageDetector.detectLanguage(text: text)
     }
 
-    /// Play text audio using system speech synthesizer
-    public func playTextAudio(_ text: String, textLanguage: TranslationLanguage) -> NSSpeechSynthesizer? {
-        speechService.playAudio(text: text, language: textLanguage) { _ in }
-    }
-
     /// Convert NLLanguage to Language enum
     public func languageEnum(fromAppleLanguage appleLanguage: NLLanguage) -> TranslationLanguage {
         languageMapper.languageEnum(from: appleLanguage)
@@ -152,7 +146,6 @@ public class AppleService: QueryService {
     private let ocrEnginee = AppleOCREngine()
     private let languageMapper = AppleLanguageMapper.shared
     private let languageDetector = AppleLanguageDetector()
-    private let speechService = AppleSpeechService()
 
     private var translationService: Any? // Use Any to avoid compile-time type checking
 
