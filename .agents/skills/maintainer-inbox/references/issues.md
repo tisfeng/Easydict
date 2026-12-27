@@ -42,7 +42,7 @@ PR 仅初筛前用 `needs triage`。已开始修复、审查或测试用 `in pro
 
 | 分组 | 可选标签 | 说明时机 |
 | --- | --- | --- |
-| Issue 主状态 | `needs triage`、`need more info`、`investigating`、`awaiting implementation`、`pending closure`、`fixed in next release`、`needs decision`、`in progress` | 除 `needs triage` 外，主状态实质变更前说明原因与下一步；同帖已有等价说明直接复用 |
+| Issue 主状态 | `needs triage`、`need more info`、`investigating`、`awaiting implementation`、`awaiting PR`（[已邀请贡献者](pr-workflow.md#邀请后的-issue-交接)）、`pending closure`、`fixed in next release`、`needs decision`、`in progress` | 除 `needs triage` 外，主状态实质变更前说明原因与下一步；同帖已有等价说明直接复用 |
 | PR 主状态 | `needs triage`、`needs author`、`needs maintainer`、`needs review`、`needs redesign`、`needs decision`、`in progress` | 确认无冲突（`MERGEABLE`）才可标 `needs review`；非草稿标 `needs author` 前记录仅作者能提供的阻塞 |
 | 辅助标签 | `has conflicts`、`awaiting UI verification`、`awaiting Codex review`、`manual review`、`PR admitted` | 默认静默维护；不替代主状态 |
 | 关闭原因标签 | `insufficient information`、`cannot reproduce` | 互斥，仅通过质量流程随 `not_planned` 添加，重开时撤销 |
