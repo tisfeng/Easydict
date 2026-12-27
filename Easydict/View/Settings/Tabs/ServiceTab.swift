@@ -77,13 +77,13 @@ struct ServiceTab: View {
         .onAppear {
             viewModel.syncVisibleWindowTypes(visibleWindowTypes)
         }
-        .onChange(of: locale) { _ in
+        .onChange(of: locale) {
             viewModel.refreshServiceNames()
         }
-        .onChange(of: visibleWindowTypes) { newValue in
+        .onChange(of: visibleWindowTypes) { _, newValue in
             viewModel.syncVisibleWindowTypes(newValue)
         }
-        .onChange(of: viewModel.windowType) { _ in
+        .onChange(of: viewModel.windowType) {
             viewModel.handleWindowTypeChange()
         }
     }

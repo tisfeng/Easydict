@@ -3,7 +3,7 @@
 Add or enable Apple Translate in Settings → Services, then choose how to translate.
 
 - **macOS 15 or later** supports offline translation or a Shortcut.
-- **macOS 13/14** requires the Shortcut.
+- **macOS 14** requires the Shortcut.
 
 ## macOS 15 and later: offline translation
 
@@ -30,7 +30,7 @@ next to **Apple** back on for that window.
 
 ## Use the Shortcut
 
-On macOS 13/14 or when offline translation is off, open
+On macOS 14 or when offline translation is off, open
 [Easydict-Translate-V1.2.0](https://www.icloud.com/shortcuts/776f8a1d8e43471885e8a505eb9a9deb)
 with Safari:
 

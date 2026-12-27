@@ -28,6 +28,25 @@ struct SettingRowLabel: View {
     }
 }
 
+// MARK: - SettingsSheetWidth
+
+enum SettingsSheetWidth: CGFloat {
+    case compact = 560
+    case standard = 640
+    case wide = 680
+}
+
+extension View {
+    /// Keep settings sheets within the visible screen, including sheets with custom footers.
+    func settingsSheetFrame(width: SettingsSheetWidth, height: CGFloat?) -> some View {
+        let visibleFrame = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
+        let maxWidth = visibleFrame.map { max(420, $0.width - 80) } ?? width.rawValue
+        let maxHeight = visibleFrame.map { max(320, min(600, floor($0.height * 0.72))) } ?? 600
+        return frame(width: min(width.rawValue, maxWidth), height: height.map { min($0, maxHeight) })
+            .frame(minHeight: height == nil ? 260 : nil, maxHeight: height == nil ? maxHeight : nil)
+    }
+}
+
 // MARK: - ModalSheetContainer
 
 /// Standardized modal sheet wrapper with an optional header and bottom-right Done button.
@@ -36,7 +55,7 @@ struct ModalSheetContainer<Content: View>: View {
 
     init(
         titleKey: LocalizedStringKey? = nil,
-        width: CGFloat? = 560,
+        width: SettingsSheetWidth = .standard,
         height: CGFloat? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -49,8 +68,6 @@ struct ModalSheetContainer<Content: View>: View {
     // MARK: Internal
 
     var body: some View {
-        let clampedSize = ModalSheetContainer.clampedSize(width: width, height: height)
-
         VStack(spacing: 0) {
             if let titleKey {
                 Text(titleKey)
@@ -78,30 +95,10 @@ struct ModalSheetContainer<Content: View>: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: clampedSize.width, height: clampedSize.height)
-        .frame(
-            minHeight: clampedSize.height == nil ? 260 : nil,
-            maxHeight: clampedSize.height == nil ? clampedSize.maxHeight : nil
-        )
+        .settingsSheetFrame(width: width, height: height)
         .onExitCommand {
             dismiss()
         }
-    }
-
-    /// Clamps sheet dimensions to fit comfortably within the current screen's visible frame.
-    static func clampedSize(
-        width: CGFloat?,
-        height: CGFloat?
-    )
-        -> (width: CGFloat?, height: CGFloat?, maxHeight: CGFloat) {
-        let visibleFrame = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
-        let maxWidth = visibleFrame.map { max(420, $0.width - 80) } ?? 920
-        let maxHeight = visibleFrame.map { max(320, min(600, floor($0.height * 0.72))) } ?? 600
-        return (
-            width: width.map { min($0, maxWidth) },
-            height: height.map { min($0, maxHeight) },
-            maxHeight: maxHeight
-        )
     }
 
     // MARK: Private
@@ -109,7 +106,7 @@ struct ModalSheetContainer<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
 
     private let titleKey: LocalizedStringKey?
-    private let width: CGFloat?
+    private let width: SettingsSheetWidth
     private let height: CGFloat?
     private let content: () -> Content
 }
@@ -183,7 +180,7 @@ extension SheetChevronRow {
         trailingText: String? = nil,
         trailingKey: LocalizedStringKey? = nil,
         sheetTitle: LocalizedStringKey? = nil,
-        width: CGFloat? = 560,
+        width: SettingsSheetWidth = .standard,
         height: CGFloat? = nil,
         @ViewBuilder content: @escaping () -> InnerContent
     ) where Label == SheetChevronTextLabel, Content == ModalSheetContainer<InnerContent> {
