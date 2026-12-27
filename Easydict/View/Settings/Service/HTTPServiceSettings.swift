@@ -56,7 +56,7 @@ struct HTTPServiceList: View {
         .listStyle(.plain)
         .borderedCard()
         .onAppear { restoreSelection() }
-        .onChange(of: access.addedServiceIDs) { _ in restoreSelection() }
+        .onChange(of: access.addedServiceIDs) { restoreSelection() }
 
         if access.needsReset {
             Button("setting.http.reset") { access.resetInvalidRecord() }

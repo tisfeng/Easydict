@@ -25,7 +25,7 @@ jobs:
       group: translate-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
+      - uses: tisfeng/issues-translate-action@dcdb504e4a08877fcf0041056b8a96205683afd0 # v2.12.1
         with: &translation
           IS_MODIFY_TITLE: false
           PRIMARY_LANGUAGE: zh-CN
@@ -46,7 +46,7 @@ jobs:
       group: translate-${{ github.event_name }}-${{ github.event.review.id || github.event.comment.id || github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
+      - uses: tisfeng/issues-translate-action@dcdb504e4a08877fcf0041056b8a96205683afd0 # v2.12.1
         with: *translation
 
   collect-fork-review:

@@ -1,7 +1,8 @@
 ---
-import { copy, dmg, guideFor, pathFor, repo, type Locale } from '../content';
+import { copy, dmg, guideFor, pathFor, type Locale } from '../content';
 import { demos } from '../demos';
 import BrewCommand from './BrewCommand.astro';
+import LegacyDownloads from './LegacyDownloads.astro';
 import Shell from './Shell.astro';
 import Icon from './Icon.astro';
 
@@ -71,7 +72,7 @@ const guideLinks = [
   </section>
   <section class="wrap home-section home-install" id="homebrew" aria-labelledby="install-title">
     <h2 id="install-title">{locale === 'zh' ? '安装' : 'Installation'}</h2>
-    <p>{t.downloadIntro} {t.legacy} <a class="text-link" href={`${repo}/releases/tag/2.7.2`}>{t.legacyLink}</a></p>
+    <p>{t.downloadIntro}<br /><LegacyDownloads /></p>
     <div class="install-methods">
       <div>
         <h3>{locale === 'zh' ? 'Homebrew 安装（推荐）' : 'Homebrew installation (recommended)'}</h3>

@@ -51,7 +51,7 @@ final class LocalAPIService: @unchecked Sendable {
 
     /// HTTP resolves the exact authorized service before entering the shared API.
     func translate(request: TranslationRequest, service: QueryService) async throws -> LocalTranslationOutput {
-        if let appleDictionary = service as? AppleDictionary, let names = request.appleDictionaryNames {
+        if let appleDictionary = service as? AppleDictionaryService, let names = request.appleDictionaryNames {
             appleDictionary.appleDictionaryNames = names
         }
 
@@ -77,7 +77,7 @@ final class LocalAPIService: @unchecked Sendable {
             sourceLanguage: result.from,
             targetLanguage: result.to,
             serviceType: request.serviceType,
-            htmlStrings: service is AppleDictionary ? result.htmlStrings : nil,
+            htmlStrings: service is AppleDictionaryService ? result.htmlStrings : nil,
             dictionaryEntry: result.dictionaryEntry
         )
     }
@@ -118,7 +118,7 @@ final class LocalAPIService: @unchecked Sendable {
             )
         }
 
-        if let appleDictionary = service as? AppleDictionary, let names = payload.appleDictionaryNames {
+        if let appleDictionary = service as? AppleDictionaryService, let names = payload.appleDictionaryNames {
             appleDictionary.appleDictionaryNames = names
         }
 

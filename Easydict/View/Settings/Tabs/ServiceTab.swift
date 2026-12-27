@@ -42,13 +42,13 @@ struct ServiceTab: View {
         .onAppear {
             viewModel.syncVisibleWindowTypes(visibleWindowTypes)
         }
-        .onChange(of: server.listener) { listener in
+        .onChange(of: server.listener) { _, listener in
             if listener == nil { showHTTP = false }
         }
-        .onChange(of: locale) { _ in
+        .onChange(of: locale) {
             viewModel.refreshServiceNames()
         }
-        .onChange(of: visibleWindowTypes) { newValue in
+        .onChange(of: visibleWindowTypes) { _, newValue in
             viewModel.syncVisibleWindowTypes(newValue)
         }
     }
@@ -239,7 +239,7 @@ private struct ServicePaneHost<Content: View>: View {
                 .environment(\.servicePaneDidHide, didHide.eraseToAnyPublisher())
                 .appLanguage()
         }
-        .onChange(of: isActive) { active in
+        .onChange(of: isActive) { _, active in
             if !active { didHide.send() }
         }
     }

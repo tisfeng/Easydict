@@ -49,7 +49,7 @@ struct SecureTextField: View {
                 Image(systemSymbol: showText ? .eyeSlashFill : .eyeFill)
             }
         }
-        .onChange(of: focus) { newValue in
+        .onChange(of: focus) { _, newValue in
             // if the PasswordField is focused externally, then make sure the correct field is actually focused
             if newValue != nil {
                 focus = showText ? .text : .secure
@@ -59,12 +59,12 @@ struct SecureTextField: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
             if isSecret { showText = false }
         }
-        .onChange(of: scenePhase) { newValue in
+        .onChange(of: scenePhase) { _, newValue in
             if isSecret, newValue != .active {
                 showText = false
             }
         }
-        .onChange(of: showText) { newValue in
+        .onChange(of: showText) { _, newValue in
             if focus !=
                 nil { // Prevents stealing focus to this field if another field is focused, or nothing is focused
                 DispatchQueue.main.async { // Needed for general iOS 16 bug with focus
