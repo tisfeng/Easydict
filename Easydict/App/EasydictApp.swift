@@ -9,7 +9,6 @@
 import Combine
 import Darwin
 import Defaults
-import SettingsAccess
 import Sparkle
 import SwiftUI
 
@@ -71,17 +70,13 @@ struct EasydictApp: App {
         } label: {
             Label {
                 Text("app.name")
-                    .openSettingsAccess() // trick way for open setting
                     .onReceive(
                         NotificationCenter.default.publisher(
                             for: Notification.Name.openSettings,
                             object: nil
                         )
                     ) { _ in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            // calling `openSettingsLegacy` immediately doesn't work so wait a quick moment
-                            try? openSettingsLegacy()
-                        }
+                        openSettings()
                     }
             } icon: {
                 Image(menuBarIcon.rawValue)
@@ -130,8 +125,7 @@ struct EasydictApp: App {
             },
     ]
 
-    @Environment(\.openSettingsLegacy) private var openSettingsLegacy
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 

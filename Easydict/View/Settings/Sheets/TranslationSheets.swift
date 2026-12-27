@@ -82,7 +82,7 @@ struct WindowDisplaySheet: View {
                             .tag(option.rawValue)
                     }
                 }
-                .onChange(of: maxWindowHeightPercentageValue) { _ in
+                .onChange(of: maxWindowHeightPercentageValue) {
                     NotificationCenter.default.post(
                         name: .maxWindowHeightSettingsChanged,
                         object: nil
@@ -161,7 +161,7 @@ struct LanguageAndSpeechSheet: View {
                     }
                     .frame(width: 100)
                     .fixedSize(horizontal: true, vertical: false)
-                    .onChange(of: minClassicalChineseTextDetectLength) { newValue in
+                    .onChange(of: minClassicalChineseTextDetectLength) { _, newValue in
                         minClassicalChineseTextDetectLength = newValue.filter { $0.isNumber }
                         logInfo(
                             "Min classical Chinese text detect length: \(minClassicalChineseTextDetectLength)"

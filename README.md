@@ -56,7 +56,7 @@ Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dict
 
 ## Installation
 
-Requires macOS 13 or later. On macOS 11 or 12, download [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2).
+Requires macOS 14 or later. Download [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0) for macOS 13 or [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2) for macOS 11 and 12.
 
 ### Homebrew Installation (Recommended)
 

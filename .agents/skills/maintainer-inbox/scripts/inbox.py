@@ -43,7 +43,8 @@ ISSUE_SEL = "stateReason closedAt"
 CI_SEL = "commits(last:1){totalCount nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
-ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
+AWAITING_PR = "awaiting PR"
+ISSUE = STATES | {AWAITING_PR, "need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
 ADMITTED = "PR admitted"
@@ -672,6 +673,15 @@ def retry_due(pending):
     return pending.get("retryAfter", 0) <= time.time()
 
 
+def awaiting_pr(db, item):
+    if item["kind"] != "issue" or item["state"] != "OPEN":
+        return False
+    n = item["number"]
+    return (n in kv_get(db, "prHandoffPending", [])
+            or (AWAITING_PR in classification(item)[0]
+                and kv_get(db, f"prHandoff:{n}", {}).get("target") == AWAITING_PR))
+
+
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
@@ -692,7 +702,7 @@ def verification_candidates(db, *, include_blocked=False, number=None):
             continue
         if not include_blocked and not retry_due(kv_get(db, f"uiPending:{n}")):
             continue
-        if not protected(db, item) and not pause_reason(db, item):
+        if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
             yield n
 
 
@@ -767,6 +777,10 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Maintenance paused: " + reason)
     if matched or not op:
         return
+    if (not manual_trigger() and awaiting_pr(db, item)
+            and (op in ("reserve", "ui-pending", "ui-defer", "handoff")
+                 or (op == "label" and action["value"] == UI_LABEL))):
+        raise policy.Blocked("Awaiting contributor PR")
     quality.validate(db, item, action)
     if auxiliary and (item["kind"] != "pullRequest" or codex_label_needed(db, item) != (op == "label")):
         raise ValueError("Codex review state changed")
@@ -794,7 +808,7 @@ def guard(db, item, action, *, matched=False, operation=None):
         states, priorities = classification(item)
         if label.upper() in PRIORITY and not priorities - {label.upper()}:
             raise ValueError("Add replacement priority first")
-        if label in (ISSUE if item["kind"] == "issue" else PR) and not states - {label}:
+        if {state.casefold() for state in states} == {label}:
             raise ValueError("Add replacement state first")
     if ("needs author" in added or (op == "intake" and action.get("state") == "needs author")):
         if item["kind"] == "pullRequest" and not item.get("isDraft") and not author_blocked(db, item):

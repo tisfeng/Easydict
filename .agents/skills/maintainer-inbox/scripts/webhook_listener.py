@@ -38,7 +38,7 @@ MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时�
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
-           "逐一处理 prInvitations，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
+           "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
            "按 PR 流程推进 status 的 conflictReady，复核旧限制，记录实际进度或当前阻塞。无待办时静默结束。")
 
 
