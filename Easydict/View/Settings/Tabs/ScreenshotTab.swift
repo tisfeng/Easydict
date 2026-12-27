@@ -21,7 +21,7 @@ struct ScreenshotTab: View {
             Section {
                 ShortcutRows(actions: [.snipTranslate, .silentScreenshotOCR])
 
-                SheetChevronRow("setting.shortcuts.all", width: 560) {
+                SheetChevronRow("setting.shortcuts.all") {
                     OCRShortcutsSheet()
                 }
             } header: {
@@ -69,7 +69,7 @@ struct ScreenshotTab: View {
             }
 
             Section {
-                SheetChevronRow("setting.screenshot.more_options", width: 560) {
+                SheetChevronRow("setting.screenshot.more_options") {
                     OCROptionsSheet()
                 }
             } header: {

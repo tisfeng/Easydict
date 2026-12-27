@@ -74,7 +74,7 @@ GitHub Copilot and Antigravity run translations separately from your regular cha
 | Service | Access | Notes |
 | --- | --- | --- |
 | DeepL, Google Translate, Bing Translate | No key | Requires an internet connection. |
-| Apple Translate | No key | Enable offline translation on macOS 15 or later. If it’s off or you use macOS 13/14, [install the Shortcut](./How-to-use-macOS-system-translation-in-Easydict.md). |
+| Apple Translate | No key | Enable offline translation on macOS 15 or later. If it’s off or you use macOS 14, [install the Shortcut](./How-to-use-macOS-system-translation-in-Easydict.md). |
 | Baidu Translate, Volcano Translate, Alibaba Translate, Doubao Translate | User key | Enter credentials from the translation provider. |
 | NiuTrans, Caiyun | Built in | No personal API key required. |
 

@@ -6,116 +6,42 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import AppKit
 import AVFoundation
-import Foundation
 
 // MARK: - AppleSpeechService
 
-public class AppleSpeechService {
-    // MARK: Public
-
-    /// Play text using system speech synthesizer
-    public func playAudio(
-        text: String,
-        language: TranslationLanguage,
-        completion: @escaping (Error?) -> ()
-    )
-        -> NSSpeechSynthesizer? {
-        let voiceIdentifier = voiceIdentifier(for: language) ?? "com.apple.voice.compact.en-US.Samantha"
-        print("Language: \(language), Voice Identifier: \(voiceIdentifier)")
-        print("System speak: \(text)")
-
-        let synthesizer = NSSpeechSynthesizer(voice: .init(rawValue: voiceIdentifier))
-
-        // Adjust rate for English
-        if language == .english {
-            synthesizer?.rate = 150
-        }
-
-        synthesizer?.startSpeaking(text)
-        completion(nil)
-
-        return synthesizer
-    }
-
-    /// Get available voices for language
-    public func availableVoices(for language: TranslationLanguage) -> [String] {
-        let localeIdentifier = localeIdentifier(for: language)
-        let availableVoices = NSSpeechSynthesizer.availableVoices
-
-        var matchingVoices: [String] = []
-
-        for voice in availableVoices {
-            let attributes = NSSpeechSynthesizer.attributes(forVoice: voice)
-            if let voiceLocale = attributes[NSSpeechSynthesizer.VoiceAttributeKey.localeIdentifier]
-                as? String,
-               voiceLocale == localeIdentifier {
-                if let voiceId = attributes[NSSpeechSynthesizer.VoiceAttributeKey.identifier]
-                    as? String {
-                    matchingVoices.append(voiceId)
-                }
-            }
-        }
-
-        return matchingVoices
-    }
-
+enum AppleSpeechService {
     // MARK: Internal
 
-    func preferredVoiceIdentifier(from voiceIds: [String]) -> String? {
-        var bestVoice: (id: String, priority: Int)?
+    static func utterance(for text: String, language: TranslationLanguage) -> AVSpeechUtterance {
+        let utterance = AVSpeechUtterance(string: text)
+        let locale = AppleLanguageMapper.shared.supportedLanguages[language] ?? "en_US"
+        let tag = locale.replacingOccurrences(of: "_", with: "-")
+        let identifiers = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language == tag }
+            .map(\.identifier)
+        utterance.voice = preferredVoiceIdentifier(from: identifiers)
+            .flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+            ?? AVSpeechSynthesisVoice(language: tag)
+            ?? AVSpeechSynthesisVoice(language: "en-US")
 
-        for voiceId in voiceIds {
-            let priority = voicePriority(for: voiceId)
-
-            if let currentBest = bestVoice {
-                if priority > currentBest.priority {
-                    bestVoice = (id: voiceId, priority: priority)
-                }
-            } else {
-                bestVoice = (id: voiceId, priority: priority)
-            }
+        if language == .english {
+            // AVSpeechUtterance uses a relative rate instead of words per minute.
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
         }
-
-        return bestVoice?.id
+        return utterance
     }
 
-    func voicePriority(for voiceId: String) -> Int {
-        if voiceId.contains("premium") {
-            return 3
-        }
-        if voiceId.contains("enhanced") {
-            return 2
-        }
-        if voiceId.contains("compact") {
-            return 1
-        }
-        return 0
+    static func preferredVoiceIdentifier(from identifiers: [String]) -> String? {
+        identifiers.max { voicePriority(for: $0) < voicePriority(for: $1) }
     }
 
     // MARK: Private
 
-    private func voiceIdentifier(for language: TranslationLanguage) -> String? {
-        let localeIdentifier = localeIdentifier(for: language)
-        let availableVoices = NSSpeechSynthesizer.availableVoices
-
-        var matchingVoices: [String] = []
-
-        for voice in availableVoices {
-            let attributes = NSSpeechSynthesizer.attributes(forVoice: voice)
-            if let voiceLocale = attributes[NSSpeechSynthesizer.VoiceAttributeKey.localeIdentifier]
-                as? String,
-               voiceLocale == localeIdentifier,
-               let voiceId = attributes[NSSpeechSynthesizer.VoiceAttributeKey.identifier] as? String {
-                matchingVoices.append(voiceId)
-            }
-        }
-
-        return preferredVoiceIdentifier(from: matchingVoices)
-    }
-
-    private func localeIdentifier(for language: TranslationLanguage) -> String {
-        AppleLanguageMapper.shared.supportedLanguages[language] ?? "en_US"
+    private static func voicePriority(for identifier: String) -> Int {
+        if identifier.contains("premium") { return 3 }
+        if identifier.contains("enhanced") { return 2 }
+        if identifier.contains("compact") { return 1 }
+        return 0
     }
 }
