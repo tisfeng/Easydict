@@ -3,6 +3,151 @@
     <channel>
         <title>Easydict</title>
         <item>
+            <title>2.31.0</title>
+            <pubDate>Sun, 27 Dec 2026 13:01:04 +0800</pubDate>
+            <description xml:lang="en">&lt;h1&gt;✨ feat: use Easydict from the terminal&lt;/h1&gt;
+&lt;p&gt;Look up words, translate text and extract text from images with &lt;code&gt;easydict&lt;/code&gt; or its short alias &lt;code&gt;edict&lt;/code&gt;. Use them in scripts and pipelines without running an HTTP server.&lt;/p&gt;
+&lt;h2&gt;✨ Main Updates&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Command line tool&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;In &lt;strong&gt;Settings → General → Integrations&lt;/strong&gt;, turn on &lt;strong&gt;Enable command line tool&lt;/strong&gt;, then try this in Terminal.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;edict translate "Hello, world!" --to zh-Hans&lt;/code&gt;&lt;/pre&gt;
+&lt;ul&gt;
+&lt;li&gt;Translate text, detect languages and run OCR from the terminal without starting an HTTP server by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1488"&gt;#1488&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Use the short command &lt;code&gt;edict&lt;/code&gt; to process files, stream output or summarize text by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1499"&gt;#1499&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;a href="https://github.com/tisfeng/Easydict/blob/dev/docs/user-docs/en/CLI.md"&gt;Command line guide&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Seven new interface languages&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Use Easydict in Turkish by @tarikkemalyanik in &lt;a href="https://github.com/tisfeng/Easydict/pull/1465"&gt;#1465&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Add Korean, French, German, Italian, Russian and Brazilian Portuguese interfaces by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1491"&gt;#1491&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;Dictionaries and Anki&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;See Collins definitions and bilingual examples in Youdao results by @cysong in &lt;a href="https://github.com/tisfeng/Easydict/pull/1416"&gt;#1416&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Restore missing styles, images and audio in MDict entries by @flyisland in &lt;a href="https://github.com/tisfeng/Easydict/pull/1431"&gt;#1431&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Improve text layout in queries and settings and preserve dictionary formatting in Anki cards by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1500"&gt;#1500&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;🛠 Improvements and Fixes&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Use supported vision models for screenshot OCR by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/ff585478fdd930e69d74d11d6f7d117543c20d69"&gt;ff585478f&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Assign a shortcut to replace line breaks with spaces by @Aurora-NICExq in &lt;a href="https://github.com/tisfeng/Easydict/pull/1464"&gt;#1464&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Keep menus and settings in sync with the app language by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1489"&gt;#1489&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Rebuild query windows in Swift by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1466"&gt;#1466&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Restore clicks on the main window’s close, minimize and zoom buttons by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1497"&gt;#1497&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Bring Easydict to the front when opening Settings from a query window by @cysong in &lt;a href="https://github.com/tisfeng/Easydict/pull/1413"&gt;#1413&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Keep Settings toolbar icons stable on 1× displays by @Kyle-Ye in &lt;a href="https://github.com/tisfeng/Easydict/pull/1484"&gt;#1484&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Show full window labels in service settings by @HAOGRE in &lt;a href="https://github.com/tisfeng/Easydict/pull/1459"&gt;#1459&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Reduce the number of recent diagnostic screenshots kept locally from ten to five by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/776bd5c5d0f20f8858acd4574c03c792bb3acc4b"&gt;776bd5c5d&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;💡 Recent Highlights&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.30.0"&gt;2.30.0&lt;/a&gt; — Find shortcuts next to their features in Settings and choose faster responses for supported Codex and Claude Code models.&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;2.29.0&lt;/a&gt; — Translate with Antigravity CLI. Codex users now sign in through the local CLI.&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0&lt;/a&gt; — Translate screenshots with math formulas, edit LaTeX and use Explain for unfamiliar terms or code.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;👋 New Contributors&lt;/h2&gt;
+&lt;p&gt;Thanks to @tarikkemalyanik, @Enimay-qode, @flyisland, @cysong and @HAOGRE for their first merged contributions!&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.30.0...2.31.0"&gt;2.30.0...2.31.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.31.0"&gt;View release on GitHub ↗&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="640" style="max-width: 100%; height: auto;" alt="Translation and language detection in Terminal / 在终端翻译和检测语言" src="https://github.com/user-attachments/assets/4c2556c4-87d7-4f59-8141-58f855a199a6" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Translation and language detection in a development build. / 开发版终端实测，演示翻译和语言检测。&lt;/em&gt;&lt;/p&gt;</description>
+            <description xml:lang="zh-Hans">&lt;h1&gt;✨ 新功能：在终端中使用 Easydict&lt;/h1&gt;
+&lt;p&gt;现在可以用 &lt;code&gt;easydict&lt;/code&gt; 或短命令 &lt;code&gt;edict&lt;/code&gt; 在终端查词、翻译和识别图片文字。你也可以把这些操作接入脚本和管道，无需开启 HTTP 服务器。&lt;/p&gt;
+&lt;h2&gt;✨ 主要更新&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;命令行工具&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;在「设置 → 通用 → 应用集成」中打开「启用命令行工具」，然后在终端试试这条命令。&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;edict translate "Hello, world!" --to zh-Hans&lt;/code&gt;&lt;/pre&gt;
+&lt;ul&gt;
+&lt;li&gt;直接在终端翻译、检测语言或识别图片文字，无需开启 HTTP 服务器，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1488"&gt;#1488&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;支持 &lt;code&gt;edict&lt;/code&gt; 短命令、文件输入输出、流式写入和文本摘要，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1499"&gt;#1499&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;a href="https://github.com/tisfeng/Easydict/blob/dev/docs/user-docs/zh/CLI.md"&gt;查看命令行使用指南&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;新增七种界面语言&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;新增土耳其语界面，由 @tarikkemalyanik 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1465"&gt;#1465&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;新增韩语、法语、德语、意大利语、俄语和巴西葡萄牙语界面，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1491"&gt;#1491&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;词典与 Anki&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;有道词典新增柯林斯释义和双语例句，由 @cysong 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1416"&gt;#1416&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复部分 MDict 词条样式、图片和音频缺失的问题，由 @flyisland 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1431"&gt;#1431&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;优化查询窗口和设置页排版，导出到 Anki 时保留词典样式，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1500"&gt;#1500&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;🛠 其他改进与修复&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;支持用具备图像识别能力的模型进行截图 OCR，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/ff585478fdd930e69d74d11d6f7d117543c20d69"&gt;ff585478f&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;可自行设置快捷键，将换行符替换为空格，由 @Aurora-NICExq 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1464"&gt;#1464&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复菜单和设置未跟随应用语言切换的问题，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1489"&gt;#1489&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;使用 Swift 重写查询窗口，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1466"&gt;#1466&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复主窗口关闭、最小化和缩放按钮点击无响应的问题，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1497"&gt;#1497&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;从查询窗口打开设置时，自动将 Easydict 切到前台，由 @cysong 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1413"&gt;#1413&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复非 Retina 显示器上设置工具栏图标显示不稳定的问题，由 @Kyle-Ye 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1484"&gt;#1484&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复服务设置中窗口名称显示不全的问题，由 @HAOGRE 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1459"&gt;#1459&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;本地保留的诊断截图从最近 10 张减少到 5 张，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/776bd5c5d0f20f8858acd4574c03c792bb3acc4b"&gt;776bd5c5d&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;💡 近期值得关注的更新&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.30.0"&gt;2.30.0&lt;/a&gt; — 快捷键移到了对应功能的设置页，部分 Codex 和 Claude Code 模型可开启快速响应模式。&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;2.29.0&lt;/a&gt; — 新增 Antigravity CLI 翻译，Codex 改用本机 CLI 登录。&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0&lt;/a&gt; — 支持数学公式截图翻译和 LaTeX 编辑，还可以用「这是什么」解释陌生术语和代码。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;👋 新贡献者&lt;/h2&gt;
+&lt;p&gt;感谢 @tarikkemalyanik、@Enimay-qode、@flyisland、@cysong 和 @HAOGRE 首次贡献代码或文档！&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.30.0...2.31.0"&gt;2.30.0...2.31.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.31.0"&gt;在 GitHub 查看此版本 ↗&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="640" style="max-width: 100%; height: auto;" alt="Translation and language detection in Terminal / 在终端翻译和检测语言" src="https://github.com/user-attachments/assets/4c2556c4-87d7-4f59-8141-58f855a199a6" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Translation and language detection in a development build. / 开发版终端实测，演示翻译和语言检测。&lt;/em&gt;&lt;/p&gt;</description>
+            <description xml:lang="zh-Hant">&lt;h1&gt;✨ 新功能：在终端中使用 Easydict&lt;/h1&gt;
+&lt;p&gt;现在可以用 &lt;code&gt;easydict&lt;/code&gt; 或短命令 &lt;code&gt;edict&lt;/code&gt; 在终端查词、翻译和识别图片文字。你也可以把这些操作接入脚本和管道，无需开启 HTTP 服务器。&lt;/p&gt;
+&lt;h2&gt;✨ 主要更新&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;命令行工具&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;在「设置 → 通用 → 应用集成」中打开「启用命令行工具」，然后在终端试试这条命令。&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;edict translate "Hello, world!" --to zh-Hans&lt;/code&gt;&lt;/pre&gt;
+&lt;ul&gt;
+&lt;li&gt;直接在终端翻译、检测语言或识别图片文字，无需开启 HTTP 服务器，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1488"&gt;#1488&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;支持 &lt;code&gt;edict&lt;/code&gt; 短命令、文件输入输出、流式写入和文本摘要，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1499"&gt;#1499&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;a href="https://github.com/tisfeng/Easydict/blob/dev/docs/user-docs/zh/CLI.md"&gt;查看命令行使用指南&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;新增七种界面语言&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;新增土耳其语界面，由 @tarikkemalyanik 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1465"&gt;#1465&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;新增韩语、法语、德语、意大利语、俄语和巴西葡萄牙语界面，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1491"&gt;#1491&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;词典与 Anki&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;有道词典新增柯林斯释义和双语例句，由 @cysong 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1416"&gt;#1416&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复部分 MDict 词条样式、图片和音频缺失的问题，由 @flyisland 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1431"&gt;#1431&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;优化查询窗口和设置页排版，导出到 Anki 时保留词典样式，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1500"&gt;#1500&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;🛠 其他改进与修复&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;支持用具备图像识别能力的模型进行截图 OCR，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/ff585478fdd930e69d74d11d6f7d117543c20d69"&gt;ff585478f&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;可自行设置快捷键，将换行符替换为空格，由 @Aurora-NICExq 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1464"&gt;#1464&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复菜单和设置未跟随应用语言切换的问题，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1489"&gt;#1489&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;使用 Swift 重写查询窗口，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1466"&gt;#1466&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复主窗口关闭、最小化和缩放按钮点击无响应的问题，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1497"&gt;#1497&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;从查询窗口打开设置时，自动将 Easydict 切到前台，由 @cysong 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1413"&gt;#1413&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复非 Retina 显示器上设置工具栏图标显示不稳定的问题，由 @Kyle-Ye 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1484"&gt;#1484&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复服务设置中窗口名称显示不全的问题，由 @HAOGRE 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1459"&gt;#1459&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;本地保留的诊断截图从最近 10 张减少到 5 张，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/776bd5c5d0f20f8858acd4574c03c792bb3acc4b"&gt;776bd5c5d&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;💡 近期值得关注的更新&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.30.0"&gt;2.30.0&lt;/a&gt; — 快捷键移到了对应功能的设置页，部分 Codex 和 Claude Code 模型可开启快速响应模式。&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;2.29.0&lt;/a&gt; — 新增 Antigravity CLI 翻译，Codex 改用本机 CLI 登录。&lt;/li&gt;
+&lt;li&gt;&lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0&lt;/a&gt; — 支持数学公式截图翻译和 LaTeX 编辑，还可以用「这是什么」解释陌生术语和代码。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;👋 新贡献者&lt;/h2&gt;
+&lt;p&gt;感谢 @tarikkemalyanik、@Enimay-qode、@flyisland、@cysong 和 @HAOGRE 首次贡献代码或文档！&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.30.0...2.31.0"&gt;2.30.0...2.31.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.31.0"&gt;在 GitHub 查看此版本 ↗&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="640" style="max-width: 100%; height: auto;" alt="Translation and language detection in Terminal / 在终端翻译和检测语言" src="https://github.com/user-attachments/assets/4c2556c4-87d7-4f59-8141-58f855a199a6" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Translation and language detection in a development build. / 开发版终端实测，演示翻译和语言检测。&lt;/em&gt;&lt;/p&gt;</description>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>77</sparkle:version>
+            <sparkle:shortVersionString>2.31.0</sparkle:shortVersionString>
+            <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.31.0</sparkle:fullReleaseNotesLink>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/tisfeng/Easydict/releases/download/2.31.0/Easydict.zip" length="41174638" type="application/octet-stream" sparkle:edSignature="rs5qbdTr/rdGowh2yUrv2R/CLa5vu2Il7jFtauJ84afPodOp4d5oTQ9SQFR0Fopx8ezg1QokynkD6GEcR/MYAg==" />
+        </item>
+        <item>
             <title>2.30.0</title>
             <pubDate>Wed, 16 Dec 2026 22:46:54 +0800</pubDate>
             <description xml:lang="en">&lt;h1&gt;🐞 fix: restore DeepL Web translation when crash reporting is enabled&lt;/h1&gt;
