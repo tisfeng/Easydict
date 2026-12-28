@@ -21,6 +21,7 @@ import policy
 import branch_update
 import reviewer_invites
 import merge_issues
+import mail_evidence
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -679,7 +680,14 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     manual = manual_queue(db)
-    return dict(mailReviews={n: v for n, v in entries(db, "mailReview:")
+    terminal = {}
+    for state in ("manual", "new"):
+        for n, ids in mail.get(state, {}).items():
+            item = core.get_item(db, n)
+            if (item and item["state"] in ("CLOSED", "MERGED") and not core.hard_hold(db, item)
+                    and not core.pause_reason(db, item) and (state == "manual" or core.manual_review(db, item))):
+                terminal.setdefault(n, []).extend(ids)
+    return dict(mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
@@ -691,6 +699,38 @@ def status(db):
                 staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
                                   and time.time() - (_last_activity_ts(task) or 0) >= TASK_TTL],
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
+
+
+def check_notifications(db, number, req):
+    """Only stage verified delivery IDs. Gmail readback remains a separate operation."""
+    item = core.get_item(db, number)
+    if (req.get("account") != "Primary" or req.get("complete") is not True
+            or not isinstance(req.get("messages"), list) or core.mail_blocked(db, item)):
+        raise ValueError("Expected complete Primary notifications for an available item")
+    live = next(core.fetch(item["kind"], number))
+    if core.mail_blocked(db, live) or core.discussion_version(item) != core.discussion_version(live):
+        raise ValueError("Refresh the thread before checking notifications")
+    verifier = mail_evidence.Notifications(live)
+    processed, skipped = [], []
+    for msg in req["messages"]:
+        mid = msg["id"]
+        if not isinstance(mid, str) or not mid.strip():
+            raise ValueError("Missing Gmail message ID")
+        record = kv_get(db, "gmail:" + mid)
+        if (msg.get("is_read") is not False or not isinstance(msg.get("links"), list)
+                or (record and (record["number"] != number or record["status"] != "new"))):
+            skipped.append(mid)
+            continue
+        reason = verifier.check(msg)
+        if not reason:
+            skipped.append(mid)
+            continue
+        if not record:
+            kv_put(db, "gmail:" + mid, dict(number=number, status="new", received=now_iso()))
+        kv_put(db, "mailSeen" + core.digest(mid), True)
+        mail_update(db, dict(number=number, ids=[mid], status="processed", reason=reason))
+        processed.append(mid)
+    return dict(processed=processed, skipped=skipped)
 
 
 def mail_backfill(db, number, req):
@@ -1217,6 +1257,8 @@ def run(db, req):
     n = core._parse_positive_number(req["number"])
     if op in ("mail-review", "mail-backfill"):
         return mail_backfill(db, n, req)
+    if op == "mail-check":
+        return check_notifications(db, n, req)
     if op == "merge-before":
         if req.get("method", "local") != ("local" if req.get("local") is not None else "squash"):
             raise ValueError("Supply local commit SHA or explicitly select method=squash")

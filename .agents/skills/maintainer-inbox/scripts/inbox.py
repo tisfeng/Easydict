@@ -1195,11 +1195,17 @@ def _get_mail_failure(db, number):
 def mail_window(db, full=False):
     now = int(time.time())
     overlap = 86400 if full else 300
-    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}')
+    scope = f'from:notifications@github.com subject:"{REPO}"'
+    return dict(through=now, query=f'{scope} after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}',
+                ciQuery=f'{scope} is:unread subject:"run failed"')
+
+
+def github_sender(sender):
+    return re.fullmatch(r'(?:[^<>@\r\n]+\s+)?(?:notifications@github\.com|<notifications@github\.com>)',
+                        sender.strip(), re.I)
 
 def mail_target(msg):
-    if not re.fullmatch(r'(?:[^<>@\r\n]+\s+)?(?:notifications@github\.com|<notifications@github\.com>)',
-                        msg["from_"].strip(), re.I):
+    if not github_sender(msg["from_"]):
         return None
     match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
                          msg["subject"].strip(), re.I | re.S)

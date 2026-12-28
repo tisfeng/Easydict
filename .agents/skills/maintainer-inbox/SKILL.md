@@ -64,6 +64,8 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 邮件收尾
 
+巡查与手动收尾还须按[历史通知核验](references/patrol-and-ops.md#历史通知核验)逐封检查已解决的审查、旧推送、过期运行状态及恢复的 CI。人工处理的帖子合并或关闭后重新评估保留原因。
+
 手动和自动维护在回复、合并、关帖、标记待发布或发布通知后，立即按 [Gmail 邮件补漏](references/patrol-and-ops.md#gmail-邮件补漏) 处理本次实际处理的每个帖子，包括已关闭帖和已回复的关联 Issue。逐封回读，报告已标读数及未完成项。失败留给巡查重试，不重复 GitHub 操作。只读查询、方案和晚报不标读。
 
 ## Issue 开发与交付
