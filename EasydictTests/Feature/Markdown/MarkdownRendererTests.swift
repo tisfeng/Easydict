@@ -174,6 +174,30 @@ struct MarkdownRendererTests {
         #expect(escaped.size == normal.size)
     }
 
+    @Test("Nested aligned rows stay in one math block until the outer environment closes")
+    func nestedAlignedEnvironment() throws {
+        let partial = #"""
+        \begin{aligned}
+        a &= \begin{aligned}
+        b &= c
+        \end{aligned}
+        \\
+        d &= e
+        """#
+        let parser = MarkdownBlockParser()
+        let source = partial + "\n" + #"\end{aligned}"#
+        for (input, expected) in [(partial, ""), (source, source)] {
+            let blocks = parser.parse(input)
+            try #require(blocks.count == 1)
+            guard case let .math(latex, original) = blocks[0] else {
+                Issue.record("Expected one math block")
+                return
+            }
+            #expect(latex == expected)
+            #expect(original == input)
+        }
+    }
+
     @Test("Markdown hard breaks stay in the source but outside standalone equations")
     func equationHardBreak() throws {
         let equation = #"\begin{equation}x_1\end{equation}"#

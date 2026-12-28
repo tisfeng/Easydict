@@ -280,28 +280,42 @@ struct MarkdownBlockParser {
     private func displayMath(_ lines: [String], start: Int) -> (latex: String, source: String, end: Int)? {
         let first = lines[start].trimmingCharacters(in: .whitespaces)
         guard let delimiters = displayMathDelimiters(in: first) else { return nil }
-        var content = String(first.dropFirst(delimiters.open.count))
-        var index = start
-        while true {
-            if let range = content.range(of: delimiters.close) {
-                let suffix = content[range.upperBound...].trimmingCharacters(in: .whitespaces)
-                // Markdown exporters can add a hard line break after a closing delimiter.
-                guard suffix.isEmpty || suffix == "\\" else {
-                    return nil
+        var depth = 1
+        func closingRange(in line: Substring) -> Range<String.Index>? {
+            guard delimiters.isEnvironment else { return line.range(of: delimiters.close) }
+            var rest = line
+            while let slash = rest.firstIndex(of: "\\") {
+                rest = rest[slash...]
+                if rest.hasPrefix(delimiters.open) {
+                    depth += 1
+                } else if rest.hasPrefix(delimiters.close) {
+                    depth -= 1
+                    if depth == 0 {
+                        return slash ..< rest.index(slash, offsetBy: delimiters.close.count)
+                    }
                 }
+                // Skip the command introducer and its first character, including escaped backslashes.
+                rest = rest.dropFirst(2)
+            }
+            return nil
+        }
+
+        var content = ""
+        for index in start ..< lines.count {
+            let line = index == start ? first.dropFirst(delimiters.open.count) : lines[index][...]
+            if let range = closingRange(in: line) {
+                let suffix = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                // Markdown exporters can add a hard line break after a closing delimiter.
+                guard suffix.isEmpty || suffix == "\\" else { return nil }
                 let source = lines[start ... index].joined(separator: "\n")
-                let latex = delimiters.isEnvironment
-                    ? delimiters.open + content[..<range.upperBound]
-                    : String(content[..<range.lowerBound])
+                content += line[..<range.lowerBound]
+                let latex = delimiters.isEnvironment ? delimiters.open + content + delimiters.close : content
                 return (latex, source, index + 1)
             }
-            index += 1
-            guard index < lines.count else {
-                // An unfinished display formula is one opaque block throughout streaming.
-                return ("", lines[start...].joined(separator: "\n"), lines.count)
-            }
-            content += "\n" + lines[index]
+            content += line + "\n"
         }
+        // An unfinished display formula is one opaque block throughout streaming.
+        return ("", lines[start...].joined(separator: "\n"), lines.count)
     }
 
     /// Split GFM table cells, preserving escaped pipes and pipes in code spans.
