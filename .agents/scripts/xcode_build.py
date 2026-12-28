@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import xcode_packages as packages
+import xcode_slots
 import xcode_verification as verification
 
 ACTIONS = {"verify", "release-build", "build", "test", "build-for-testing", "test-without-building", "prune"}
@@ -86,13 +87,32 @@ def sync_localizations(worktree: Path, derived_data: Path, configuration: str) -
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    usage = "Usage: .agents/scripts/xcode-build.sh {verify|release-build|build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
+    usage = "Usage: .agents/scripts/xcode-build.sh [--worktree PATH] {raw|verify|release-build|build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
+    root = Path(__file__).resolve().parents[2]
+    if args[:1] == ["--worktree"]:
+        if len(args) < 3:
+            return _fail(usage)
+        root = Path(args[1]).absolute()
+        if not (root / "Easydict.xcodeproj").is_dir():
+            return _fail("Expected an Easydict worktree.")
+        args = args[2:]
     if not args:
         return _fail(usage)
     action, rest = args[0], args[1:]
     if action in ("-h", "--help"):
         print(usage)
         return 0
+    try:
+        jobs = xcode_slots.job_options(rest)
+    except ValueError as error:
+        return _fail(str(error))
+    if action == "raw":
+        if not rest:
+            return _fail(usage)
+        os.chdir(root)
+        with xcode_slots.acquire() as slot:
+            status = subprocess.call(["xcodebuild", *jobs, *rest], pass_fds=(slot.fileno(),))
+            return status if status >= 0 else 128 - status
     if action not in ACTIONS:
         return _fail(usage)
 
@@ -129,8 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = verify_settings(plan)
         rest = settings + filters
 
-    script_dir = Path(__file__).resolve().parent
-    worktree_raw = Path(os.path.abspath(str(script_dir.parents[1])))
+    worktree_raw = root
     worktree = worktree_raw.resolve()
     worktree_prefixes = tuple(dict.fromkeys([f"{worktree}/", f"{worktree_raw}/", "/^wt/"]))
     os.chdir(worktree)
@@ -211,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Verification cache unavailable, building locally: {error}", file=sys.stderr)
                     shared = None
 
+            # A cache hit above never waits. Do not hold a DerivedData lock while queued.
+            slot = stack.enter_context(xcode_slots.acquire())
+            if key and key != verification.fingerprint(worktree, settings):
+                return _fail("Build inputs changed while waiting. Rerun verify.")
             derived_data.mkdir(parents=True, exist_ok=True)
             lock = stack.enter_context(packages.checkout_lock(derived_data))
             packages.record_checkout_metadata(derived_data, worktree)
@@ -269,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
                     rest = filters
                     print(f"Running verified test plan directly: {spec.name}", file=sys.stderr)
             prepared = time.monotonic()
-            with subprocess.Popen(["xcodebuild", action, *options, *rest], cwd=worktree, pass_fds=(lock.fileno(),), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+            with subprocess.Popen(["xcodebuild", action, *jobs, *options, *rest], cwd=worktree, pass_fds=(lock.fileno(), slot.fileno()), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 for line in process.stdout:
                     out_buf.write(line)
                     if is_tty:

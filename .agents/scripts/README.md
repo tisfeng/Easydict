@@ -19,6 +19,9 @@
 ```
 
 - `verify` 和 `release-build` 见[验证复用](#验证复用)。其余构建与测试固定使用 `Easydict.xcodeproj`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
+- 同一 macOS 用户的所有工作树共用四个构建名额，手动和自动任务统一等待。每次默认 `-jobs 2`，自定义构建可降至 `-jobs 1`。验证缓存直接命中时不排队。取消等待直接结束该命令，已启动的子进程退出后才会释放名额。不删除或重建使用中的锁文件。
+- 从可信 dev 使用 `"$DEV/.agents/scripts/xcode-build.sh" --worktree "$CHECKOUT" build-for-testing` 构建已审查的旧工作树。特殊参数使用 `"$DEV/.agents/scripts/xcode-build.sh" --worktree "$CHECKOUT" raw test-without-building -xctestrun "$SPEC" -destination platform=macOS`。raw 只负责排队和限制作业数，保留原生命令输出及退出码，调用者负责隔离产物和检查警告。
+- 跨工作树时用同一套可信脚本管理桌面和调试实例，例如 `"$DEV/.agents/scripts/agent-debug-app.py" --worktree "$CHECKOUT" status --json`。默认启动补建仍走该套构建脚本。验证记录同时核对候选与实际使用的构建脚本。
 - 每个 DerivedData 目录通过 `.easydict-build.lock` 串行隔离；接入 `xcbeautify` 等管道前先设 `set -o pipefail`。
 - `build` / `build-for-testing` / `test` 会汇总 `Project warnings` 并在存在项目自身编译器或 SwiftLint 警告时返回非零退出码；第三方依赖或工具链提示另记为 `Other warnings`。
 

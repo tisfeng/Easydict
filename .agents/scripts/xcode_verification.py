@@ -45,6 +45,12 @@ def fingerprint(root: Path, options: list[str], *, signed: bool = False) -> str 
         inputs.extend(path for path in root.glob("*.xcconfig")
                       if signed or path != local or not signing_only(path))
         inputs.extend((root / ".agents/scripts").glob("xcode*"))
+        # Older PR checkouts may have different build scripts. Include the actual
+        # driver as well, so neither verification nor UI launch reuses stale evidence.
+        driver = Path(__file__).resolve().parent
+        for script in sorted(driver.glob("xcode*")):
+            digest.update(b"driver\0" + os.fsencode(script.name) + b"\0")
+            digest.update(hashlib.sha256(script.read_bytes()).digest())
         for name in ("Easydict", "EasydictTests", "Easydict.xcodeproj", "BuildTools"):
             for directory, children, files in os.walk(root / name, onerror=_raise):
                 base = Path(directory)
