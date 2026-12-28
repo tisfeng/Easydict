@@ -511,31 +511,51 @@ def audit(db):
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
-    candidates = list(core.verification_candidates(db))
-    verify_first = candidates if mode() == "normal" else []
+    # A UI retry deadline only controls foreground work. Keep all other eligibility checks.
+    candidates = list(core.verification_candidates(db, include_blocked=True))
+    verify_first = []
+    foreground = mode() == "normal"
+    alerts = []
     # Pending foreground checks do not prevent preparing a merge candidate in quiet hours.
     ready = []
     for n in candidates:
+        verification = kv_get(db, f"uiPending:{n}")
+        due = core.retry_due(verification)
+        item = core.get_item(db, n)
+        manual = core.verification_needs_decision(item, latest.get(n, {}))
+        if foreground and due and not manual:
+            verify_first.append(n)
         row = snapshot.get("rows", {}).get(str(n))
         age = kv_get(db, f"conflictAge:{n}")
         if (not row or not age or age.get("route") != "conflict" or n in gaps["conflictUnknown"]
                 or row["mergeable"] != "CONFLICTING" or age["head"] != row["head"]):
             continue
         task = kv_get(db, f"task:{n}", {})
-        item = core.get_item(db, n)
-        if task.get("issue") in active or core.classification(item)[0] & {"needs author", "needs decision"}:
+        if task.get("issue") in active or "needs author" in core.classification(item)[0]:
             continue
         development = kv_get(db, f"prDevelopment:{n}") or {}
         if not development and task.get("issue"):
             source = kv_get(db, f"task:{task['issue']}") or {}
             if source.get("pr") == n:
                 development = source
-        ready.append(dict(number=n, head=row["head"], base=row["base"], since=age["since"],
-                          developmentThread=development.get("thread")))
-    ready.sort(key=lambda row: (row["since"], row["number"]))
+        entry = dict(number=n, head=row["head"], base=row["base"], since=age["since"],
+                     developmentThread=development.get("thread"))
+        if not due:
+            entry["uiDeferredUntil"] = verification["retryAfter"]
+        if not manual:
+            ready.append(entry)
+        # Recommend delivery blockers immediately, independently of the 24h inventory report.
+        current = verification.get("head") == row["head"]
+        blocker = verification.get("blocker") if current else None
+        tree = verification.get("conflictTree") if current and verification.get("base") == row["base"] else None
+        if manual or tree or blocker or time.time() - age["since"] >= 21600:
+            alerts.append(dict(entry, tree=tree, blocker=blocker, pendingManual=manual,
+                               retryAfter=verification.get("retryAfter") if current else None))
+    ready.sort(key=lambda row: ("uiDeferredUntil" in row, row["since"], row["number"]))
+    alerts.sort(key=lambda row: (not row["blocker"], row["since"], row["number"]))
     return dict(pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
-                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready)
+                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready, conflictAlerts=alerts)
 
 
 def conflict_backlog(db):
@@ -908,9 +928,15 @@ def task(db, req, number):
         old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
         pending = kv_get(db, f"uiPending:{number}")
+        if pending and not directed and not repair and core.verification_needs_decision(item, core.latest_decision(db, number)):
+            raise policy.Blocked("Awaiting maintainer decision")
         if pending and not directed and not repair and not core.retry_due(pending):
-            raise policy.Blocked("Verification retry not due")
-        if patrol_record and pending and not directed:
+            # Do not let a background reservation consume a UI slot or clear the retry.
+            if not (developing and req.get("purpose") == "conflict"
+                    and any(row["number"] == number and row["head"] == req.get("head")
+                            and row["base"] == req.get("base") for row in audit(db)["conflictReady"])):
+                raise policy.Blocked("Verification retry not due")
+        elif patrol_record and pending and not directed:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])
     elif number not in active:
@@ -1230,6 +1256,16 @@ def run(db, req):
         # A renewed assessment replaces the old deferral, including legacy review fields.
         pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous
         pending.update(reason=reason, version=ver, since=pending.get("since") or now_iso())
+        if updating_pr and "conflictTree" in req:
+            row = kv_get(db, "branchSnapshot", {}).get("rows", {}).get(str(n), {})
+            if (row.get("mergeable") != "CONFLICTING" or row.get("head") != item["headRefOid"]
+                    or not row.get("base") or row["base"] != req.get("base")
+                    or not re.fullmatch("[0-9a-f]{40}", str(req["conflictTree"]))):
+                raise ValueError("Refresh conflict revisions before recording a candidate")
+            pending.update(conflictTree=req["conflictTree"], base=row["base"])
+            # Recording a background candidate does not reassess foreground availability.
+            if previous.get("head") == row["head"] and not core.retry_due(previous):
+                pending.update({key: previous[key] for key in ("blocker", "retryAfter") if key in previous})
         if req.get("retryAfter") is not None:
             retry = req["retryAfter"]
             if updating_pr:
