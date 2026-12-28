@@ -22,6 +22,8 @@ extension Defaults.Keys {
     // rename `to`
     static let queryToLanguage = Key<TranslationLanguage>("EZConfiguration_kToKey", default: .auto)
 
+    static let commonLanguages = Key<[TranslationLanguage]?>("commonLanguages")
+
     static let firstLanguage = Key<TranslationLanguage>(
         "EZConfiguration_kFirstLanguageKey",
         default: LanguagePreferences.systemPair[0]
