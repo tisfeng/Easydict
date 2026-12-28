@@ -37,7 +37,7 @@ struct ModelSettings: View {
             .onReceive(Defaults.publisher(service.supportedModelsKey, options: []).removeDuplicates()) { change in
                 // Window services already observe this preference via StreamSubscriptions.
                 let id = service.serviceTypeWithUniqueIdentifier()
-                guard !ServiceStore.shared.savedServiceIDs.contains(id) else { return }
+                guard !ServiceStore.shared.serviceIDsAcrossWindows().contains(id) else { return }
                 service.supportedModelsTextDidChanged(change.newValue)
             }
 

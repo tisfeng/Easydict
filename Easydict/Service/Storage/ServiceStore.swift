@@ -25,12 +25,8 @@ final class ServiceStore {
     @MainActor private(set) lazy var httpTranslationAccess = HTTPTranslationAccess(
         defaults: userDefaults,
         domain: Bundle.main.bundleIdentifier ?? AppConstants.bundleID,
-        savedIDs: savedServiceIDs
+        savedIDs: serviceIDsAcrossWindows()
     )
-
-    var savedServiceIDs: [String] {
-        [QueryWindowType.fixed, .main, .mini].flatMap { allServiceTypes($0) }
-    }
 
     /// Returns added service type identifiers for the given window.
     /// - Parameter windowType: Window type to query.
@@ -55,17 +51,23 @@ final class ServiceStore {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
         userDefaults.set(allServiceTypes, forKey: allServiceTypesKey)
         refreshCustomOpenAINames()
-        httpTranslationAccess.refresh(savedIDs: savedServiceIDs)
+        httpTranslationAccess.refresh(savedIDs: serviceIDsAcrossWindows())
+    }
+
+    /// Keep duplicates so each caller can apply its own ordering and membership rules.
+    func serviceIDsAcrossWindows(mainFirst: Bool = false) -> [String] {
+        let windows: [QueryWindowType] = mainFirst ? [.main, .fixed, .mini] : [.fixed, .main, .mini]
+        return windows.flatMap { allServiceTypes($0) }
     }
 
     func refreshCustomOpenAINames() {
-        let ids = [QueryWindowType.main, .fixed, .mini].flatMap { allServiceTypes($0) }
-        CustomOpenAIService.updateNameNumbers(for: ids)
+        CustomOpenAIService.updateNameNumbers(for: serviceIDsAcrossWindows(mainFirst: true))
     }
 
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
-        let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceIDs
+        let savedServiceTypeIds = serviceIDsAcrossWindows()
+        let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
         var seenTypeIds = Set<String>()
         let uniqueTypeIds = allServiceTypeIds.filter {
             seenTypeIds.insert($0).inserted

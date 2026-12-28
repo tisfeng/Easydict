@@ -25,12 +25,11 @@ jobs:
       group: translate-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@dcdb504e4a08877fcf0041056b8a96205683afd0 # v2.12.1
+      - uses: tisfeng/issues-translate-action@d7a85a44329fa1f5a2658f46a6ba14b207ca383b # v2.13.1
         with: &translation
           IS_MODIFY_TITLE: false
           PRIMARY_LANGUAGE: zh-CN
           SECONDARY_LANGUAGE: en
-          CUSTOM_BOT_NOTE: Bot automatically translated this content.
 
   # Never check out PR code or execute PR-controlled content in this job.
   translate-pr:
@@ -46,7 +45,7 @@ jobs:
       group: translate-${{ github.event_name }}-${{ github.event.review.id || github.event.comment.id || github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@dcdb504e4a08877fcf0041056b8a96205683afd0 # v2.12.1
+      - uses: tisfeng/issues-translate-action@d7a85a44329fa1f5a2658f46a6ba14b207ca383b # v2.13.1
         with: *translation
 
   collect-fork-review:
