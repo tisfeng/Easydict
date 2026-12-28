@@ -2,6 +2,8 @@
 title: "参与 Easydict 本地化"
 ---
 
+翻译也适用 [PR 邀请制](/zh/docs/contributing/#pr-邀请制)。请先在 Issue 中说明想翻译的语言和范围，等维护者明确邀请并收到 Bot 确认后再动手。
+
 Easydict 使用 Xcode 的 String Catalog 管理界面文案。请先按照[贡献指南](/zh/docs/contributing/#开始开发)准备开发环境，基于 `dev` 分支构建并运行项目。
 
 ## 添加语言
@@ -17,7 +19,7 @@ Easydict 使用 Xcode 的 String Catalog 管理界面文案。请先按照[贡�
 
 ## 提交翻译
 
-将更改推送到 GitHub，向 `dev` 分支[发起拉取请求](https://docs.github.com/zh/pull-requests)。
+请在邀请发出后的 30 天内向 `dev` 分支[提交 PR](https://docs.github.com/zh/pull-requests)，在模板的「关联 Issue 与 PR」中填写对应的 Issue 编号。
 
 ## 其他资源
 

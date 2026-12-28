@@ -2,6 +2,7 @@
 //  ResultToolbarView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -36,7 +37,7 @@ final class ResultToolbarView: NSView {
 
     // MARK: Internal
 
-    static let height: CGFloat = 34
+    static let height: CGFloat = 30
 
     var onToggleMarkdown: (() -> ())?
 
@@ -50,7 +51,7 @@ final class ResultToolbarView: NSView {
         var x: CGFloat = 6
         for button in buttons where !button.isHidden {
             // Match the optical baseline of the document symbol with the other icons.
-            let y: CGFloat = button === markdown ? 4.5 : 4
+            let y = bounds.midY - 12 + (button === markdown ? 0.5 : 0)
             button.frame = NSRect(x: x, y: y, width: 24, height: 24)
             x += 25
         }
@@ -63,8 +64,8 @@ final class ResultToolbarView: NSView {
         copyButton.isEnabled = presentation.canCopy
         let apple = row.service.serviceType() == .appleDictionary
         link.toolTip = apple
-            ? NSLocalizedString("open_in_apple_dictionary", comment: "")
-            : NSLocalizedString("open_web_link", comment: "")
+            ? NSLocalizedString("query.open_in_apple_dictionary", comment: "")
+            : NSLocalizedString("common.open_web_link", comment: "")
         link.link = row.service.wordLink(row.result.queryModel)
         if row.usesDictionary, row.result.htmlString?.isEmpty != false { link.isEnabled = false }
         replace.isHidden = !row.showReplacement

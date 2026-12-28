@@ -2,6 +2,7 @@
 //  OCRTranslationRoutingTests.swift
 //  EasydictTests
 //
+//  Created by BOXI CHEN on 2026/11/24.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -55,10 +56,13 @@ struct OCRTranslationRoutingTests {
 
     @Test("Toggling Chinese variants invalidates a pending request only when it can change the target")
     func chineseVariantToggleInvalidation() {
-        func preferences(_ target: Language, _ pair: [Language], _ enabled: Bool) -> OCRTranslationLanguagePreferences {
+        func preferences(
+            _ target: TranslationLanguage, _ pair: [TranslationLanguage], _ enabled: Bool
+        )
+            -> OCRTranslationLanguagePreferences {
             .current(target: target, preferredLanguages: pair, treatsChineseVariantsAsSameLanguage: enabled)
         }
-        let chineseEnglish: [Language] = [.simplifiedChinese, .english]
+        let chineseEnglish: [TranslationLanguage] = [.simplifiedChinese, .english]
 
         // Automatic target: the toggle changes Traditional Chinese routing, so a pending request becomes stale.
         #expect(preferences(.auto, chineseEnglish, false) != preferences(.auto, chineseEnglish, true))

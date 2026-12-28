@@ -2,6 +2,7 @@
 //  QueryInputView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -67,7 +68,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var playAudioBlock: ((String) -> ())?
     var copyTextBlock: ((String) -> ())?
     var clearBlock: ((String) -> ())?
-    var selectedLanguageBlock: ((Language) -> ())?
+    var selectedLanguageBlock: ((TranslationLanguage) -> ())?
     var updateInputTextBlock: ((String, CGFloat) -> ())?
 
     var windowType: QueryWindowType = .fixed {
@@ -194,7 +195,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         queryModel?.needDetectLanguage = true
         inputChanged()
         cancelAutoQuery()
-        guard MyConfiguration.shared.autoQueryWhenTextChanged else { return }
+        guard AppConfiguration.shared.autoQueryWhenTextChanged else { return }
         pendingQuery = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
             guard let self, !textView.hasMarkedText(), !textView.string.trim().isEmpty else { return }

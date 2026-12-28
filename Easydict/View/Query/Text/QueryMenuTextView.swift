@@ -2,6 +2,7 @@
 //  QueryMenuTextView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -13,11 +14,15 @@ import AppKit
 class QueryMenuTextView: NSTextView {
     // MARK: Internal
 
+    var lineSpacing: CGFloat {
+        max(4, (font?.pointSize ?? 14) * 4 / 14)
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
         guard let menu, let text = selectedText()?.trim(), !text.isEmpty else { return menu }
         let item = NSMenuItem(
-            title: NSLocalizedString("query_in_app", comment: "") + " \"" + text + "\"",
+            title: NSLocalizedString("query.in_app", comment: "") + " \"" + text + "\"",
             action: #selector(queryInApp(_:)),
             keyEquivalent: ""
         )
@@ -45,7 +50,7 @@ class QueryMenuTextView: NSTextView {
     private func queryInApp(_ item: NSMenuItem) {
         guard let text = item.representedObject as? String, let source = window as? QueryWindow else { return }
         let manager = QueryWindowManager.shared
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let current = source.windowType
         let other = current == config.mouseSelectTranslateWindowType
             ? config.shortcutSelectTranslateWindowType : config.mouseSelectTranslateWindowType

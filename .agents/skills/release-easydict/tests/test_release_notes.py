@@ -14,6 +14,22 @@ from helpers import appcast_document, appcast_item_xml, commit_remote_branch, cr
 from release_pkg import notes  # noqa: E402
 
 class ReleaseNotesAndSyncTests(unittest.TestCase):
+    def test_structured_notes_and_historical_rendering(self):
+        directory = Path(__file__).resolve().parents[4] / "docs/changelog"
+        text = (directory / "2.31.0.md").read_text()
+        def validate(body):
+            return notes.validate_layout(body, "2.31.0", "tisfeng/Easydict")
+        self.assertEqual(validate(text), ["2.30.0", "2.29.0", "2.28.0"])
+        for invalid in (text.replace("## ✨ 主要更新", "## 👋 新贡献者"),
+                        text.replace("## 🛠 其他改进与修复", ""),
+                        text.replace("2.29.0", "2.30.0"),
+                        text.replace("/releases/tag/2.29.0", "/releases/tag/2.31.0"),
+                        text.replace("**Full Changelog**", "**Changes**")):
+            with self.assertRaises(notes.ReleaseNotesError):
+                validate(invalid)
+        old = (directory / "2.30.0.md").read_text()
+        self.assertEqual(len(notes.render_appcast_descriptions(old, "https://example.org")), 3)
+
     def test_release_highlight_without_bullet(self):
         text = "Fix DeepL by @author in [#1468](https://github.com/tisfeng/Easydict/pull/1468)"
         parsed = notes.parse_release_notes_entries(text, "tisfeng/Easydict")

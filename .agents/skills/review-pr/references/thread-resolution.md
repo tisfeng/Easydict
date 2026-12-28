@@ -46,5 +46,7 @@
 python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" apply-threads --plan PLAN.json --allow-reply --allow-resolve
 ```
 
-- `expected_thread_fp` 在 `apply-threads` 前置查询时校验线程评论总数与最近 20 条评论，期间出现新追问或编辑会返回 `stale_thread` 而不关闭（更早历史编辑及前置查询之后的并发变化由随后的最终刷新兜底）。若 resolve 阶段发生部分失败或传输错误，脚本保留已成功的 `reply_id`/`reply_url`、已确认的 resolve 状态与未确认项（`isResolved: null`）并返回非零退出码。遇部分失败、`stale_thread` 或 head 漂移时保留结果与报错细节，先重新 `collect` 核实状态再决定后续动作，不自动 unresolve。
+- `expected_thread_fp` 在 `apply-threads` 前置查询时校验线程评论总数与最近 20 条评论，期间出现新追问或编辑会返回 `stale_thread` 而不关闭（更早历史编辑及前置查询之后的并发变化由随后的最终刷新兜底）。
+- 若 resolve 阶段发生部分失败或传输错误，脚本保留已成功的 `reply_id`/`reply_url`、已确认的 resolve 状态与未确认项（`isResolved: null`）并返回非零退出码。
+- 遇部分失败、`stale_thread` 或 head 漂移时保留结果与报错细节，先重新 `collect` 核实状态再决定后续动作，不自动 unresolve。
 - apply 后按[最终刷新](evidence-workflow.md#最终刷新)复验，并在报告统计本轮回复数、resolve 数与最终开放线程数。
