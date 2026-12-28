@@ -37,7 +37,31 @@ class LanguageButton: QueryButton {
 
     private func showLanguages() {
         let menu = NSMenu()
-        for language in TranslationLanguage.allCases where includesAutomatic || language != .auto {
+        var languages = LanguagePreferences.common
+        if selected != .auto, !languages.contains(selected) {
+            languages.append(selected)
+        }
+        if includesAutomatic {
+            addLanguages([.auto], to: menu)
+            menu.addItem(.separator())
+        }
+        addLanguages(languages, to: menu)
+
+        let remaining = LanguagePreferences.remainingLanguages(excluding: languages, locale: AppLanguage.current.locale)
+        if !remaining.isEmpty {
+            if !languages.isEmpty { menu.addItem(.separator()) }
+            let more = menu.addItem(
+                withTitle: I18nHelper.localizedString("language.more"), action: nil, keyEquivalent: ""
+            )
+            let submenu = NSMenu()
+            addLanguages(remaining, to: submenu)
+            more.submenu = submenu
+        }
+        menu.popUp(belowView: self)
+    }
+
+    private func addLanguages(_ languages: [TranslationLanguage], to menu: NSMenu) {
+        for language in languages {
             let item = menu.addItem(
                 withTitle: "\(language.flagEmoji) \(label(for: language))",
                 action: #selector(choose(_:)), keyEquivalent: ""
@@ -46,7 +70,6 @@ class LanguageButton: QueryButton {
             item.target = self
             item.state = selected == language ? .on : .off
         }
-        menu.popUp(belowView: self)
     }
 
     @objc
