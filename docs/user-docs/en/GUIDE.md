@@ -40,6 +40,16 @@ To restore any of these eight actions, click the clear button at the right end o
 If another Easydict action already uses the combination you want, clear or reassign that action
 first. Then record the combination for the action you are restoring.
 
+### Pin common languages
+
+If you often switch between Chinese, English, and French, open **Settings → Translation → Common Languages**.
+Click **Add Language** to add any that are missing, then drag the three languages to the top of the list.
+The source and target menus share this order. Automatic translation still uses your language preferences.
+
+Click the minus button next to a language to remove it from the list. You can still select it from
+**More Languages**. It appears in the main menu while selected. Click **Restore Defaults** to restore
+the default list with your current first and second languages at the top.
+
 ## Permissions
 
 Grant permissions as needed under System Settings → Privacy & Security (reinstalling the app may require re-granting):
