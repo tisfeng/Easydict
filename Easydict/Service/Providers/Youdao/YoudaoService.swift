@@ -7,7 +7,6 @@
 //
 
 import Alamofire
-import AppKit
 import CryptoKit
 import CryptoSwift
 import Defaults
@@ -203,33 +202,6 @@ class YoudaoService: QueryService {
             return "zh"
         }
         return super.getTTSLanguageCode(language, accent: accent)
-    }
-
-    /// Perform OCR using Youdao service.
-    override func ocr(
-        _ image: NSImage,
-        from: TranslationLanguage,
-        to: TranslationLanguage
-    ) async throws
-        -> OCRResult? {
-        try await ocr(image: image, from: from, to: to)
-    }
-
-    /// Perform OCR and translation using Youdao service.
-    override func ocrAndTranslate(
-        _ image: NSImage,
-        from: TranslationLanguage,
-        to: TranslationLanguage,
-        ocrSuccess: @escaping (OCRResult, Bool) -> ()
-    ) async throws
-        -> (OCRResult?, QueryResult?) {
-        let result = try await ocrAndTranslate(
-            image: image,
-            from: from,
-            to: to,
-            ocrSuccess: ocrSuccess
-        )
-        return (result.ocrResult, result.queryResult)
     }
 
     // MARK: Private

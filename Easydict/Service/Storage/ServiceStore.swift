@@ -46,15 +46,19 @@ final class ServiceStore {
         refreshCustomOpenAINames()
     }
 
+    /// Keep duplicates so each caller can apply its own ordering and membership rules.
+    func serviceIDsAcrossWindows(mainFirst: Bool = false) -> [String] {
+        let windows: [QueryWindowType] = mainFirst ? [.main, .fixed, .mini] : [.fixed, .main, .mini]
+        return windows.flatMap { allServiceTypes($0) }
+    }
+
     func refreshCustomOpenAINames() {
-        let ids = [QueryWindowType.main, .fixed, .mini].flatMap { allServiceTypes($0) }
-        CustomOpenAIService.updateNameNumbers(for: ids)
+        CustomOpenAIService.updateNameNumbers(for: serviceIDsAcrossWindows(mainFirst: true))
     }
 
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
-        let savedServiceTypeIds = [QueryWindowType.fixed, .main, .mini]
-            .flatMap { allServiceTypes($0) }
+        let savedServiceTypeIds = serviceIDsAcrossWindows()
         let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
         var seenTypeIds = Set<String>()
         let uniqueTypeIds = allServiceTypeIds.filter {
