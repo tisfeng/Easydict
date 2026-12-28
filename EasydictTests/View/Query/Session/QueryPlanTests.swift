@@ -414,6 +414,95 @@ extension AppendModeOCRTests {
             #expect(translator.recordedRequests[0].text.hasPrefix("Hello\n"))
         }
     }
+
+    @Test("Whitespace-only OCR success rollback keeps Replace disabled across retry")
+    func whitespaceOnlyOCRSuccessRollbackKeepsReplaceDisabled() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevRecords = config.enableQueryRecords
+        let prevEditable = EventMonitor.shared.isSelectedTextEditable
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        EventMonitor.shared.isSelectedTextEditable = true
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            EventMonitor.shared.isSelectedTextEditable = prevEditable
+        }
+
+        let translator = SessionTestTranslationService()
+        let whitespaceOCR = StubStaticOCRService(text: "   \n  ", language: .english)
+        let session = QuerySession(windowType: .none, services: [translator], ocrService: whitespaceOCR)
+        let row = try #require(session.results.rows.first)
+
+        session.start("Hello", action: .autoSelectQuery)
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(row.showReplacement)
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makePlanTestImage("ignored"), action: .ocrQuery, autoQuery: true)
+        #expect(!row.showReplacement)
+
+        try await waitForCondition(iterations: 3000) { finished && !isLoading }
+        #expect(session.model.inputText == "Hello")
+        #expect(session.model.actionType == .autoSelectQuery)
+        #expect(!session.model.isAppendedQuery)
+        #expect(session.model.isReplacementInvalidated)
+        #expect(!row.showReplacement)
+
+        session.retry(language: .auto)
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 2 }
+        #expect(session.model.isReplacementInvalidated)
+        #expect(!row.showReplacement)
+    }
+
+    @Test("Switching from OCR to non-OCR query reapplies remembered source language without redetecting")
+    func nonOCRStartReappliesSavedSourceLanguageAfterOCR() async throws {
+        let config = AppConfiguration.shared
+        let prevRecords = config.enableQueryRecords
+        config.enableQueryRecords = false
+        defer { config.enableQueryRecords = prevRecords }
+
+        let translator = SessionTestTranslationService()
+        let session = QuerySession(windowType: .none, services: [translator])
+        session.model.userSourceLanguage = .auto
+        session.model.userTargetLanguage = .simplifiedChinese
+        session.model.inputText = "bonjour"
+        session.model.rememberSourceLanguage(.japanese)
+
+        session.model.actionType = .ocrQuery
+        session.model.ocrImage = makePlanTestImage("OCR")
+        session.model.inputText = "other text"
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+
+        session.start("bonjour", action: .invokeQuery)
+        #expect(session.model.ocrImage == nil)
+        #expect(!session.model.needDetectLanguage)
+        #expect(session.model.detectedLanguage == .japanese)
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(translator.recordedRequests[0].text == "bonjour")
+        #expect(translator.recordedRequests[0].from == .japanese)
+
+        session.model.actionType = .ocrQuery
+        session.model.ocrImage = makePlanTestImage("OCR")
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+
+        session.start("bonjour", action: .invokeQuery)
+        #expect(session.model.ocrImage == nil)
+        #expect(!session.model.needDetectLanguage)
+        #expect(session.model.detectedLanguage == .japanese)
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 2 }
+        #expect(translator.recordedRequests[1].text == "bonjour")
+        #expect(translator.recordedRequests[1].from == .japanese)
+    }
 }
 
 private func makePlanTestImage(_ text: String) -> NSImage {
@@ -439,6 +528,39 @@ private func waitForCondition(iterations: Int = 600, _ condition: () -> Bool) as
         try await Task.sleep(for: .milliseconds(5))
     }
     try #require(condition())
+}
+
+// MARK: - StubStaticOCRService
+
+private final class StubStaticOCRService: QueryService {
+    // MARK: Lifecycle
+
+    convenience init(text: String, language: TranslationLanguage) {
+        self.init()
+        self.text = text
+        self.language = language
+    }
+
+    // MARK: Internal
+
+    override func serviceType() -> ServiceType { .apple }
+
+    override func ocr(
+        _: NSImage,
+        from _: TranslationLanguage,
+        to _: TranslationLanguage
+    ) async throws
+        -> OCRResult? {
+        let result = OCRResult()
+        result.mergedText = text
+        result.from = language
+        return result
+    }
+
+    // MARK: Private
+
+    private var text: String = ""
+    private var language: TranslationLanguage = .english
 }
 
 // MARK: - SessionTestTranslationService

@@ -15,10 +15,10 @@ import AppKit
 final class QuerySession {
     // MARK: Lifecycle
 
-    init(windowType: QueryWindowType, services: [QueryService]) {
+    init(windowType: QueryWindowType, services: [QueryService], ocrService: QueryService? = nil) {
         self.windowType = windowType
         self.detector = LanguageDetector(model: model)
-        self.ocr = OCRController(model: model)
+        self.ocr = OCRController(model: model, service: ocrService)
         self.results = QueryResults(model: model, windowType: windowType)
         // A new window can start OCR before the initial Defaults events reach the main queue.
         model.userSourceLanguage = config.fromLanguage
@@ -126,13 +126,18 @@ final class QuerySession {
         cancelPendingOCR()
         onLoading?(false)
         if !continuingOCR { onReset?(text != model.inputText) }
+        let hadOCRImage = model.ocrImage != nil
+        let previousInput = model.inputText
         let isNewInvokeQuery = resolvedAction == .invokeQuery
-            && (model.actionType != .invokeQuery || text != model.inputText)
-        model.inputText = text
+            && (model.actionType != .invokeQuery || text != previousInput)
         model.actionType = resolvedAction
+        if resolvedAction != .ocrQuery, resolvedAction != .pasteboardOCR { model.ocrImage = nil }
+        model.inputText = text
+        if hadOCRImage, model.ocrImage == nil, text == previousInput {
+            model.detectedLanguage = model.detectedLanguage
+        }
         if resolvedAction == .invokeQuery { model.isAppendedQuery = false }
         if isNewInvokeQuery { model.isReplacementInvalidated = false }
-        if resolvedAction != .ocrQuery, resolvedAction != .pasteboardOCR { model.ocrImage = nil }
         onInput?(.none)
         results.reset()
         afterDetection { [weak self] in self?.run() }
@@ -389,6 +394,9 @@ final class QuerySession {
         model.actionType = snapshot.actionType
         model.ocrImage = snapshot.ocrImage
         model.isAppendedQuery = snapshot.isAppendedQuery
+        if !restoredText.trim().isEmpty {
+            model.isReplacementInvalidated = true
+        }
         model.detectedLanguage = snapshot.detectedLanguage
         // Restore showAutoLanguage last because setting needDetectLanguage resets it when true.
         model.needDetectLanguage = snapshot.needDetectLanguage
