@@ -121,7 +121,7 @@ private struct ExtraBodyEditor: View {
             )
             .background(WindowAccessor(window: $window))
             .focused($isEditing)
-            .onChange(of: isEditing) { focused in
+            .onChange(of: isEditing) { _, focused in
                 guard focused, let editor = window?.firstResponder as? NSTextView, !editor.isFieldEditor else { return }
                 // Smart punctuation can invalidate JSON or silently change a string value.
                 editor.isAutomaticQuoteSubstitutionEnabled = false
