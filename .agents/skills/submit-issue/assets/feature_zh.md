@@ -1,15 +1,15 @@
 ### 请先确认以下事项
 
-- [x] 已仔细阅读了 [README](https://github.com/tisfeng/Easydict#readme)
-- [x] 在 [issues](https://github.com/tisfeng/Easydict/issues) 页面搜索过（包括已关闭的 issue），未发现类似功能建议
-- [x] Easydict 已升级到 [最新版本](https://github.com/tisfeng/Easydict/releases)
-- [x] 我理解并认可上述内容，并理解项目维护者精力有限，**不遵循规则的 issue 可能会被无视或直接关闭**
+- [x] 已阅读 [README](https://github.com/tisfeng/Easydict#readme)
+- [x] 已搜索[所有 Issue](https://github.com/tisfeng/Easydict/issues)（含已关闭），未找到类似建议
+- [x] 已升级到[最新版本](https://github.com/tisfeng/Easydict/releases)
+- [x] 我理解不符合要求的 Issue 可能被忽略或关闭
 
 ### 功能描述
 
 {{description}}
 
-### 使用场景
+### 使用场景与影响
 
 {{use_case}}
 

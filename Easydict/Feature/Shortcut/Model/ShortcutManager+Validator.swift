@@ -16,7 +16,7 @@ import Sauce
 
 extension ShortcutManager {
     static func validateShortcut(_ keyCombo: KeyCombo, excluding action: ShortcutAction? = nil) -> Bool {
-        ShortcutManager.shared.confictShortcutTitle = ""
+        ShortcutManager.shared.conflictingShortcutTitle = ""
         return validateShortcutConfictBySystem(keyCombo) ||
             validateShortcutConfictByMenuItem(keyCombo) ||
             validateShortcutConfictBySavedShortcut(keyCombo, excluding: action) ||
@@ -57,7 +57,7 @@ extension ShortcutManager {
 extension ShortcutManager {
     static func validateShortcutConfictByMenuItem(_ keyCombo: KeyCombo) -> Bool {
         if let item = menuItemUsedShortcut(keyCombo) {
-            ShortcutManager.shared.confictShortcutTitle = item.title
+            ShortcutManager.shared.conflictingShortcutTitle = item.title
             return true
         } else {
             return false
@@ -107,7 +107,7 @@ extension ShortcutManager {
             return false
         }
 
-        ShortcutManager.shared.confictShortcutTitle = I18nHelper.localizedString(matchedAction.title)
+        ShortcutManager.shared.conflictingShortcutTitle = I18nHelper.localizedString(matchedAction.title)
         return true
     }
 }

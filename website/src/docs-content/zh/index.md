@@ -6,7 +6,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 安装
 
-支持 macOS 13.0 及以上（macOS 11/12 可使用旧版 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)）。
+支持 macOS 14 及以上版本。macOS 13 用户请下载 [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0)，macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
 
 - **Homebrew（推荐）**：`brew install --cask easydict`
 - **手动安装**：从 [GitHub Releases](https://github.com/tisfeng/Easydict/releases) 下载最新版本。
@@ -38,7 +38,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 截图 OCR 与朗读
 
-- **OCR**：默认使用 Apple Vision OCR（同时支持提取二维码），可在“设置 → 截图”启用有道回退，或切换为支持图片的 OpenAI / Codex 模型（公式会保留为可编辑 LaTeX）。
+- **OCR**：默认由 Apple Vision 在本机识别文字和二维码。要提取可编辑的 LaTeX 公式，可在“设置 → 截图”选择已配置的识图服务，例如 OpenAI、Codex、Claude、Gemini、DeepSeek 或自定义 OpenAI。请选用支持图片输入的模型。远程服务会收到你的截图。
 - **朗读（TTS）**：支持 Apple、百度、Bing、Google 和有道，可在 TTS 设置中切换默认语音与自动朗读。
 
 ## 配置服务
@@ -81,6 +81,17 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 - **设置未生效**：退出并重新打开 Easydict，确认未同时运行多个版本。
 
 ## 进阶使用
+
+### 命令行工具
+
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」，即可在终端使用 `easydict` 或简短命令 **`edict`** 进行翻译、文件批处理、润色、OCR、朗读、历史收藏与 Anki 制卡。完整命令与参数说明见[命令行工具（CLI）](/zh/docs/cli/)。
+
+```sh
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict ocr example.png --translate --to zh-Hans
+```
 
 ### URL Scheme 与 PopClip
 

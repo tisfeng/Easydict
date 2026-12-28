@@ -182,7 +182,7 @@ def _active_worktree_names(repo_root: Path) -> set[str] | None:
             wt = (Path(raw) if Path(raw).is_absolute() else gd.parent / raw).parent
             if wt.exists():
                 names.add(checkout_dir_name(wt))
-    return names or None
+    return names | {"release-" + name for name in names} or None
 
 
 def prune_derived_data(

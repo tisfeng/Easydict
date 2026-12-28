@@ -129,24 +129,11 @@ extension String {
 
     /// Remove all non-normal characters (combination of multiple removal methods)
     func removingNonNormalCharacters() -> String {
-        removingWhitespaceAndNewlineCharacters()
+        removingWhitespaceAndNewlines()
             .removingPunctuationCharacters()
             .removingSymbolCharacterSet()
             .removingNumbers()
             .removingNonBaseCharacterSet()
-    }
-
-    /// Remove whitespace and newline characters
-    func removingWhitespaceAndNewlineCharacters() -> String {
-        removingWhitespaceAndNewlines()
-    }
-
-    /// Remove punctuation characters (enhanced version with Chinese punctuation)
-    func removingPunctuationCharacters2() -> String {
-        let chinesePunctuationChars = "，。《》？"
-        let enhancedPunctuationSet = CharacterSet.punctuationCharacters
-            .union(CharacterSet(charactersIn: chinesePunctuationChars))
-        return components(separatedBy: enhancedPunctuationSet).joined()
     }
 
     /// Remove symbol characters
@@ -155,16 +142,6 @@ extension String {
             let scalars = character.unicodeScalars
             return !scalars.allSatisfy { CharacterSet.symbols.contains($0) }
         }
-    }
-
-    /// Remove control characters
-    func removingControlCharacterSet() -> String {
-        components(separatedBy: .controlCharacters).joined()
-    }
-
-    /// Remove illegal characters
-    func removingIllegalCharacterSet() -> String {
-        components(separatedBy: .illegalCharacters).joined()
     }
 
     /// Remove non-base characters
@@ -178,24 +155,5 @@ extension String {
             charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
         )
         return components(separatedBy: alphabetSet).joined()
-    }
-
-    /// Remove alphabet characters using regex
-    func removingAlphabet2() -> String {
-        let pattern = "[a-zA-Z_-]"
-        return replacingOccurrences(of: pattern, with: "", options: .regularExpression)
-    }
-
-    /// Remove all letters
-    func removingLetters() -> String {
-        components(separatedBy: .letters).joined()
-    }
-
-    /// Remove alphabet and numbers
-    func removingAlphabetAndNumbers() -> String {
-        filter { character in
-            let scalars = character.unicodeScalars
-            return !scalars.allSatisfy { CharacterSet.alphanumerics.contains($0) }
-        }
     }
 }

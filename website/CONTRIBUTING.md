@@ -4,6 +4,10 @@ Report website bugs here with a URL, language, browser, viewport and reproductio
 
 官网问题请在本仓库提交，附链接、语言、浏览器、窗口尺寸和复现步骤。客户端问题请到 [Easydict](https://github.com/tisfeng/Easydict/issues)。截图请先移除个人信息。
 
+External website PRs also require an [invitation](src/docs-content/en/contributing.md#pr-invitations). Discuss the change in an issue and wait for a maintainer’s invitation and bot confirmation before starting.
+
+官网的外部 PR 也适用 [PR 邀请制](../CONTRIBUTING.md#pr-邀请制)。请先在 Issue 中讨论改动，等维护者明确邀请并收到 Bot 确认后再动手。
+
 1. Fork the repository, branch from current dev and follow the [development guide](README.md). Keep a PR focused on one change.
 2. Edit shared layouts in src/components, localized text in src/content.ts and demos in src/demos.ts. Check both languages, keyboard access, themes and reduced motion for UI changes. Only submit assets you may redistribute and document attribution.
 3. Run all checks, attach relevant screenshots and open a PR against dev. Resolve discussions and wait for Website CI. Contributors need no Cloudflare access. Maintainers should review dependency, workflow and Worker changes before merging because main deploys automatically.

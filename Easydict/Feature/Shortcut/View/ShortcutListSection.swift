@@ -24,15 +24,15 @@ struct ShortcutRows: View {
         ForEach(actions) { action in
             KeyHolderRowView(
                 action: action,
-                confictAlterMessage: $conflictAlertMessage
+                shortcutConflict: $shortcutConflict
             )
         }
-        .shortcutConflictAlert($conflictAlertMessage)
+        .shortcutConflictAlert($shortcutConflict)
     }
 
     // MARK: Private
 
-    @State private var conflictAlertMessage: ShortcutConfictAlertMessage?
+    @State private var shortcutConflict: ShortcutConflict?
 
     private let actions: [ShortcutAction]
 }
@@ -67,4 +67,22 @@ struct ShortcutListSection: View {
 
     private let headerKey: LocalizedStringKey?
     private let actions: [ShortcutAction]
+}
+
+// MARK: - KeyHolderRowView
+
+struct KeyHolderRowView: View {
+    let action: ShortcutAction
+
+    @Binding var shortcutConflict: ShortcutConflict?
+
+    var body: some View {
+        HStack {
+            Text(action.title)
+            Spacer()
+            KeyHolderWrapper(shortcutType: action, shortcutConflict: $shortcutConflict)
+                .frame(width: 150, height: 28)
+                .borderedCard()
+        }
+    }
 }
