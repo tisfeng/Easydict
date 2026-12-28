@@ -190,7 +190,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         derived_data.mkdir(parents=True, exist_ok=True)
         os.utime(derived_data, None)
         def prewarm() -> None:
-            script = ctx.build_worktree / ".agents/scripts/prewarm-source-packages.py"
+            script = ctx.build_worktree / ".agents/scripts/xcode_packages.py"
             lockfile = ctx.build_worktree / PACKAGE_LOCK
             agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
             if script.is_file():

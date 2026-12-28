@@ -2,6 +2,7 @@
 //  MarkdownBlockParser.swift
 //  Easydict
 //
+//  Created by MoonMao on 2026/10/23.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -289,7 +290,9 @@ struct MarkdownBlockParser {
                     return nil
                 }
                 let source = lines[start ... index].joined(separator: "\n")
-                let latex = delimiters.isEnvironment ? source : String(content[..<range.lowerBound])
+                let latex = delimiters.isEnvironment
+                    ? delimiters.open + content[..<range.upperBound]
+                    : String(content[..<range.lowerBound])
                 return (latex, source, index + 1)
             }
             index += 1

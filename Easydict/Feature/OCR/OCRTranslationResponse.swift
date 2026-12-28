@@ -2,6 +2,7 @@
 //  OCRTranslationResponse.swift
 //  Easydict
 //
+//  Created by BOXI CHEN on 2026/11/24.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

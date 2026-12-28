@@ -2,6 +2,7 @@
 //  MarkdownMathRenderer.swift
 //  Easydict
 //
+//  Created by MoonMao on 2026/10/23.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -34,7 +35,6 @@ enum MarkdownMathRenderer {
             let normalized = normalizedLatex(latex, display: display)
             guard let rendered = typeset(normalized, size: font.pointSize, color: rgb, display: display)
             else { return nil }
-            rendered.image.accessibilityDescription = latex
             formula = rendered
             cache.setObject(formula, forKey: key)
         }
@@ -75,6 +75,12 @@ enum MarkdownMathRenderer {
     )
 
     private static func typeset(_ latex: String, size: CGFloat, color: NSColor, display: Bool) -> Formula? {
+        // Nested math cannot be represented by a literal text atom. Check before matching
+        // simple groups, since braced scripts also bypass that matcher and lose non-Latin text.
+        if latex.contains("$"), latex.contains(#"\text{"#), latex.contains(where: { !$0.isASCII }),
+           latex.range(of: #"(?<!\\)(?:\\\\)*\$"#, options: .regularExpression) != nil {
+            return nil
+        }
         let labelMode: MTMathUILabelMode = display ? .display : .text
         var textAtoms: [String: MTMathAtom] = [:]
         let teX = NSMutableString(string: latex)
@@ -190,13 +196,22 @@ enum MarkdownMathRenderer {
         // Preserve actual row breaks in alignment environments.
         if !result.contains(#"\begin{"#) {
             result = result.replacingOccurrences(
+                // Markdown can escape both the closing norm bar and its subscript.
+                of: #"(?<!\\)(\\\\\|)\\_(?=\\)"#, with: "$1_", options: .regularExpression
+            ).replacingOccurrences(
                 of: #"(?<!\\)\\\\(?=[{}|;,])"#,
                 with: "\\\\",
                 options: .regularExpression
             )
         }
+        // A braced suffix alone does not make a literal underscore a subscript.
+        // Repair simple variable indices and operator limits without changing identifiers.
         result = result.replacingOccurrences(
-            of: #"(?<!\\)((?:\\\\)*)\\_(?=\{|\\)"#, with: "$1_", options: .regularExpression
+            of: #"(?<![A-Za-z0-9\\])([A-Za-z])\\_(?=\{(?:[0-9]+|[A-Za-z])\})"#,
+            with: "$1_", options: .regularExpression
+        ).replacingOccurrences(
+            of: #"(?<!\\)(\\(?:sup|inf|lim|sum|prod|operatorname\\\*\{[^{}]*\}))\\_(?=\{)"#,
+            with: "$1_", options: .regularExpression
         ).replacingOccurrences(
             of: #"(?<!\\)((?:\\\\)*)\\operatorname\\\*"#, with: #"$1\\operatorname*"#, options: .regularExpression
         ).replacingOccurrences(

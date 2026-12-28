@@ -1,0 +1,27 @@
+{
+  "name": "easydict-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "check:links": "python3 scripts/check-links.py",
+    "check:smoke": "playwright test"
+  },
+  "dependencies": {
+    "astro": "7.5.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.6",
+    "@playwright/test": "1.66.1",
+    "typescript": "^6.0.3",
+    "wrangler": "4.176.0"
+  },
+  "overrides": {
+    "svgo": {
+      "css-what": "8.1.0"
+    }
+  }
+}

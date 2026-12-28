@@ -31,7 +31,7 @@
 
 ### 受影响文件
 
-- `changelog/2.28.1.md`
+- `docs/changelog/2.28.1.md`
 - `docs/histories/2026-12/2026-12-08-draft-easydict-2.28.1.md`
 
 ### 后续事项

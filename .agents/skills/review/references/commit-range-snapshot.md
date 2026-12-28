@@ -21,8 +21,12 @@ git --literal-pathspecs diff --full-index --unified=5 --no-ext-diff --no-textcon
 git diff --check <base-sha> <target-sha>
 ```
 
-删除、rename、mode 变化与二进制资产均属证据：文本文件读完整 patch；二进制文件核对路径、增删/重命名状态与对象大小/SHA，图片按需直接查看原图，仅在明确要求检查二进制补丁时追加 `--binary`，语义/视觉受限时明确说明。
+删除、rename、mode 变化与二进制资产均属证据：文本文件读完整 patch。
+
+二进制文件核对路径、增删/重命名状态与对象大小/SHA，图片按需直接查看原图，仅在明确要求检查二进制补丁时追加 `--binary`，语义/视觉受限时明确说明。
 
 ## 复验与验证归属
 
-结论前重新解析原分支/ref 是否移动（固定 SHA 不随 `HEAD` 移动；补读历史源码用 `git show <frozen-sha>:<path>`）。运行当前 checkout 测试前须证明相关源码、测试及配置匹配所审查提交，否则不得归属给该提交。
+结论前重新解析原分支/ref 是否移动（固定 SHA 不随 `HEAD` 移动；补读历史源码用 `git show <frozen-sha>:<path>`）。
+
+运行当前 checkout 测试前须证明相关源码、测试及配置匹配所审查提交，否则不得归属给该提交。

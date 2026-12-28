@@ -169,36 +169,40 @@ struct MarkdownRendererTests {
         #expect(sources == formulas.map { $0 + "\\" })
         #expect(result.string == Array(repeating: "\u{FFFC}", count: formulas.count).joined(separator: "\n"))
 
-        let escaped = renderer.render(formulas[3])
-        let normal = renderer.render(#"$$\|u_{k}\|_\infty < \gamma$$"#)
-        let escapedAttachment = try #require(escaped.attribute(
-            .attachment,
-            at: 0,
-            effectiveRange: nil
-        ) as? NSTextAttachment)
-        let normalAttachment = try #require(normal.attribute(
-            .attachment,
-            at: 0,
-            effectiveRange: nil
-        ) as? NSTextAttachment)
-        #expect(escapedAttachment.bounds.size == normalAttachment.bounds.size)
+        let escaped = try mathBounds(formulas[3])
+        let normal = try mathBounds(#"$$\|u_{k}\|_\infty < \gamma$$"#)
+        #expect(escaped.size == normal.size)
+    }
+
+    @Test("Markdown hard breaks stay in the source but outside standalone equations")
+    func equationHardBreak() throws {
+        let equation = #"\begin{equation}x_1\end{equation}"#
+        let normal = try mathBounds(equation)
+        let withBreak = try mathBounds(equation + "\\")
+        #expect(withBreak == normal)
+    }
+
+    @Test("Escaped underscores in identifiers remain literal", arguments: [#"\mathrm{id}"#, "{id}"])
+    func literalUnderscore(suffix: String) throws {
+        let literal = try mathBounds(#"$\mathrm{user}\_\#(suffix)$"#)
+        let grouped = try mathBounds(#"$\mathrm{user}{\_}\#(suffix)$"#)
+        let subscripted = try mathBounds(#"$\mathrm{user}_\#(suffix)$"#)
+        #expect(literal == grouped)
+        #expect(literal != subscripted)
+    }
+
+    @Test("A literal underscore and a Markdown-escaped index can share one equation")
+    func mixedUnderscores() throws {
+        let escaped = try mathBounds(#"$$\mathrm{user}\_{id}+x\_{1}$$"#)
+        let expected = try mathBounds(#"$$\mathrm{user}{\_}{id}+x_{1}$$"#)
+        #expect(escaped == expected)
     }
 
     @Test("Invisible sized delimiters disappear while evaluation bars remain")
     func invisibleSizedDelimiters() throws {
-        func bounds(_ source: String) throws -> NSRect {
-            let result = renderer.render(source)
-            let attachment = try #require(result.attribute(
-                .attachment,
-                at: 0,
-                effectiveRange: nil
-            ) as? NSTextAttachment)
-            #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
-            return attachment.bounds
-        }
-        let expected = try bounds(#"$$f(x)|_0^1$$"#)
-        let evaluation = try bounds(#"$$\bigl. f(x)\bigr|_0^1$$"#)
-        let spaced = try bounds(#"$$\Biggl . f(x)\Biggr |_0^1$$"#)
+        let expected = try mathBounds(#"$$f(x)|_0^1$$"#)
+        let evaluation = try mathBounds(#"$$\bigl. f(x)\bigr|_0^1$$"#)
+        let spaced = try mathBounds(#"$$\Biggl . f(x)\Biggr |_0^1$$"#)
         #expect(evaluation == expected)
         #expect(spaced == expected)
     }
@@ -216,6 +220,14 @@ struct MarkdownRendererTests {
         let result = renderer.render(#"$$\text{内解析，且}$$"#)
         let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
         #expect(attachment.bounds.width > baseSize * 3)
+    }
+
+    @Test("Inline math inside non-Latin text preserves the complete formula", arguments: [
+        #"$$\text{当 $x_1>0$ 时}$$"#,
+        #"$$\text{当 $x_{1}>0$ 时}$$"#,
+    ])
+    func nestedMathInText(source: String) {
+        #expect(renderer.render(source).string == source)
     }
 
     @MainActor
@@ -281,6 +293,17 @@ struct MarkdownRendererTests {
             lineSpacing: 4,
             paragraphSpacing: 0
         )
+    }
+
+    private func mathBounds(_ source: String) throws -> NSRect {
+        let result = renderer.render(source)
+        let attachment = try #require(result.attribute(
+            .attachment,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSTextAttachment)
+        #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
+        return attachment.bounds
     }
 
     private func font(in result: NSAttributedString, for token: String) throws -> NSFont {
