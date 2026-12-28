@@ -29,8 +29,6 @@
 		<dict>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
-			<key>CFBundleURLIconFile</key>
-			<string>white-black-icon@2x</string>
 			<key>CFBundleURLName</key>
 			<string>com.izual.Easydict-debug</string>
 			<key>CFBundleURLSchemes</key>
@@ -53,7 +51,7 @@
 		<true/>
 	</dict>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2023-2025 tisfeng. All rights reserved.</string>
+	<string>Copyright © 2023-2026 tisfeng. All rights reserved.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>

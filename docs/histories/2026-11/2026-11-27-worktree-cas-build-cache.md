@@ -1,6 +1,6 @@
 ## 2026-11-29 | 任务：优化多工作树 Xcode CAS 编译缓存与冷构建
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-27-worktree-cas-build-cache.md), [多工作树 Xcode CAS 编译缓存经验分享](https://x.com/waylybaye/status/2125881503905460570)
+**Links:** [多工作树 Xcode CAS 编译缓存经验分享](https://x.com/waylybaye/status/2125881503905460570)
 
 ### 执行上下文
 
@@ -23,8 +23,8 @@
   构建阶段按 `BuildTools/Package.swift`、`BuildTools/Package.resolved` 与 `uname -m` 的 SHA-256
   哈希缓存 release 版 `swiftformat` 二进制至 `~/Library/Caches/Easydict/BuildTools/`，并发下采用临时
   文件原子替换，不可写时回退本地构建并继续执行格式化。
-- 修复 [`CodexAccountTestSupport.swift`](../../../EasydictTests/Service/Codex/ChatGPTSignIn/CodexAccountTestSupport.swift)
-  与 [`CodexComponentStoreTests.swift`](../../../EasydictTests/Service/Codex/ChatGPTSignIn/CodexComponentStoreTests.swift)
+- 修复 [`CodexAccountTestSupport.swift`](https://github.com/tisfeng/Easydict/blob/8b5d343c385720894bd36536581e096ec0a2039c/EasydictTests/Service/Codex/ChatGPTSignIn/CodexAccountTestSupport.swift)
+  与 [`CodexComponentStoreTests.swift`](https://github.com/tisfeng/Easydict/blob/8b5d343c385720894bd36536581e096ec0a2039c/EasydictTests/Service/Codex/ChatGPTSignIn/CodexComponentStoreTests.swift)
   中依赖 `#filePath` 回溯工作树目录读取 `translation-models.json` 的做法，改为通过
   `CodexRuntimeDescriptor.load(release:).catalogURL` 读取已打包资源。
 - 后续复核精简 `cas_flags` 中的冗余 `SWIFT_ENABLE_EXPLICIT_MODULES=YES` 并注明 `AXSwift`
@@ -77,7 +77,6 @@ Xcode 27.2 开启 Prefix Mapping 后，`#filePath` 会在编译期被改写为 `
 - `Easydict.xcodeproj/project.pbxproj`
 - `EasydictTests/Service/Codex/ChatGPTSignIn/CodexAccountTestSupport.swift`
 - `EasydictTests/Service/Codex/ChatGPTSignIn/CodexComponentStoreTests.swift`
-- `docs/exec-plans/completed/2026-11/2026-11-27-worktree-cas-build-cache.md`
 - `docs/histories/2026-11/2026-11-27-worktree-cas-build-cache.md`
 
 ### 后续事项

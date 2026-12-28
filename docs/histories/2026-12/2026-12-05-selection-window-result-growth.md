@@ -1,6 +1,6 @@
 ## 2026-12-05 | 任务：按结果来源调整划词窗口高度
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-05-selection-window-result-growth.md)、[定位设计](../../design-docs/query-window-placement.md)、[Issue #1386](https://github.com/tisfeng/Easydict/issues/1386)
+**Links:** [定位设计](../../design-docs/query-window-placement.md)、[Issue #1386](https://github.com/tisfeng/Easydict/issues/1386)
 
 ### 执行上下文
 

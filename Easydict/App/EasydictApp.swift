@@ -9,17 +9,18 @@
 import Combine
 import Darwin
 import Defaults
-import SettingsAccess
 import Sparkle
 import SwiftUI
 
-// MARK: - EasydictCmpatibilityEntry
+// MARK: - EasydictEntry
 
 @main
-enum EasydictCmpatibilityEntry {
+enum EasydictEntry {
+    @MainActor
     static func main() {
+        LocalizedBundle.install()
         AppPathMigration.prepareForLaunch()
-        parseArmguments()
+        LaunchArguments.handleLaunch()
 
         // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE
         // instead of terminating the process, and Sentry preserves SIG_IGN.
@@ -32,7 +33,7 @@ enum EasydictCmpatibilityEntry {
         // compositor to re-render every frame. Must run before any window is created.
         // See https://github.com/electron/electron/issues/48311
         if #available(macOS 26, *) {
-            EZPatchWindowServerCornerMask()
+            WindowServerPatch.restoreCornerMask()
         }
 
         // Workaround for macOS 26 Tahoe: AppKit's AutoFill heuristics launch
@@ -56,6 +57,7 @@ struct EasydictApp: App {
     // MARK: Lifecycle
 
     init() {
+        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         _ = Self.applicationLifecycleSubscriptions
     }
 
@@ -64,22 +66,17 @@ struct EasydictApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         } label: {
             Label {
-                Text("Easydict")
-                    .openSettingsAccess() // trick way for open setting
+                Text("app.name")
                     .onReceive(
                         NotificationCenter.default.publisher(
                             for: Notification.Name.openSettings,
                             object: nil
                         )
                     ) { _ in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            // calling `openSettingsLegacy` immediately doesn't work so wait a quick moment
-                            try? openSettingsLegacy()
-                        }
+                        openSettings()
                     }
             } icon: {
                 Image(menuBarIcon.rawValue)
@@ -87,7 +84,7 @@ struct EasydictApp: App {
                     .renderingMode(BuildConfig.isDebug ? .original : .template)
                     .scaledToFit()
             }
-            .help("Easydict 🍃")
+            .help("menubar.tooltip")
         }
         .menuBarExtraStyle(.menu)
         .commands {
@@ -95,13 +92,14 @@ struct EasydictApp: App {
         }
 
         Settings {
-            SettingView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+            SettingsView()
+                .appLanguage()
         }
     }
 
     // MARK: Private
+
+    private static let configurationObserver = ConfigurationObserver()
 
     /// Register once per process, independently of view visibility or App reconstruction.
     /// AppKit posts these notifications on the main thread; keep termination delivery synchronous.
@@ -113,6 +111,11 @@ struct EasydictApp: App {
                     performPostLaunchTasks()
                 }
             },
+        NotificationCenter.default.publisher(for: .serviceHasUpdated)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                MainActor.assumeIsolated { CLIService.updateRuntimes() }
+            },
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .first()
             .sink { _ in
@@ -122,8 +125,7 @@ struct EasydictApp: App {
             },
     ]
 
-    @Environment(\.openSettingsLegacy) private var openSettingsLegacy
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
@@ -132,13 +134,19 @@ struct EasydictApp: App {
     @AppStorage(Defaults.Key<Bool>.hideMenuBarIcon.name)
     private var hideMenuBar = Defaults.Key<Bool>.hideMenuBarIcon.defaultValue
 
-    @StateObject private var languageState = LanguageState()
-
     @Default(.selectedMenuBarIcon) private var menuBarIcon
 
     @MainActor
     private static func performPostLaunchTasks() {
-        GitHubCopilotModelStore.shared.startAutomaticRefresh()
+        _ = AppUpdater.shared
+        StreamSubscriptions.shared.reload()
+        _ = configurationObserver
+        ClaudeCodeService.catalogStore.startAutomaticRefresh()
+        GitHubCopilotService.catalogStore.startAutomaticRefresh()
+        CodexService.catalogStore.startAutomaticRefresh()
+        CLIService.updateRuntimes()
+        AntigravityCLIService.catalogStore.startAutomaticRefresh()
+        CLIServer.shared.start()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? await Task.sleep(for: .seconds(20))
@@ -149,7 +157,15 @@ struct EasydictApp: App {
     /// Persist queued writes synchronously; an asynchronous task may not run before exit.
     @MainActor
     private static func performTerminationTasks() {
-        GitHubCopilotModelStore.shared.stopAutomaticRefresh()
+        ClaudeCodeService.catalogStore.stopAutomaticRefresh()
+        GitHubCopilotService.catalogStore.stopAutomaticRefresh()
+        CodexService.catalogStore.stopAutomaticRefresh()
+        AntigravityCLIService.catalogStore.stopAutomaticRefresh()
+        ClaudeCodeRunner.shutdownSync()
+        CodexAppServer.shared.shutdownSync()
+        GitHubCopilotACPClient.shared.shutdownSync()
+        AntigravityCLI.shutdownSync()
+        CLIServer.shared.stop()
         VocabularyNotebookService.shared.flush()
     }
 }

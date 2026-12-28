@@ -1,7 +1,6 @@
 ## 2026-11-02 | 任务：修复 OCR 降级语言匹配并移除启动预热
 
-**Links:** [PR #1382](https://github.com/tisfeng/Easydict/pull/1382) ·
-[执行计划](../../exec-plans/completed/2026-11/2026-11-02-ocr-accurate-retry.md)
+**Links:** [PR #1382](https://github.com/tisfeng/Easydict/pull/1382)
 
 ### 执行上下文
 
@@ -67,7 +66,6 @@
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine.swift`
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine+WarmUp.swift`（删除）
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-11/2026-11-02-ocr-accurate-retry.md`
 - 本 history。
 
 ### 后续事项
