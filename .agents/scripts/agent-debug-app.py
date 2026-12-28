@@ -424,6 +424,7 @@ def ui_queue(path: Path, root: Path, session: str | None, command: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage Easydict-debug app instances and Xcode sessions.")
+    parser.add_argument("--worktree", type=Path, help="Use this checkout with the trusted Debug and build scripts.")
     parser.add_argument("--session", default=default_session())
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
@@ -436,7 +437,11 @@ def main(argv: list[str] | None = None) -> int:
     cp = sub.add_parser("cleanup")
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
-    args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
+    args = parser.parse_args(argv)
+    tools_root = Path(__file__).resolve().parents[2]
+    repo_root = args.worktree.resolve() if args.worktree else tools_root
+    if args.worktree and not (repo_root / "Easydict.xcodeproj").is_dir():
+        return _err("Expected an Easydict worktree.")
     queue = UI_QUEUE_PATH
 
     def quiet() -> bool:
@@ -445,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         if os.getenv("EASYDICT_QUIET_HOURS") == "1":
             return True
         if os.getenv("EASYDICT_MAINTENANCE") == "1":
-            policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
+            policy = tools_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
             if policy.is_file():
                 import runpy
                 return runpy.run_path(str(policy))["task_mode"]() == "quiet"
@@ -483,7 +488,10 @@ def main(argv: list[str] | None = None) -> int:
                 # Keep the FIFO ticket, but let other sessions inspect and join the queue.
                 fcntl.flock(handle, fcntl.LOCK_UN)
                 print("No current local Debug product. Building before launch.", flush=True)
-                result = subprocess.run([str(repo_root / ".agents/scripts/xcode-build.sh"), "build"], cwd=repo_root)
+                result = subprocess.run(
+                    [str(tools_root / ".agents/scripts/xcode-build.sh"), "--worktree", str(repo_root), "build"],
+                    cwd=repo_root,
+                )
                 if result.returncode:
                     return result.returncode
                 fcntl.flock(handle, fcntl.LOCK_EX)
