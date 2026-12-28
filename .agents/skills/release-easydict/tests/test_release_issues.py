@@ -64,6 +64,53 @@ class ReleaseIssuesTests(unittest.TestCase):
         comments.append({"author": "tisfeng", "body": old.replace("Beta", "正式版") + "无需开启 Beta 更新。"})
         self.assertTrue(find("stable"))
 
+    def test_only_reviewed_pre_release_reopen_can_close(self):
+        repo, version = "tisfeng/Easydict", "2.31.0"
+        url = f"https://github.com/{repo}/issues/1#issuecomment-7"
+        merged, reopened, explained, published = [f"2026-12-2{day}T00:00:00Z" for day in range(4)]
+        pr = dict(number=10, title="Fix crash", body="## Linked Issues\n#1", mergedAt=merged,
+                  commits=[{"oid": "abc"}], author={"login": "alice"})
+        note = dict(author="easydict-bot[bot]", author_type="Bot", url=url, created_at=explained,
+                    updated_at=explained, body="提前关闭，已重开等待发布。<!-- maintainer-inbox:review -->")
+        issue = dict(number=1, state="open", state_reason="reopened", labels=[issues.FIXED_IN_NEXT_RELEASE],
+                     comments=[note], transitions=[
+                         dict(id=1, event="closed", at=merged, commit="abc"),
+                         dict(id=2, event="reopened", at=reopened, actor="tisfeng")])
+        cands = issues.build_candidates(repo, version, [pr], issue_loader=lambda *_: deepcopy(issue))
+        decision = dict(issue_number=1, source_prs=[10], resolution="resolved", outcome="fixed",
+                        reason="Commit closed the issue before release", language="zh-Hans",
+                        associations=[dict(pr_number=10, relationship="fixes",
+                                           evidence=[dict(url=url, summary="Crash fixed")])])
+        decisions = dict(schema_version=3, source_sha256=cands["source_sha256"], decisions=[decision])
+        release = dict(channel="beta", url=f"https://github.com/{repo}/releases/tag/{version}", published_at=published)
+
+        def plan(**changes):
+            return issues.build_plan(cands, decisions, release, issue_loader=lambda *_: dict(issue, **changes))["items"][0]
+
+        self.assertFalse(plan()["close_needed"])
+        decision["premature_reopen_comment"] = url
+        self.assertTrue(plan()["close_needed"])
+        receipt = dict(author=note["author"], author_type="Bot", created_at=published, updated_at=published,
+                       body=issues.marker_for(version, "issue", 1, "beta"))
+        retry = plan(comments=[note, receipt])
+        self.assertTrue(retry["close_needed"])
+        self.assertFalse(retry["comment_needed"])
+        report = dict(author="tisfeng", created_at=published, updated_at=published,
+                      body=f"{version} Beta 仍可复现 {release['url']}")
+        translation = dict(author="issues-translate-bot[bot]", author_type="Bot", updated_at=published,
+                           body="<!-- issues-translate-action:issue-comment:7 -->")
+        self.assertTrue(plan(comments=[note, translation])["close_needed"])
+        for change in (dict(comments=[note, report]), dict(comments=[note, dict(translation, body="CI failed")]),
+                       dict(labels=[]), dict(comments=[dict(note, body="Still broken")]),
+                       dict(comments=[note, receipt, dict(author="alice", updated_at=published)]),
+                       dict(transitions=issue["transitions"] * 2)):
+            with self.subTest(change=change):
+                self.assertFalse(plan(**change)["close_needed"])
+        self.assertTrue(issues.protect_reopen(cands, decision, issue, release, required_receipt=url))
+        for timestamp in (None, reopened):
+            release["published_at"] = timestamp
+            self.assertFalse(plan()["close_needed"])
+
     @patch.object(issues, "latest_issue_transition", return_value=10)
     def test_collection_validation_summary_and_idempotent_execute(self, transition) -> None:
         prs = [
@@ -157,7 +204,7 @@ class ReleaseIssuesTests(unittest.TestCase):
                                 comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "c12"}],
                                 issue_closer=fake_close)
             self.assertEqual(closed, [])
-            self.assertIn("发布关闭后曾被人工重开", sum_p.read_text(encoding="utf-8"))
+            self.assertIn("重开保护生效", sum_p.read_text(encoding="utf-8"))
             # A successful server-side close can time out before local acknowledgement.
             def timeout_after_close(repo, num):
                 fake_close(repo, num)

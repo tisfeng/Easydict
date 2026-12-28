@@ -150,10 +150,10 @@ struct ActionManagerTests {
             ollama.endpointKey.name,
         ]
         let defaultOllamaKeys = [
-            serivceConfigurationKey(.model, serviceType: .ollama, id: "", defaultValue: "").name,
-            serivceConfigurationKey(.supportedModels, serviceType: .ollama, id: "", defaultValue: "").name,
-            serivceConfigurationKey(.validModels, serviceType: .ollama, id: "", defaultValue: [String]()).name,
-            serivceConfigurationKey(.endpoint, serviceType: .ollama, id: "", defaultValue: "").name,
+            serviceConfigurationKey(.model, serviceType: .ollama, id: "", defaultValue: "").name,
+            serviceConfigurationKey(.supportedModels, serviceType: .ollama, id: "", defaultValue: "").name,
+            serviceConfigurationKey(.validModels, serviceType: .ollama, id: "", defaultValue: [String]()).name,
+            serviceConfigurationKey(.endpoint, serviceType: .ollama, id: "", defaultValue: "").name,
         ]
         let defaultSnapshots = Dictionary(
             uniqueKeysWithValues: defaultOllamaKeys.map { ($0, persistedValue(for: $0, in: domainName)) }
@@ -228,9 +228,11 @@ struct ActionManagerTests {
     @Test("Converts Simplified Chinese output to Traditional Chinese for providers requiring auto-conversion")
     func convertsTraditionalChineseForAutoConvertProviders() {
         let ali = AliService()
-        #expect(ali.autoConvertTraditionalChinese())
 
         let traditionalResult = QueryResult()
+        traditionalResult.from = .english
+        traditionalResult.to = .traditionalChinese
+        #expect(ali.autoConvertTraditionalChinese(for: traditionalResult))
         traditionalResult.translatedResults = ["翻译替换功能"]
         let converted = ActionManager.replacementText(
             from: traditionalResult,
@@ -239,7 +241,21 @@ struct ActionManagerTests {
         )
         #expect(converted == "翻譯替換功能")
 
+        let chineseResult = QueryResult()
+        chineseResult.from = .simplifiedChinese
+        chineseResult.to = .traditionalChinese
+        chineseResult.translatedResults = ["翻译替换功能"]
+        #expect(!ali.autoConvertTraditionalChinese(for: chineseResult))
+        let unchangedForChinesePair = ActionManager.replacementText(
+            from: chineseResult,
+            service: ali,
+            targetLanguage: .traditionalChinese
+        )
+        #expect(unchangedForChinesePair == "翻译替换功能")
+
         let simplifiedResult = QueryResult()
+        simplifiedResult.from = .english
+        simplifiedResult.to = .simplifiedChinese
         simplifiedResult.translatedResults = ["翻译替换功能"]
         let unchangedForSimplified = ActionManager.replacementText(
             from: simplifiedResult,
@@ -249,8 +265,10 @@ struct ActionManagerTests {
         #expect(unchangedForSimplified == "翻译替换功能")
 
         let google = GoogleService()
-        #expect(!google.autoConvertTraditionalChinese())
         let nonAutoConvertResult = QueryResult()
+        nonAutoConvertResult.from = .english
+        nonAutoConvertResult.to = .traditionalChinese
+        #expect(!google.autoConvertTraditionalChinese(for: nonAutoConvertResult))
         nonAutoConvertResult.translatedResults = ["翻译替换功能"]
         let unchangedForGoogle = ActionManager.replacementText(
             from: nonAutoConvertResult,
@@ -269,24 +287,39 @@ struct ActionManagerTests {
         youdao.queryModel.userSourceLanguage = .auto
         youdao.queryModel.userTargetLanguage = .simplifiedChinese
         #expect(youdao.queryModel.detectedLanguage == .auto)
-        #expect(youdao.youdaoDictForeignLanguage(youdao.queryModel) == nil)
+        #expect(
+            youdao.dictionaryLanguage(
+                from: youdao.queryModel.queryFromLanguage,
+                to: youdao.queryModel.queryTargetLanguage
+            ) == nil
+        )
 
-        let queryModel = try await DetectManager().detectText("Good morning, world.")
+        let queryModel = try await LanguageDetector().detectText("Good morning, world.")
         await MainActor.run {}
         queryModel.userSourceLanguage = .auto
         queryModel.userTargetLanguage = .simplifiedChinese
         youdao.queryModel = queryModel
         #expect(queryModel.userSourceLanguage == .auto)
         #expect(queryModel.detectedLanguage == .english)
-        #expect(youdao.youdaoDictForeignLanguage(youdao.queryModel) == "en")
+        #expect(
+            youdao.dictionaryLanguage(
+                from: youdao.queryModel.queryFromLanguage,
+                to: youdao.queryModel.queryTargetLanguage
+            ) == "en"
+        )
 
-        let savedSourceQueryModel = try await DetectManager().detectText("Good morning, world.")
+        let savedSourceQueryModel = try await LanguageDetector().detectText("Good morning, world.")
         await MainActor.run {}
         savedSourceQueryModel.userSourceLanguage = .german
         savedSourceQueryModel.userTargetLanguage = .simplifiedChinese
         #expect(savedSourceQueryModel.queryFromLanguage == .german)
         #expect(savedSourceQueryModel.queryTargetLanguage == .simplifiedChinese)
-        #expect(youdao.youdaoDictForeignLanguage(savedSourceQueryModel) == nil)
+        #expect(
+            youdao.dictionaryLanguage(
+                from: savedSourceQueryModel.queryFromLanguage,
+                to: savedSourceQueryModel.queryTargetLanguage
+            ) == nil
+        )
 
         let request = TranslationRequest(
             text: "Good morning, world.",
@@ -299,7 +332,12 @@ struct ActionManagerTests {
         youdao.queryModel = savedSourceQueryModel
         #expect(savedSourceQueryModel.queryFromLanguage == .english)
         #expect(savedSourceQueryModel.queryTargetLanguage == .simplifiedChinese)
-        #expect(youdao.youdaoDictForeignLanguage(youdao.queryModel) == "en")
+        #expect(
+            youdao.dictionaryLanguage(
+                from: youdao.queryModel.queryFromLanguage,
+                to: youdao.queryModel.queryTargetLanguage
+            ) == "en"
+        )
     }
 
     // MARK: Private

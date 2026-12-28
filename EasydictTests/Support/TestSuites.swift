@@ -30,7 +30,4 @@ extension Tag {
 
     /// Tests that require developer credentials, an installed CLI, or external local files.
     @Tag static var requiresLocalEnvironment: Self
-
-    /// Performance tests: execution speed or memory benchmarks.
-    @Tag static var performance: Self
 }

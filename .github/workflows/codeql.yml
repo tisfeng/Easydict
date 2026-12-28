@@ -49,7 +49,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/swift-package-sources
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode_version }}-${{ hashFiles('Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
             swiftpm-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode_version }}-
 
@@ -78,7 +78,7 @@ jobs:
         # docs/histories/2026-09/2026-09-25-codeql-swiftpm-manifest-sandbox.md.
         run: |
           xcodebuild build \
-            -workspace Easydict.xcworkspace \
+            -project Easydict.xcodeproj \
             -scheme Easydict \
             -configuration Debug \
             -destination "generic/platform=macOS" \

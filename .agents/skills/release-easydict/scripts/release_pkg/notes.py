@@ -16,9 +16,10 @@ import sys
 import tempfile
 from typing import Any
 from .core import (
+    CHANGELOG_DIR,
     DEFAULT_REPOSITORY, VERSION_RE, ReleaseError,
     atomic_write_json, file_lock, read_json_object, require_idle_publication,
-    resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
+    resolve_lock_root, version_is_greater, sha256_text, validate_remote_url_matches_repository,
 )
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
 ENTRY_PATTERN = re.compile(r"^(?P<bullet>(?:\s*[*+-]\s+)?)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
@@ -56,7 +57,7 @@ TRAILING_URL_PUNCT = ".,;:!?]}"
 class ReleaseNotesError(ReleaseError):
     """Raised when canonical release notes validation or verification fails."""
 
-class ReleaseContentError(RuntimeError):
+class ReleaseContentError(ReleaseError):
     """Raised when release content or PR policy validation fails."""
 
 class NotesSyncError(RuntimeError):
@@ -282,6 +283,57 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
         _validate_screenshots(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
+_LAYOUT = (
+    ("⚠️ Before You Upgrade", "⚠️ 升级须知"),
+    ("✨ Main Updates", "✨ 主要更新"),
+    ("🛠 Improvements and Fixes", "🛠 其他改进与修复"),
+    ("💡 Recent Highlights", "💡 近期值得关注的更新"),
+    ("👋 New Contributors", "👋 新贡献者"),
+)
+
+
+def validate_layout(text: str, version: str, repo: str) -> list[str]:
+    """Validate new notes at authoring time. Keep historical rendering independent."""
+    sections = parse_notes_sections(text, require_bilingual=True)
+    signatures = []
+    base = re.escape(f"https://github.com/{repo}")
+    for i, lang in enumerate(("en", "zh")):
+        lines = sections[lang].splitlines()
+        footer = ("**Full Changelog**: ", "**完整更新日志**：")[i]
+        link = re.fullmatch(re.escape(footer) + r"\[(\d+\.\d+\.\d+)\.\.\." + re.escape(version)
+                            + r"\]\(" + base + r"/compare/\1\.\.\." + re.escape(version) + r"\)", lines[-1])
+        if not link or sum(line.startswith(footer) for line in lines) != 1:
+            raise ReleaseNotesError(f"{lang}: missing or invalid full changelog")
+        headings = ["## " + pair[i] for pair in _LAYOUT]
+        groups: dict[int, list[str]] = {-1: []}
+        fenced = False
+        for line in lines[1:-1]:
+            line = line.strip()
+            if line.startswith("```"):
+                fenced = not fenced
+            if not fenced and line.startswith("## "):
+                if line not in headings or headings.index(line) <= max(groups):
+                    raise ReleaseNotesError(f"{lang}: unexpected or out-of-order section {line}")
+                groups[headings.index(line)] = []
+            elif line:
+                groups[max(groups)].append(line)
+        if fenced or 1 not in groups or not all(groups.values()) or groups[-1][0].startswith(("* ", "- ", "#")):
+            raise ReleaseNotesError(f"{lang}: expected introduction and nonempty ordered sections")
+        versions = []
+        for row in groups.get(3, []):
+            match = re.fullmatch(r"\* \[(\d+\.\d+\.\d+)\]\(" + base + r"/releases/tag/\1\) — \S.*", row)
+            if not match or not version_is_greater(versions[-1] if versions else version, match[1]):
+                raise ReleaseNotesError(f"{lang}: invalid or repeated highlight: {row}")
+            versions.append(match[1])
+        if versions and not 2 <= len(versions) <= 4:
+            raise ReleaseNotesError("expected 2–4 recent highlights")
+        signatures.append((list(groups), versions, link[1]))
+    if signatures[0] != signatures[1]:
+        raise ReleaseNotesError("bilingual sections, highlights or comparison versions differ")
+    parse_release_notes_entries(text, repo)
+    return signatures[0][1]
+
+
 def render_appcast_descriptions(text: str, release_url: str, *, require_bilingual: bool = False) -> list[tuple[str | None, str]]:
     parsed = parse_notes_sections(text, require_bilingual=require_bilingual)
     if parsed["mode"] == "legacy":
@@ -314,7 +366,7 @@ def notes_metadata(path: Path, version: str, *, repo: str = DEFAULT_REPOSITORY, 
     notes = read_notes(path, version)
     descs = render_appcast_descriptions(notes, f"https://github.com/{repo}/releases/tag/{version}", require_bilingual=require_bilingual)
     meta: dict[str, Any] = {
-        "schema_version": 1, "version": version, "path": f"changelog/{version}.md",
+        "schema_version": 1, "version": version, "path": f"{CHANGELOG_DIR}/{version}.md",
         "markdown_sha256": notes_sha256(notes), "renderer": renderer_identity(), "html_sha256": descriptions_sha256(descs),
     }
     if len(descs) > 1 or descs[0][0] is not None:
@@ -546,7 +598,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     if not VERSION_RE.fullmatch(version):
         raise NotesSyncError("invalid version")
     root = (source_root or Path.cwd()).resolve()
-    nfile = notes_file or (root / f"changelog/{version}.md")
+    nfile = notes_file or (root / f"{CHANGELOG_DIR}/{version}.md")
     notes_text = read_notes(nfile, version)
     sections = parse_notes_sections(notes_text)
     if sections["mode"] == "bilingual":
@@ -671,6 +723,8 @@ def notes_cli(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.command == "validate":
+            if a.require_bilingual and VERSION_RE.fullmatch(a.version) and version_is_greater(a.version, "2.30.0"):
+                validate_layout(read_notes(a.file, a.version), a.version, a.repo)
             print(json.dumps(notes_metadata(a.file, a.version, repo=a.repo, require_bilingual=a.require_bilingual), sort_keys=True))
         elif a.command == "render":
             notes_text = read_notes(a.file, a.version)
