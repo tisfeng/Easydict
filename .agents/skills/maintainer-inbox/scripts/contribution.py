@@ -7,25 +7,30 @@ import inbox as core
 
 def contributor(source, credit):
     # The maintainer decides which suggestions were adopted and checks for opt-outs.
-    review = credit.get("review")
-    if review and source["kind"] == "pullRequest" and not credit.get("consent"):
-        notes = source["reviews"] + source["comments"] + [
-            c for thread in source["reviewThreads"] for c in thread["comments"]]
-        url = review
-    elif not review and credit.get("consent"):
-        notes = source["comments"]
-        url = credit["consent"]
-    else:
-        raise ValueError("Expected an adopted review or source author consent")
+    # Keep accepting existing review and consent evidence from pending operations.
+    keys = [key for key in ("contribution", "review", "consent") if credit.get(key)]
+    if len(keys) != 1:
+        raise ValueError("Expected one adopted contribution URL")
+    kind = keys[0]
+    url = credit[kind]
+    notes = list(source["comments"])
+    if kind == "contribution":
+        notes.append(source)
+    if kind != "consent" and source["kind"] == "pullRequest":
+        notes.extend(source["reviews"])
+        notes.extend(c for thread in source["reviewThreads"] for c in thread["comments"])
+    elif kind == "review":
+        raise ValueError("Expected a pull request review")
     for note in notes:
         actor = note.get("author") or {}
         if (note.get("url") == url and actor.get("__typename") == "User"
                 and note.get("state") not in ("DISMISSED", "PENDING")
-                and (note.get("body") or "").strip() and not core._is_noise_bot_comment(note)):
+                and (note is source or (note.get("body") or "").strip())
+                and not core._is_noise_bot_comment(note)):
             login = actor.get("login")
-            if login and (review or login == (source.get("author") or {}).get("login")):
+            if login and (kind != "consent" or login == (source.get("author") or {}).get("login")):
                 return login
-    raise ValueError("Check contributor identity and review or consent")
+    raise ValueError("Check contributor identity and contribution URL")
 
 
 def prepare(db, evidence):
