@@ -246,8 +246,7 @@ final class OCRController {
     // MARK: Private
 
     private static var configuredServiceIDs: Set<String> {
-        let storage = ServiceStore.shared
-        return Set([QueryWindowType.fixed, .main, .mini].flatMap { storage.allServiceTypes($0) })
+        Set(ServiceStore.shared.serviceIDsAcrossWindows())
     }
 
     // MARK: - Private Properties
