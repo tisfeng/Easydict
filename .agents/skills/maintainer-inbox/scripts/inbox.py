@@ -682,6 +682,11 @@ def awaiting_pr(db, item):
                 and kv_get(db, f"prHandoff:{n}", {}).get("target") == AWAITING_PR))
 
 
+def verification_needs_decision(item, decision):
+    return item["kind"] == "pullRequest" and (
+        bool(decision.get("pending_manual")) or "needs decision" in classification(item)[0])
+
+
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
@@ -698,9 +703,11 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                 continue
         elif kv_get(db, f"qualityWarning:{n}") or (state == "author" and not wake):
             continue
-        if latest_decision(db, n).get("progress") == "pending":
+        decision = latest_decision(db, n)
+        if decision.get("progress") == "pending":
             continue
-        if not include_blocked and not retry_due(kv_get(db, f"uiPending:{n}")):
+        if not include_blocked and (verification_needs_decision(item, decision)
+                                    or not retry_due(kv_get(db, f"uiPending:{n}"))):
             continue
         if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
             yield n
