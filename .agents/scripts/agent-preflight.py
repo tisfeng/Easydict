@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, unicodedata
+import argparse, json, os, re, shutil, subprocess, sys, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -280,17 +280,15 @@ def check_markdown_links(repo_root: Path, paths: list[Path]) -> tuple[str, list[
     return ("FAIL" if errors else "PASS"), errors
 
 
-def _checkout_dir_name(repo_root: Path) -> str:
-    resolved = str(repo_root.resolve())
-    home = (os.environ.get("HOME") or str(Path.home())).rstrip("/") + "/"
-    slug = (resolved[len(home):] if resolved.startswith(home) else resolved.lstrip("/")).lstrip(".")
-    return f"{re.sub(r'[^A-Za-z0-9._-]', '_', slug)[:64]}-{hashlib.sha256(os.fsencode(resolved)).hexdigest()[:12]}"
-
-
 def find_swiftlint_binary(repo_root: Path) -> Path | None:
     if (env_bin := os.environ.get("SWIFTLINT_BIN")) and (p := Path(env_bin)).is_file() and os.access(p, os.X_OK):
         return p
-    current_dd = Path(os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH") or (Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent" / _checkout_dir_name(repo_root)))
+    if override := os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH"):
+        current_dd = Path(override)
+    else:
+        from xcode_packages import checkout_dir_name
+
+        current_dd = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent" / checkout_dir_name(repo_root)
     if (wt_bin := current_dd / SWIFTLINT_REL_PATH).is_file() and os.access(wt_bin, os.X_OK):
         return wt_bin
     if which_bin := shutil.which("swiftlint"):

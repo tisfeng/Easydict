@@ -38,7 +38,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 截图 OCR 与朗读
 
-- **OCR**：默认使用 Apple Vision OCR（同时支持提取二维码），可在“设置 → 截图”启用有道回退，或切换为支持图片的 OpenAI / Codex 模型（公式会保留为可编辑 LaTeX）。
+- **OCR**：默认由 Apple Vision 在本机识别文字和二维码。要提取可编辑的 LaTeX 公式，可在“设置 → 截图”选择已配置的识图服务，例如 OpenAI、Codex、Claude、Gemini、DeepSeek 或自定义 OpenAI。请选用支持图片输入的模型。远程服务会收到你的截图。
 - **朗读（TTS）**：支持 Apple、百度、Bing、Google 和有道，可在 TTS 设置中切换默认语音与自动朗读。
 
 ## 配置服务

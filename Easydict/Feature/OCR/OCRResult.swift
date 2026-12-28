@@ -10,10 +10,9 @@ import Foundation
 
 // MARK: - OCRText
 
-/// Per-line source and translation as returned by bilingual OCR providers.
+/// A line of recognized text.
 public final class OCRText {
     var text = ""
-    var translatedText: String?
 }
 
 // MARK: - OCRResult
