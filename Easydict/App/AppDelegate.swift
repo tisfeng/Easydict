@@ -31,6 +31,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
+        // Activating the app can change the key window before the title bar posts openSettings.
+        NotificationCenter.default.publisher(for: NSMenu.willSendActionNotification)
+            .sink { [weak self] notification in
+                let item = notification.userInfo?["MenuItem"] as? NSMenuItem
+                self?.menuTitleBar = item?.target as? QueryTitleBar
+            }
+            .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: .openSettings)
+            .sink { [weak self] _ in
+                let source = self?.menuTitleBar?.window as? QueryWindow
+                ServiceSettingsContext.shared.miniRequestID = source?.windowType == .mini ? UUID() : nil
+            }
+            .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .sink { notification in
+                guard let window = notification.object as? NSWindow,
+                      window.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" else { return }
+                ServiceSettingsContext.shared.miniRequestID = nil
+            }
+            .store(in: &subscriptions)
         NSApp.appearance = AppConfiguration.shared.appearance.appKitAppearance
         NotificationCenter.default.publisher(for: .vocabularyNotebookWriteFailed)
             .receive(on: DispatchQueue.main)
@@ -57,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Private
 
+    private weak var menuTitleBar: QueryTitleBar?
     private var subscriptions = Set<AnyCancellable>()
 
     @objc

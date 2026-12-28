@@ -18,10 +18,17 @@ import Testing
 struct ServiceTabAdditionTests {
     // MARK: Internal
 
-    @Test("Mini window services are available independently of selection preferences")
+    @Test("A URL-only mini window is configurable for the current settings visit")
     func miniWindowServices() {
-        #expect(ServiceTabViewModel.visibleWindowTypes(hideMainWindow: true) == [.fixed, .mini])
-        #expect(ServiceTabViewModel.visibleWindowTypes(hideMainWindow: false) == [.fixed, .mini, .main])
+        let model = ServiceTabViewModel()
+        for fromMini in [false, true, false] {
+            let types = ServiceTabViewModel.visibleWindowTypes(
+                hideMainWindow: true, mouseWindowType: .fixed, shortcutWindowType: .fixed, openedFromMini: fromMini
+            )
+            model.syncVisibleWindowTypes(types, selectMini: fromMini)
+            #expect(types == (fromMini ? [.fixed, .mini] : [.fixed]))
+            #expect(model.windowType == (fromMini ? .mini : .fixed))
+        }
     }
 
     @Test("Number unnamed OpenAI instances across windows and preserve surviving numbers")

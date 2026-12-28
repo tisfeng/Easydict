@@ -6,9 +6,17 @@
 
 当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在普通 PR 分诊前先运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
 
-- **放行渠道**：写权限账号、`allow` 白名单用户 ID、开放 Issue 上维护者添加的 `PR invited` 标签，或维护者独立评论指令（Issue 下 `/invite` / `/invite @login` / `/revoke`；PR 下 `/accept`）。邀请绑定 Issue 与数字用户 ID，有效 30 天。
+- **放行渠道**：写权限账号、`allow` 白名单用户 ID、开放 Issue 上仓库所有者直接添加的 `PR invited` 标签，或有写权限的维护者指令。邀请绑定 Issue 与数字用户 ID，有效 30 天。
+- **邀请指令**：在 Issue 评论中单独一行写 `/invite`（原帖作者）或 `/invite @login`（指定用户），前后可有说明。引用、代码块和行内代码中的示例不生效。每条评论只写一条指令。说明中再次提及 `/invite` 时请用反引号包住示例，普通文本或链接里重复出现该字符串会拒绝邀请。引用后请空一行，再写邀请，避免被 Markdown 解析为引用续行。Issue 的 `/revoke`、`/revoke @login` 和 PR 的 `/accept` 仍须独占整条评论。
 - **执行协议**：对到期 `pending` 项先传 `number` 预览（`invite`/`revoke`/`admit`/`close`/`restore`），核对后传 `approved` token 执行并回读。`PR admitted` 为辅助放行标记，不自动清理。
 - **关闭初评**：对 `assess` 列表读取正文与 diff（不运行外部代码），调用 `flow` `pr-assess` 标记 `ordinary` / `review` / `urgent`，供晚报汇总。
+
+### 邀请后的 Issue 交接
+
+- 复用已核验邀请回执。主状态 `awaiting PR` 表示等待贡献者提交，不授予权限，不替代 `PR invited`。权限仍由 `prGrant`、`prUsed` 和原始指令的 30 天期限决定。
+- 每次处理 `pr-admission` 后重读 `prInvitations`，包括历史记录和已准入 PR 关联的 Issue。同号后续预览出现 `plan.target` 时，核对贡献者、期限、关联与标签差量，再用同一入口传 `approved` 执行。手动对账用 `flow` 的 `{"op":"invitation-state","number":N}` 预览并传令牌确认。写入中断先刷新，按剩余差量重试，不重发邀请。交接只改主状态和移除待实测标签，保留类型、优先级、Assignee 及调查证据。
+- 等待期间继续接收事件、答疑、检查 PR 与到期情况，不催促，不自动重复开发、实测或另开 PR。人工直接指定的任务照常执行。遇在途任务、保护或已有不明确的关联，先核实进度，不覆盖或抢占。
+- 关联 PR 获准后切换 `in progress`，合并后沿用原有修复核实及发布流程。未合并关闭、撤销或到期后回到 `needs triage` 重新判断，不重放旧实测。仍有其他有效邀请则继续等待。贡献者明确放弃时经人工或当轮维护者代理核实，预览和执行均附 `decline`（该贡献者的原评论 URL）及 `reason`，只结束对应等待，不代发撤权指令。普通评论、翻译及推测均不能触发放弃。
 
 ## 2. 分支更新与冲突修复
 

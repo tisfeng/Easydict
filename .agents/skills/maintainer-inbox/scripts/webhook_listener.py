@@ -37,6 +37,8 @@ MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时�
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
+           "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
+           "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
            "按 PR 流程推进 status 的 conflictReady，复核旧限制，记录实际进度或当前阻塞。无待办时静默结束。")
 
 
@@ -168,6 +170,8 @@ def gmail_due(db, now):
 
 
 def due(db, now):
+    if kv_get(db, "prInvitationPending"):
+        return True
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
     if mode(local) == "normal" and any(verification_candidates(db)):
         return True
@@ -262,7 +266,10 @@ def dispatch(config):
         elif pending and not pending.get("completed"):
             print("Event dispatch waiting: webhook batch settling", flush=True)
             return None
-        elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0) or not due(db, now):
+        elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
+            return None
+        # One initial patrol indexes historical commands on upgrade.
+        elif kv_get(db, "prInvitationPending") is not None and not due(db, now):
             return None
         # Only a completed patrol clears the reservation before its retry deadline.
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)

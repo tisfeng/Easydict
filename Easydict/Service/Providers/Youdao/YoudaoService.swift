@@ -7,11 +7,11 @@
 //
 
 import Alamofire
-import AppKit
 import CryptoKit
 import CryptoSwift
 import Defaults
 import Foundation
+import SwiftUI
 
 // MARK: - Constants
 
@@ -75,6 +75,11 @@ class YoudaoService: QueryService {
 
     override func name() -> String {
         NSLocalizedString("service.youdao.name", comment: "")
+    }
+
+    /// Returns the toggles for the optional sections of Youdao word results.
+    override func configurationListItems() -> Any? {
+        YoudaoDictionaryConfigurationView()
     }
 
     override func intelligentQueryTextType() -> QueryTextType {
@@ -199,33 +204,6 @@ class YoudaoService: QueryService {
         return super.getTTSLanguageCode(language, accent: accent)
     }
 
-    /// Perform OCR using Youdao service.
-    override func ocr(
-        _ image: NSImage,
-        from: TranslationLanguage,
-        to: TranslationLanguage
-    ) async throws
-        -> OCRResult? {
-        try await ocr(image: image, from: from, to: to)
-    }
-
-    /// Perform OCR and translation using Youdao service.
-    override func ocrAndTranslate(
-        _ image: NSImage,
-        from: TranslationLanguage,
-        to: TranslationLanguage,
-        ocrSuccess: @escaping (OCRResult, Bool) -> ()
-    ) async throws
-        -> (OCRResult?, QueryResult?) {
-        let result = try await ocrAndTranslate(
-            image: image,
-            from: from,
-            to: to,
-            ocrSuccess: ocrSuccess
-        )
-        return (result.ocrResult, result.queryResult)
-    }
-
     // MARK: Private
 
     /// Follows the Youdao web translation API used by this service.
@@ -248,4 +226,27 @@ class YoudaoService: QueryService {
         .indonesian: "id",
         .vietnamese: "vi",
     ]
+}
+
+// MARK: - YoudaoDictionaryConfigurationView
+
+/// Toggles for the Collins and example sentence sections of Youdao word results.
+private struct YoudaoDictionaryConfigurationView: View {
+    // MARK: Internal
+
+    var body: some View {
+        Section {
+            Toggle("service.configuration.youdao.show_collins.title", isOn: $showCollins)
+            Toggle("service.configuration.youdao.show_examples.title", isOn: $showExampleSentences)
+        } header: {
+            Text("service.youdao.name")
+        } footer: {
+            Text("service.configuration.youdao.sections.footer")
+        }
+    }
+
+    // MARK: Private
+
+    @Default(.youdaoShowCollins) private var showCollins
+    @Default(.youdaoShowExampleSentences) private var showExampleSentences
 }

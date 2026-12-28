@@ -8,6 +8,7 @@
 
 import AppKit
 import Combine
+import Defaults
 
 /// Connects AppKit actions to a single window session. Services and row measurements
 /// are owned by QueryResults and QueryTable respectively.
@@ -216,6 +217,14 @@ final class QueryViewController: NSViewController {
                 reload()
             }.store(in: &subscriptions)
         }
+        Defaults.publisher(keys: [.youdaoShowCollins, .youdaoShowExampleSentences], options: [])
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                for row in session.results.rows where row.service.serviceType() == .youdao {
+                    table.refresh(row, growth: .none)
+                }
+            }.store(in: &subscriptions)
         center.publisher(for: .maxWindowHeightSettingsChanged).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.layout.schedule() }.store(in: &subscriptions)
         center.publisher(for: .serviceHasUpdated).receive(on: DispatchQueue.main)

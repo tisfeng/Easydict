@@ -12,7 +12,7 @@ import Foundation
 struct WordEntry: Equatable {
     // MARK: Lifecycle
 
-    init(_ word: DictionaryEntry) {
+    init(_ word: DictionaryEntry, sections: YoudaoSections?) {
         var lines = (word.phonetics ?? []).map(Line.pronunciation)
         if let tags = word.tags?.filter({ !$0.isEmpty }), !tags.isEmpty {
             lines.append(.tags(tags))
@@ -43,6 +43,19 @@ struct WordEntry: Equatable {
         if let etymology = word.etymology, !etymology.isEmpty {
             lines.append(.etymology(etymology))
         }
+        if let senses = sections?.visibleCollinsSenses, !senses.isEmpty {
+            lines.append(.sectionHeading(DictionaryRichText.collinsTitle(star: sections?.collinsStar ?? 0)))
+            for (index, sense) in senses.enumerated() {
+                lines.append(.richText(DictionaryRichText.collinsSense(sense, number: index + 1)))
+            }
+        }
+        if let examples = sections?.visibleExampleSentences, !examples.isEmpty {
+            let title = NSLocalizedString("youdao.examples.title", comment: "")
+            lines.append(.sectionHeading(NSAttributedString(string: title)))
+            for (index, example) in examples.enumerated() {
+                lines.append(.richText(DictionaryRichText.exampleSentence(example, number: index + 1)))
+            }
+        }
         self.lines = lines
     }
 
@@ -57,6 +70,8 @@ struct WordEntry: Equatable {
         case related(part: String, words: [String])
         case phrase(part: String?, word: String, meaning: String)
         case etymology(String)
+        case sectionHeading(NSAttributedString)
+        case richText(NSAttributedString)
     }
 
     let lines: [Line]

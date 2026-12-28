@@ -72,7 +72,7 @@ struct AddServiceSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 720, height: 600)
+        .settingsSheetFrame(width: .wide, height: 600)
     }
 
     // MARK: Private
@@ -84,7 +84,7 @@ struct AddServiceSheet: View {
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
     private var gridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+        [GridItem(.adaptive(minimum: 144), spacing: 12)]
     }
 
     private var selectedServiceItems: [ServiceListItem] {

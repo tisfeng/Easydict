@@ -4,7 +4,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 安装
 
-支持 macOS 13.0 及以上（macOS 11/12 可使用旧版 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)）。
+支持 macOS 14 及以上版本。macOS 13 用户请下载 [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0)，macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
 
 - **Homebrew（推荐）**：`brew install --cask easydict`
 - **手动安装**：从 [GitHub Releases](https://github.com/tisfeng/Easydict/releases) 下载最新版本。
@@ -50,7 +50,7 @@ Return 查询和 Shift + Return 换行是查询输入框的内置操作。
 
 ## 截图 OCR 与朗读
 
-- **OCR**：默认使用 Apple Vision OCR（同时支持提取二维码），可在“设置 → 截图”启用有道回退，或切换为支持图片的 OpenAI / Codex 模型（公式会保留为可编辑 LaTeX）。
+- **OCR**：默认使用 Apple Vision 在本机识别文字和二维码。在“设置 → 截图”中，可从已配置的服务中选择支持图片输入的模型，例如 OpenAI、Codex、Claude、Gemini、DeepSeek 或自定义 OpenAI 服务中的模型。使用远程服务时，截图会发送给该服务。模型可将公式识别为可编辑的 LaTeX。
 - **朗读（TTS）**：支持 Apple、百度、Bing、Google 和有道，可在 TTS 设置中切换默认语音与自动朗读。
 
 静默截图 OCR 使用全局默认源语言。在翻译窗口的语言栏切换源语言时，全局默认值也会随之改变。如果 OCR 漏识别了文字，请在翻译窗口的语言栏将源语言切回“自动检测”，再截取同一区域。

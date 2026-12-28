@@ -33,7 +33,9 @@ struct ResultPresentation {
             && result.queryFromLanguage.isShortWord(result.queryText)
         let partial = result.isCombinedOCRFailure && canPlay
         let failure = partial ? nil : error
-        let showTranslation = result.translatedResults?.isEmpty == false || error != nil
+        let entry = result.dictionaryEntry.map { WordEntry($0, sections: result.youdaoSections) }
+        let hiddenSections = result.youdaoSections != nil && entry?.lines.isEmpty == true
+        let showTranslation = result.translatedResults?.isEmpty == false || error != nil || hiddenSections
         let text = showTranslation ? failure ?? translation ?? NSLocalizedString(
             "query.no_results_found",
             comment: ""
@@ -50,7 +52,7 @@ struct ResultPresentation {
             markdown: failure == nil && row.markdown && (streaming || math),
             inset: result.isDictionaryDefinition ? 6 : 0,
             prompt: prompt,
-            entry: result.dictionaryEntry.map(WordEntry.init)
+            entry: hiddenSections ? nil : entry
         ))
     }
 

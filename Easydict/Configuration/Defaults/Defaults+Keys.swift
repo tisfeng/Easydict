@@ -149,7 +149,6 @@ extension Defaults.Keys {
     )
 
     static let enableBetaFeature = Key<Bool>("EZBetaFeatureKey", default: false)
-    static var enableYoudaoOCR = Key<Bool>("enableYoudaoOCR", default: false)
     static var enableCompatibilityReplace = Key<Bool>(
         "replaceWithTranslationInCompatibilityMode",
         default: false
@@ -173,6 +172,11 @@ extension Defaults.Keys {
     )
     static var enableVocabularyNotebook = Key<Bool>("enableVocabularyNotebook", default: false)
     static var vocabularyNotebookDirectory = Key<String>("vocabularyNotebookDirectory", default: "")
+
+    /// Shows Collins English-Chinese senses in Youdao dictionary results.
+    static let youdaoShowCollins = Key<Bool>("youdaoShowCollins", default: true)
+    /// Shows bilingual example sentences in Youdao dictionary results.
+    static let youdaoShowExampleSentences = Key<Bool>("youdaoShowExampleSentences", default: true)
 
     static var enableAppleOfflineTranslation = Key<Bool>(
         "enableAppleOfflineTranslation", default: false
