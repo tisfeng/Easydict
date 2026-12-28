@@ -2,6 +2,7 @@
 //  ResultCardView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -35,7 +36,7 @@ final class ResultCardView: NSView {
 
     // MARK: Internal
 
-    static let headerHeight: CGFloat = 30
+    static let headerHeight: CGFloat = 28
 
     override var isFlipped: Bool { true }
 

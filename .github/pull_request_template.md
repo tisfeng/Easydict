@@ -1,7 +1,7 @@
 > [!IMPORTANT]
-> **外部 PR 暂时实行邀请制，包括草稿。** 请先在 Issue 中讨论并获得维护者邀请，在下方「关联 Issue」填写编号。Bot 会自动关闭未经邀请的 PR。漏填时直接补全原描述，核验通过后会重新打开。
+> **外部 PR 暂时实行邀请制，包括草稿。** 请先在 Issue 中讨论并获得维护者邀请，在下方「关联 Issue 与 PR」填写编号。Bot 会自动关闭未经邀请的 PR。漏填时直接补全原描述，核验通过后会重新打开。
 >
-> **External PRs, including drafts, are temporarily by invitation only.** Wait for a maintainer’s invitation and include the issue number under “Linked Issues”. The bot closes uninvited PRs. If you forgot the link, edit this PR to have it checked again.
+> **External PRs, including drafts, are temporarily by invitation only.** Wait for a maintainer’s invitation and include the issue number under “Related Issues & PRs”. The bot closes uninvited PRs. If you forgot the link, edit this PR to have it checked again.
 
 > 新功能请先在 Issue 中讨论，尤其是新增控件、设置项或改变默认行为时。请阅读[贡献指南](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，确保理解并验证了所有改动。还不熟悉代码时，提交详细的 Issue 就很好。
 >
@@ -11,38 +11,50 @@
 >
 > If we use your approach in a rewrite, we’ll still invite you to be a co-author.
 
-## 背景 / Context
+## 为什么修改 / Why
 
-<!-- 为什么要改？新功能请说明谁会受益、对其他人有何影响，以及为何需要新增入口或改变默认行为。
-Why this change? For features, explain who benefits, how others are affected, and why any new controls or changes to defaults are needed. -->
+<!-- 用 1–3 句话说明问题、影响和目标。新功能请说明谁会受益、对其他人的影响，以及新增入口或改变默认行为的必要性。
+In 1–3 sentences, describe the problem, its impact, and your goal. For features, explain who benefits,
+how others are affected, and why any new controls or changes to defaults are needed. -->
 
-## 变更内容 / Changes
+## 主要变更 / Key Changes
 
-<!-- 请概述实际改动及其影响。 / Summarize the actual changes and their impact. -->
+<!-- 按重要性列出行为变化和兼容性风险，通常 1–3 条。
+List the most important behavior changes and compatibility risks first. Usually 1–3 bullets suffice. -->
 
-## 关联 Issue / Linked Issues
+## Agent 验证 / Agent Verification
+
+<!-- 未使用 Agent 可删除本节。概括核心结果、未解决的失败和影响合并的验证缺口，通常 1–3 条，最多 5 条。
+Delete this section if you did not use an agent. Summarize key results, unresolved failures, and gaps
+that affect the merge decision in 1–3 bullets (5 maximum). -->
+
+## 人工验证 / Manual Verification
+
+<!-- 简述人工验证结果或未验证的原因。待确认项用清单写明操作和预期。通常 1–3 条，最多 5 条，无需人工验证时可删除本节。
+Summarize manual checks or explain why you skipped them. Use a checklist with steps and expected
+results for pending checks. Aim for 1–3 items (5 maximum). Omit if no manual checks are needed. -->
+
+## 效果演示 / Demo
+
+<!-- 已有界面改动请并排展示同条件下的前后截图。新界面可附截图或录屏，可关闭的功能也请展示关闭状态。无可见变化可删除本节。
+For existing UI, show before and after screenshots side by side under the same conditions.
+For new UI, include a screenshot or recording. Show the disabled state when applicable.
+Omit this section if there are no visible changes. -->
+
+## 关联 Issue 与 PR / Related Issues & PRs
 
 <!--
-请填写邀请对应的 Issue。免邀且无关联时可留空。推荐一行一个，但不强制单一格式。
-支持 #<issue-number>、完整 Issue URL 和 owner/repo#<issue-number>。
-请勿使用 GitHub 自动关闭关键字，也不要通过 Development 侧栏建立自动关闭关联。
-关联的 Issue 将在包含本 PR 的版本发布后统一检查、通知和关闭。
+填写邀请对应的 Issue，免邀且无关联时可留空。可附相关 PR，简述每项关联。
+可用 Refs #<issue-number>、完整 Issue 链接或 owner/repo#<issue-number>。
+PR 标题、正文和提交信息中请勿使用 Closes、Fixes、Resolves 等关键词，也不要在 Development 侧栏设置自动关闭。
+合并后请勿手动关闭 Issue。包含该改动的正式版发布后，我们会自动关闭。
 
-Include the issue for your invitation. Only exempt authors may leave this blank. One issue per
-line is recommended, but no single format is required. Supported forms include
-#<issue-number>, full issue URLs, and owner/repo#<issue-number>. Do not use
-GitHub auto-closing keywords or the Development sidebar to create an
-auto-closing link. Associated issues will be checked, notified, and closed
-after a release containing this PR is published.
+Include the invitation issue. Leave blank only if exempt and no issue applies.
+Link related PRs if relevant and briefly explain each connection.
+Use Refs #<issue-number>, a full issue URL, or owner/repo#<issue-number>.
+Avoid Closes, Fixes, and Resolves in the PR title, description, and commit messages.
+Don’t set up automatic closure in the Development sidebar. Leave the issue open
+after merge. We’ll close it automatically once the change ships in a stable release.
 -->
 
 -
-
-## 验证 / Verification
-
-<!-- 请说明测试、人工验证或未执行验证的原因。 / Describe tests, manual checks, or why validation was not run. -->
-
-## 截图 / Screenshots
-
-<!-- 界面改动请附前后对比图。可关闭的功能也请展示关闭状态。无界面改动填 N/A。
-For UI changes, show before and after, including the disabled state if applicable. Otherwise enter N/A. -->

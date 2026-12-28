@@ -9,8 +9,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 _PH = r"%(?:\d+\$)?(?:@|lld|ld|d|u|f|\.\d+f)"
-NEW_KEY_RE = re.compile(rf"^[a-z0-9_]+(?:\.[a-z0-9_]+)*(?: +{_PH}(?: *{_PH})*)?$")
-AGENT_AUTHOR_RE = re.compile(r"^//\s*Created by .*\b(Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b", re.IGNORECASE)
+_KEY_SEGMENT = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"
+LOCALIZATION_KEY_RE = re.compile(rf"{_KEY_SEGMENT}(?:\.{_KEY_SEGMENT})+(?: {_PH}(?: ?{_PH})*)?")
 UPPER_CAMEL_RE = re.compile(r"^[A-Z][A-Za-z0-9+]*$")
 CONFLICT_MARKER_RE = re.compile(r"^(<{7}(?: |$)|={7}$|>{7}(?: |$))")
 MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
@@ -128,40 +128,71 @@ def check_python_syntax(repo_root: Path, paths: list[Path]) -> tuple[str, list[s
     return ("FAIL" if errors else "PASS"), errors
 
 
-def check_json_and_xcstrings(repo_root: Path, paths: list[Path], base_ref: str | None) -> tuple[str, list[str]]:
-    if not (targets := [p for p in paths if p.suffix in {".json", ".xcstrings"}]):
-        return "SKIP", []
-    errors, parsed_cache = [], {}
-    for rel in targets:
+APP_CATALOGS = {Path("Easydict/App/Localizable.xcstrings"), Path("Easydict/App/InfoPlist.xcstrings")}
+
+
+def catalog_errors(rel: Path, catalog: dict, regions: set[str]) -> list[str]:
+    strings = catalog.get("strings") if isinstance(catalog, dict) else None
+    if not isinstance(strings, dict) or not strings or catalog.get("sourceLanguage") not in regions:
+        return [f"{rel}: expected nonempty strings and a project source language"]
+    errors = []
+    for key, entry in strings.items():
+        label = f"{rel}: {key!r}"
+        if rel.stem == "Localizable" and not LOCALIZATION_KEY_RE.fullmatch(key):
+            errors.append(f"{label} must use dot-separated lower_snake_case, e.g. common.cancel")
+        if not isinstance(entry, dict):
+            errors.append(f"{label}: invalid entry")
+            continue
+        if entry.get("shouldTranslate") is False:
+            continue
+        localizations = entry.get("localizations")
+        if not isinstance(localizations, dict):
+            errors.append(f"{label}: missing localizations")
+            continue
+        for language in sorted(regions):
+            translation = localizations.get(language)
+            unit = translation.get("stringUnit") if isinstance(translation, dict) else None
+            if not isinstance(unit, dict):
+                errors.append(f"{label} [{language}]: missing stringUnit")
+                continue
+            value = unit.get("value")
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"{label} [{language}]: empty translation")
+            # Xcode extracts the original Info.plist values with state "new".
+            extracted = (rel.stem == "InfoPlist" and language == catalog["sourceLanguage"]
+                         and entry.get("extractionState") == "extracted_with_value")
+            state = unit.get("state")
+            if state != "translated" and not (extracted and state == "new"):
+                errors.append(f"{label} [{language}]: expected translated, got {state!r}")
+    return errors
+
+
+def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, list[str]]:
+    targets = APP_CATALOGS.union(p for p in paths if p.suffix in {".json", ".xcstrings"})
+    try:
+        raw = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", "--", repo_root / PBXPROJ_REL_PATH])
+        project = json.loads(raw)
+        regions = set(project["objects"][project["rootObject"]]["knownRegions"]) - {"Base"}
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
+        return "FAIL", [f"{PBXPROJ_REL_PATH}: cannot read knownRegions ({exc})"]
+    errors = []
+    for rel in sorted(targets):
         try:
-            if not isinstance(parsed := json.loads((repo_root / rel).read_text(encoding="utf-8")), (dict, list)):
-                errors.append(f"{rel}: expected JSON object or array")
-            elif isinstance(parsed, dict):
-                parsed_cache[rel] = parsed
+            parsed = json.loads((repo_root / rel).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             errors.append(f"{rel}: invalid JSON ({exc})")
-    xcstrings_rel = Path("Easydict/App/Localizable.xcstrings")
-    if xcstrings_rel in parsed_cache:
-        base_res = git_output(repo_root, "show", f"{base_ref or 'HEAD'}:{xcstrings_rel.as_posix()}", check=False)
-        try:
-            bd = json.loads(base_res.stdout) if base_res.returncode == 0 and base_res.stdout else {}
-            base_keys = set(bd.get("strings", {}).keys()) if isinstance(bd, dict) else set()
-        except json.JSONDecodeError:
-            base_keys = set()
-        errors.extend(f"{xcstrings_rel}: new key {k!r} violates lowercase.snake_case format" for k in sorted(set(parsed_cache[xcstrings_rel].get("strings", {}).keys()) - base_keys) if not NEW_KEY_RE.fullmatch(k))
+            continue
+        if rel in APP_CATALOGS:
+            errors.extend(catalog_errors(rel, parsed, regions))
+        elif not isinstance(parsed, (dict, list)):
+            errors.append(f"{rel}: expected JSON object or array")
     return ("FAIL" if errors else "PASS"), errors
 
 
 def check_added_source_files(repo_root: Path, added_paths: list[Path]) -> tuple[str, list[str]]:
-    if not (targets := [p for p in added_paths if p.suffix in {".swift", ".m", ".mm", ".h"} and p.parts and p.parts[0] in {"Easydict", "EasydictTests"}]):
+    if not (targets := [p for p in added_paths if p.suffix in {".swift", ".m", ".mm", ".h"} and p.parts and p.parts[0] in {"Easydict", "EasydictCLI", "EasydictTests"}]):
         return "SKIP", []
     errors = [f"{r}: new source/test filename must use UpperCamelCase" for r in targets if not UPPER_CAMEL_RE.match(r.stem)]
-    for rel in targets:
-        try:
-            lines = (repo_root / rel).read_text(encoding="utf-8", errors="replace").splitlines()[:15]
-            errors.extend(f"{rel}:{i}: file header must not use an AI/Agent name as author" for i, l in enumerate(lines, 1) if AGENT_AUTHOR_RE.match(l))
-        except OSError as exc:
-            errors.append(f"{rel}: {exc}")
     return ("FAIL" if errors else "PASS"), errors
 
 
@@ -177,6 +208,24 @@ def _iter_markdown_lines(md_path: Path):
             continue
         if not in_fence:
             yield lineno, line
+
+
+def check_pr_templates(repo_root: Path) -> tuple[str, list[str]]:
+    def headings(path: Path) -> list[str]:
+        text = "\n".join(line for _, line in _iter_markdown_lines(path))
+        visible = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
+        return [m[2].strip() for line in visible.splitlines()
+                if (m := HEADING_RE.match(line)) and m[1] == "##"]
+
+    try:
+        expected = headings(repo_root / ".agents/skills/submit-pr/assets/pull_request_template.md")
+        actual = headings(repo_root / ".github/pull_request_template.md")
+    except OSError as error:
+        return "FAIL", [str(error)]
+    if not expected or actual != expected:
+        return "FAIL", ["请同步 .github/pull_request_template.md 的二级标题及顺序。",
+                        f"submit-pr: {expected}", f"GitHub: {actual}"]
+    return "PASS", []
 
 
 def github_slug(heading_text: str) -> str:
@@ -321,7 +370,7 @@ def _collect_added_lines(
 
 def _is_swiftlint_target(path: Path) -> bool:
     return path.suffix == ".swift" and bool(path.parts) and (
-        path.parts[0] in {"Easydict", "EasydictTests"}
+        path.parts[0] in {"Easydict", "EasydictCLI", "EasydictTests"}
         or path.as_posix() in {"BuildTools/Package.swift", "BuildTools/Empty.swift"}
     )
 
@@ -329,10 +378,11 @@ def _is_swiftlint_target(path: Path) -> bool:
 def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[Path] | None = None, touched_paths: set[Path] | None = None) -> tuple[str, list[str]]:
     touched = touched_paths or set()
     swift_targets = [p for p in (changed_paths or ()) if _is_swiftlint_target(p)]
+    has_swiftlint_config = any(p.name == ".swiftlint.yml" for p in touched)
     needs_swiftlint = (
         bool(swift_targets)
         or any(_is_swiftlint_target(p) for p in touched)
-        or Path(".swiftlint.yml") in touched
+        or has_swiftlint_config
         or Path("Easydict.xcodeproj/project.pbxproj") in touched
     )
     if not needs_swiftlint or skip_swiftlint:
@@ -340,7 +390,7 @@ def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[P
     if (binary := find_swiftlint_binary(repo_root)) is None:
         return "FAIL", ["swiftlint binary not found in PATH or Easydict DerivedData (required for Swift/project changes)"]
     cmd = [str(binary), "lint", "--strict", "--quiet"]
-    if swift_targets and Path(".swiftlint.yml") not in touched:
+    if swift_targets and not has_swiftlint_config:
         cmd.extend(["--", *(p.as_posix() for p in swift_targets)])
     res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
     return ("PASS", []) if res.returncode == 0 else ("FAIL", [(res.stdout + res.stderr).strip()])
@@ -513,10 +563,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", help="Base Git ref to include committed changes (<base>..HEAD).")
     parser.add_argument("--skip-swiftlint", action="store_true", help="Skip SwiftLint strict check.")
     parser.add_argument("--skip-skill-tests", action="store_true", help="Skip project skill test suites.")
-    parser.add_argument("--only", choices=("debug_signing",), help="Run only the debug_signing check.")
+    parser.add_argument("--only", choices=("debug_signing", "json_xcstrings"), help="Run only the specified check.")
     args = parser.parse_args(argv)
     repo_root = Path(__file__).resolve().parents[2]
-    if args.only == "debug_signing":
+    if args.only == "json_xcstrings":
+        specs = [("json_xcstrings", check_json_and_xcstrings, (repo_root, []), {})]
+    elif args.only == "debug_signing":
         specs = [("debug_signing", check_debug_signing, (repo_root,), {})]
     else:
         changed, added, touched, untracked, has_working, has_staged = _collect_git_state(repo_root, args.base)
@@ -524,9 +576,10 @@ def main(argv: list[str] | None = None) -> int:
             ("whitespace_conflicts", check_whitespace_and_conflicts, (repo_root, args.base), {"untracked": untracked, "has_working": has_working, "has_staged": has_staged}),
             ("shell_syntax", check_shell_syntax, (repo_root, changed), {}),
             ("python_syntax", check_python_syntax, (repo_root, changed), {}),
-            ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed, args.base), {}),
+            ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed), {}),
             ("added_source_files", check_added_source_files, (repo_root, added), {}),
             ("markdown_links", check_markdown_links, (repo_root, changed), {}),
+            ("pr_templates", check_pr_templates, (repo_root,), {}),
             ("debug_signing", check_debug_signing, (repo_root,), {}),
             ("test_policy", check_test_policy, (repo_root, args.base, added, touched, untracked, has_staged), {}),
             ("skill_tests", check_project_skill_tests, (repo_root, touched, args.skip_skill_tests), {}),

@@ -23,7 +23,8 @@ enum OCRTestSample: String, CaseIterable, Sendable {
     case enTextBitcoin = "ocr-en-text-bitcoin.png"
     case enTextReddit = "ocr-en-text-reddit.png"
 
-    /// Entire English page of paper with two columns.
+    // On macOS 27.2.1, Vision reads “automo” as “aatomo” in both this page and enPaper1.
+    // The full page also loses the final “reference points.” in the right column.
     case enTextTwoColumns1 = "ocr-en-text-two-columns-1.png"
     case enTextTwoColumns2 = "ocr-en-text-two-columns-2.png"
 

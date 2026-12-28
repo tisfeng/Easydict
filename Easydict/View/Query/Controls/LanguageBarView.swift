@@ -2,6 +2,7 @@
 //  LanguageBarView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -26,14 +27,14 @@ final class LanguageBarView: NSView {
         source.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userSourceLanguage else { return }
             model.userSourceLanguage = language
-            MyConfiguration.shared.fromLanguage = language
+            AppConfiguration.shared.fromLanguage = language
             update()
             enterActionBlock?(language, model.userTargetLanguage)
         }
         target.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userTargetLanguage else { return }
             model.userTargetLanguage = language
-            MyConfiguration.shared.toLanguage = language
+            AppConfiguration.shared.toLanguage = language
             update()
             enterActionBlock?(model.userSourceLanguage, language)
         }
@@ -81,7 +82,7 @@ final class LanguageBarView: NSView {
 
     private func update() {
         guard let model = queryModel else { return }
-        swap.toolTip = NSLocalizedString("toggle_languages", comment: "") + ", ⌘+T"
+        swap.toolTip = NSLocalizedString("query.toggle_languages", comment: "") + ", ⌘+T"
         source.display(model.userSourceLanguage, automatic: model.queryFromLanguage)
         target.display(model.userTargetLanguage, automatic: model.queryTargetLanguage)
         needsLayout = true

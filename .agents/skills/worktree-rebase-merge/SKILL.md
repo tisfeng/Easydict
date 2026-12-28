@@ -9,7 +9,9 @@ description: 将当前 worktree 的任务提交 rebase 到本地目标分支，�
 
 ## 依赖与授权
 
-完整交付依赖同级安装的 [`git-commit`](../git-commit/SKILL.md)（复用提交、[`branch-naming.md`](../git-commit/references/branch-naming.md) 与提交回执）；依赖缺失时可报告已知事实，但须在任何 Git 写入前停止。
+完整交付依赖同级安装的 [`git-commit`](../git-commit/SKILL.md)（复用提交、[`branch-naming.md`](../git-commit/references/branch-naming.md) 与提交回执）。
+
+依赖缺失时可报告已知事实，但须在任何 Git 写入前停止。
 
 仅在用户明确要求本地集成时写入 Git；只读或预览请求不修改分支、worktree 或索引；未获明确要求不 fetch、pull 或 push。
 

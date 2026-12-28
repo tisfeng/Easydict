@@ -23,14 +23,14 @@ struct ShortcutConflict: Identifiable {
 extension View {
     func shortcutConflictAlert(_ conflict: Binding<ShortcutConflict?>) -> some View {
         alert(item: conflict) { conflict in
-            let title = I18nHelper.localizedString("shortcut_confict_title \(conflict.shortcut)")
+            let title = I18nHelper.localizedString("shortcut.conflict.title \(conflict.shortcut)")
             let message = conflict.owner.isEmpty
                 ? nil
-                : Text(verbatim: I18nHelper.localizedString("shortcut_confict_message \(conflict.owner)"))
+                : Text(verbatim: I18nHelper.localizedString("shortcut.conflict.message \(conflict.owner)"))
             return Alert(
-                title: Text(verbatim: I18nHelper.localizedString("shortcut_confict \(title)")),
+                title: Text(verbatim: I18nHelper.localizedString("shortcut.conflict \(title)")),
                 message: message,
-                dismissButton: .default(Text(verbatim: I18nHelper.localizedString("shortcut_confict_confirm")))
+                dismissButton: .default(Text(verbatim: I18nHelper.localizedString("shortcut.conflict.confirm")))
             )
         }
     }

@@ -6,7 +6,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ## 安装
 
-支持 macOS 13.0 及以上（macOS 11/12 可使用旧版 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)）。
+支持 macOS 14 及以上版本。macOS 13 用户请下载 [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0)，macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
 
 - **Homebrew（推荐）**：`brew install --cask easydict`
 - **手动安装**：从 [GitHub Releases](https://github.com/tisfeng/Easydict/releases) 下载最新版本。
@@ -81,6 +81,17 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 - **设置未生效**：退出并重新打开 Easydict，确认未同时运行多个版本。
 
 ## 进阶使用
+
+### 命令行工具
+
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」，即可在终端使用 `easydict` 或简短命令 **`edict`** 进行翻译、文件批处理、润色、OCR、朗读、历史收藏与 Anki 制卡。完整命令与参数说明见[命令行工具（CLI）](/zh/docs/cli/)。
+
+```sh
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict ocr example.png --translate --to zh-Hans
+```
 
 ### URL Scheme 与 PopClip
 

@@ -2,6 +2,7 @@
 //  ResultPresentation.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -21,7 +22,8 @@ struct ResultPresentation {
         self.canPlay = translation?.isEmpty == false
         self.canCopy = canPlay || result.copiedText?.isEmpty == false
         self.hasMarkdownToggle = streaming || (math && canPlay)
-        self.hasAnki = MyConfiguration.shared.enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
+        self.hasAnki = AppConfiguration.shared
+            .enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
             && AnkiTemplateRenderer.hasNoteContent(result)
         var pairedText: String?
         if row.service.windowType == .main, row.service.serviceType() == .youdao,
@@ -40,8 +42,14 @@ struct ResultPresentation {
             && result.queryFromLanguage.isShortWord(result.queryText)
         let partial = result.isCombinedOCRFailure && canPlay
         let failure = partial ? nil : error
-        let showTranslation = result.translatedResults?.isEmpty == false || error != nil
-        let text = showTranslation ? failure ?? translation ?? NSLocalizedString("no_results_found", comment: "") : nil
+        let entry = result.dictionaryEntry.map { WordEntry($0, sections: result.youdaoSections) }
+        let hiddenSections = result.youdaoSections != nil && entry?.lines.isEmpty == true
+        let showTranslation = result.translatedResults?.isEmpty == false || error != nil || hiddenSections
+        let text = showTranslation ? failure ?? translation ?? NSLocalizedString(
+            "query.no_results_found",
+            comment: ""
+        ) :
+            nil
         var prompt: (String, String)?
         if showTranslation, let url = result.promptURL, !url.isEmpty {
             prompt = (result.promptTitle.flatMap { $0.isEmpty ? nil : $0 } ?? url, url)
@@ -53,7 +61,7 @@ struct ResultPresentation {
             markdown: failure == nil && row.markdown && (streaming || math),
             inset: result.isDictionaryDefinition ? 6 : 0,
             prompt: prompt,
-            entry: result.dictionaryEntry.map(WordEntry.init)
+            entry: hiddenSections ? nil : entry
         ))
     }
 

@@ -13,22 +13,6 @@ import Foundation
 class AIToolService: BuiltInAIService {
     // MARK: Public
 
-    public override func configurationListItems() -> Any {
-        StreamConfigurationView(
-            service: self,
-            showCustomNameSection: false,
-            showAPIKeySection: false,
-            showEndpointSection: false,
-            showSupportedModelsSection: false,
-            showUsedModelSection: true,
-            showCustomPromptSection: false,
-            showTranslationToggle: false,
-            showSentenceToggle: false,
-            showDictionaryToggle: false,
-            showUsageStatusPicker: true
-        )
-    }
-
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
         .builtIn
     }

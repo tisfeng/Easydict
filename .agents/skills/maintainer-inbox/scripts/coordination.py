@@ -11,9 +11,11 @@ REVIEW_TIMEOUT = 1800
 LABEL_DELAY = 600
 _GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
 INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
+         "> ⚠️ AI 助手的判断可能有误，请自行斟酌。如有疑问，请直接评论指出，必要时可 @ 维护者介入。\n\n")
+PREVIOUS_INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
          "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
 LEGACY_INTRO = _GREETING + "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n"
-INTRODUCTIONS = (INTRO, LEGACY_INTRO)
+INTRODUCTIONS = (INTRO, PREVIOUS_INTRO, LEGACY_INTRO)
 
 
 def bot(comment, *names):
@@ -101,28 +103,64 @@ def without_intro(text):
 
 MANUAL = "manual review"
 HANDOFF = "感谢贡献！该 PR 已进入人工评审模式，后续将由维护者审查。机器人暂停自动评审和跟进，仅保留简单的分支冲突处理。"
-AI_REVIEWERS = (CODEX, "copilot-pull-request-reviewer", "coderabbitai", "gemini-code-assist")
-LIMITS = {"commits": 50, "versions": 10, "findings": 30}
 
 
-def review_counts(pr):
-    """Count reviewed revisions once, and only distinct root findings, never summaries."""
-    versions = set()
-    findings = set()
-    for review in pr.get("reviews", []):
-        if bot(review, *AI_REVIEWERS) and review.get("state") != "PENDING":
-            if sha := (review.get("commit") or {}).get("oid"):
-                versions.add(sha)
-    for thread in pr.get("reviewThreads", []):
-        if not thread.get("comments"):
-            continue
-        root = thread["comments"][0]
-        if root.get("replyTo") or not bot(root, *AI_REVIEWERS):
-            continue
-        if sha := (root.get("originalCommit") or {}).get("oid"):
-            versions.add(sha)
-        body = re.sub(r"<!--.*?-->", "", root.get("body") or "", flags=re.S)
-        if body.strip():
-            findings.add((root.get("path"), " ".join(body.split())))
-    return dict(commits=(pr.get("commits") or {}).get("totalCount", 0),
-                versions=len(versions), findings=len(findings))
+def review_risk(pr):
+    """Daily evidence only. Ignore resolved threads and repeated replies."""
+    roots = [t["comments"][0] for t in pr.get("reviewThreads", [])
+             if not t.get("isResolved") and t.get("comments")]
+    revisions = {(root.get("originalCommit") or {}).get("oid") for root in roots}
+    revisions.discard(None)
+    if len(revisions) > 1:
+        return dict(openThreads=len(roots), originalRevisions=len(revisions),
+                    examples=[root["url"] for root in roots if root.get("url")][:3])
+
+
+def record_direction(db, item, req, control):
+    """Record simplified direction state: ack / hold / release (with legacy aliases).
+
+    Preserves releaseVersion in direction:{number} KV for outreach.close_released.
+    """
+    import inbox as core
+    import policy
+    n = item["number"]
+    action = req.get("action")
+    aliases = {"ack": "assessed", "hold": "human-hold", "release": "assessed"}
+    releasing = action == "release"
+    canonical = aliases.get(action, action)
+    if canonical not in ("accepted", "human-hold", "paused", "taken-over", "assessed"):
+        raise ValueError("Unknown direction action")
+    if control and canonical not in ("paused", "human-hold", "assessed", "taken-over"):
+        raise ValueError("Only record human restrictions during manual review")
+    prior = core.kv_get(db, f"direction:{n}", {})
+    holds = {"human-hold", "paused", "taken-over"}
+    manual = policy.manual_trigger()
+    if prior.get("action") in holds and not (manual and (releasing or canonical in holds)):
+        raise policy.Blocked("Keep hold until explicit maintainer release")
+    if not manual and (canonical in holds or releasing):
+        policy.note(automationOnly=True)
+        raise policy.Blocked("Manual direction required")
+    notes = core.human_inputs(db, item)
+    source = next((v for v in notes if v["url"] == req.get("source")), None)
+    if releasing and item["kind"] == "pullRequest":
+        core.release_local_review(db, item)
+    reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()
+    record = dict(
+        action=canonical, trigger=policy.trigger(),
+        intent=(req.get("intent") or reason).strip(),
+        responsible=req.get("responsible") if req.get("responsible") in ("bot", "author", "maintainer") else "bot",
+        version=req.get("version") or core.discussion_version(item),
+        decisionOnly=canonical == "human-hold" and req.get("decisionOnly") is True,
+        source=source,
+        inputs=notes,
+        releaseReason=req.get("releaseReason"),
+        releaseVersion=req.get("releaseVersion"),
+        snapshot=core.digest(notes),
+        at=core.now_iso(),
+        reason=reason,
+        next=(req.get("next") or "继续跟进").strip(),
+    )
+    core.kv_put(db, f"direction:{n}", record)
+    if canonical == "taken-over" and item["kind"] == "pullRequest":
+        core.protect_review(db, item)
+    return record

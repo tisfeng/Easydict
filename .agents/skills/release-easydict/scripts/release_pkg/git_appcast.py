@@ -6,6 +6,7 @@ import copy
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -370,6 +371,31 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"synchronized release source baseline @ {sync_head} ({local_update})")
 
+def verify_review_tree(ctx: ReleaseContext, *, versioned: bool = False) -> None:
+    """Only the two Xcode version fields may differ from the reviewed tree."""
+    expected = ctx.state.data["review"]["source"]["tree"]
+    head = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+    if not ctx.git_clean(ctx.worktree):
+        raise ReleaseError("release worktree is dirty")
+    if not versioned:
+        if ctx.resolve_local_ref_or_raise(f"{head}^{{tree}}") != expected:
+            raise ReleaseError("release worktree differs from reviewed source")
+        return
+    if head != ctx.state.data["release"]["version_commit"]:
+        raise ReleaseError("version commit changed")
+    project = "Easydict.xcodeproj/project.pbxproj"
+    paths = ctx.git("diff", "--name-only", "--no-renames", expected, head).stdout.splitlines()
+    if not paths:
+        return
+    if paths != [project]:
+        raise ReleaseError("unexpected files changed after review")
+    def without_versions(ref: str) -> str:
+        contents = ctx.git("show", f"{ref}:{project}").stdout
+        return re.sub(r"(?m)^(\s*(?:CURRENT_PROJECT_VERSION|MARKETING_VERSION) = )[0-9.]+;", r"\1;", contents)
+    if without_versions(expected) != without_versions(head):
+        raise ReleaseError("unexpected project changes after review")
+
+
 def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     from . import notes
     ctx.require_version()
@@ -380,6 +406,15 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     branch_ref = f"refs/heads/{ctx.release_branch}"
     if wt.exists():
         _require_clean_wt(ctx, wt, "release worktree")
+        legacy = ctx.state.data.get("interrupted_head")
+        if legacy and ctx.state.data.get("review") and ctx.resolve_local_ref_or_raise("HEAD", repo=wt) == legacy:
+            # Preserve the interrupted version commit before using the reviewed source.
+            if ctx.git("branch", "--show-current", repo=wt).stdout.strip() != ctx.release_branch:
+                raise ReleaseError("legacy draft branch changed")
+            backup = f"{ctx.release_branch}-interrupted-{legacy[:10]}"
+            if ctx.resolve_local_ref(f"refs/heads/{backup}") != legacy:
+                ctx.git("branch", backup, legacy, repo=wt)
+            ctx.git("checkout", "-B", ctx.release_branch, src_commit, repo=wt)
         if ctx.is_replacement and ctx.run_mode == "new":
             ctx.git("checkout", "-B", ctx.release_branch, src_commit, repo=wt)
         if ctx.git("branch", "--show-current", repo=wt).stdout.strip() != ctx.release_branch:
