@@ -13,18 +13,8 @@ import Foundation
 // MARK: - Swift API
 
 extension String {
-    /// Trim newline characters only.
-    func trimNewLine() -> String {
-        trimmingCharacters(in: .newlines)
-    }
-
-    /// Trim whitespace/newlines and cap the length.
-    func trimToMaxLength(_ maxLength: Int) -> String {
-        let trimmed = trim()
-        if trimmed.count > maxLength {
-            return String(trimmed.prefix(maxLength))
-        }
-        return trimmed
+    var boolValue: Bool {
+        (self as NSString).boolValue
     }
 
     /// Remove invisible object replacement characters.
@@ -32,23 +22,9 @@ extension String {
         replacingOccurrences(of: "\u{fffc}", with: "")
     }
 
-    /// Collapse multiple blank lines (and their trailing spaces) into a single newline.
-    func removeExtraLineBreaks() -> String {
-        replacingOccurrences(
-            of: "(\\n\\s*){2,}",
-            with: "\n",
-            options: .regularExpression
-        )
-    }
-
     /// Split by newline only.
     func toParagraphs() -> [String] {
         components(separatedBy: "\n")
-    }
-
-    /// Remove extra line breaks, then split by newline.
-    func removeExtraLineBreaksAndToParagraphs() -> [String] {
-        removeExtraLineBreaks().toParagraphs()
     }
 
     /// Percent-encode using URLQueryAllowed.
@@ -63,16 +39,6 @@ extension String {
     /// Only encode if the text is not already encoded.
     func encodeSafely() -> String {
         encodeSafely(excluding: "")
-    }
-
-    /// URL-encode including "&" safely.
-    func encodeIncludingAmpersandSafely() -> String {
-        encodeSafely(excluding: "&")
-    }
-
-    /// URL-encode while forcing the provided characters to be encoded.
-    func encodeIncludingCharacters(_ includingChars: String) -> String {
-        percentEncoded(excluding: includingChars)
     }
 
     /// Escape XML reserved characters.
@@ -98,26 +64,27 @@ extension String {
         return unescaped
     }
 
-    func copyAndShowToast(_ showToast: Bool) {
-        copyToPasteboard()
+    /// Copy string to pasteboard.
+    @discardableResult
+    func copyToPasteboard() -> Bool {
+        guard !isEmpty else {
+            return false
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.setString(self, forType: .string)
     }
 
-    /// Delay copy to avoid clipboard contention with other apps.
-    func copyToPasteboardSafely() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            self.copyToPasteboard()
+    @MainActor
+    func copyAndShowToast(_ showToast: Bool) {
+        if copyToPasteboard(), showToast {
+            AppToast.showCopied()
         }
     }
 
     /// Check if the string is a valid URL (requires scheme).
     func isURL() -> Bool {
         detectLink() != nil
-    }
-
-    /// Check if the string loosely matches a link, e.g. www.google.com.
-    func isLink() -> Bool {
-        let pattern = "^(?:https?://)?(?:www\\.)?\\w+\\.[a-z]+(?:/[^\\s]*)?$"
-        return range(of: pattern, options: .regularExpression) != nil
     }
 
     /// Detect a URL using NSDataDetector, ensuring the whole string is matched.

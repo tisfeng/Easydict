@@ -32,7 +32,7 @@
 
 ### 受影响文件
 
-- `changelog/2.28.1.md`
+- `docs/changelog/2.28.1.md`
 - `appcast.xml`
 - `.agents/skills/release-easydict/references/release-workflow.md`
 

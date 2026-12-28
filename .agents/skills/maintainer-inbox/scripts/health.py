@@ -4,6 +4,7 @@ from datetime import datetime
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -12,36 +13,78 @@ import tomllib
 
 import inbox
 import workflow
+from webhook_listener import LISTENER_FILES, authorized_event_thread, listener_version
 from maintenance_time import mode
 
 
 def deployment():
     root = inbox.ROOT
-    config = json.loads((root / "relay.json").read_text())
-    schedules = {}
-    for path in (Path.home() / ".codex/automations").glob("*/automation.toml"):
-        with path.open("rb") as handle:
-            task = tomllib.load(handle)
-        if path.parent.name == config["automation"]:
-            role = "main"
-        elif task.get("name") == "Easydict · 维护收件箱晚报":
-            role = "daily"
-        else:
-            continue
-        schedules.setdefault(role, []).append(dict(active=task.get("status") == "ACTIVE",
-                                                   bound=task.get("target_thread_id") == config["thread"],
-                                                   rule=task.get("rrule")))
+    relay_path = root / "relay.json"
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
-    scripts = ("branch_update check_bot comment_bot conflict coordination inbox issue_quality maintenance_time "
-               "reviewer_invites webhook_listener webhook_relay workflow").split()
+    directory = Path(__file__).resolve().parent
     drift = []
-    for name in scripts:
-        installed = root / "listener" / (name + ".py")
-        if not installed.is_file() or installed.read_bytes() != Path(__file__).with_name(installed.name).read_bytes():
-            drift.append(installed.name)
-    return dict(enabled=config["enabled"], schedules=schedules, missing=sorted({"main", "daily"} - schedules.keys()),
-                running=launch.returncode == 0 and "state = running" in launch.stdout, drift=drift)
+    for name in LISTENER_FILES:
+        installed = root / "listener" / name
+        if installed.is_symlink() or not installed.is_file() or installed.read_bytes() != (directory / name).read_bytes():
+            drift.append(name)
+    match = re.search(r"^\s*pid = (\d+)$", launch.stdout, re.M)
+    pid = int(match[1]) if match else None
+    try:
+        receipt = json.loads((root / "listener.lock").read_text())
+    except (OSError, ValueError):
+        receipt = None
+    running = launch.returncode == 0 and "state = running" in launch.stdout
+    loaded = bool(running and pid and not drift and isinstance(receipt, dict)
+                  and receipt.get("pid") == pid and receipt.get("version") == listener_version(directory))
+    if not relay_path.is_file():
+        return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
+                    legacyScheduledActive=[],
+                    running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
+    config = json.loads(relay_path.read_text())
+    schedules = {}
+    legacy_active = []
+    daily_id = config.get("dailyAutomation")
+    legacy_id = config.get("automation")
+    automations_dir = Path.home() / ".codex/automations"
+    if automations_dir.is_dir():
+        for path in sorted(automations_dir.glob("*/automation.toml")):
+            with path.open("rb") as handle:
+                task = tomllib.load(handle)
+            if daily_id and path.parent.name == daily_id:
+                expected = config.get("dailyThread")
+                schedules.setdefault("daily", []).append(dict(
+                    active=task.get("status") == "ACTIVE",
+                    bound=bool(expected) and task.get("target_thread_id") == expected,
+                    rule=task.get("rrule"),
+                    trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
+                           if line.startswith("maintainer-inbox dev tree = ")],
+                ))
+            elif task.get("status") == "ACTIVE":
+                rrule = task.get("rrule") or ""
+                prompt = task.get("prompt") or ""
+                cwds = " ".join(str(c) for c in (task.get("cwds") or []))
+                is_easydict = ("maintainer-inbox" in prompt or "Easydict" in prompt
+                               or "Easydict" in cwds)
+                if (
+                    (legacy_id and path.parent.name == legacy_id)
+                    or (config.get("scheduledThread") and task.get("target_thread_id") == config.get("scheduledThread"))
+                    or ("BYHOUR=3,15" in rrule and is_easydict)
+                ):
+                    legacy_active.append(dict(
+                        id=path.parent.name,
+                        rrule=task.get("rrule"),
+                        thread=task.get("target_thread_id"),
+                    ))
+    event_bound = False
+    try:
+        event_bound = bool(authorized_event_thread(config))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass
+    expected_roles = {"daily"} if daily_id else set()
+    return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
+                missing=sorted(expected_roles - schedules.keys()), legacyScheduledActive=legacy_active,
+                running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
 
 
 def ledger(db):
@@ -51,16 +94,12 @@ def ledger(db):
     verified = inbox.kv_get(db, "webhookVerified") or {}
     tasks = {}
     for n in inbox.active_tasks(db):
-        task = inbox.kv_get(db, f"task:{n}", {})
+        task = inbox.current_task(db, n)
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
-    intro, review = [], []
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if inbox.protected(db, item):
-            continue
-        if inbox.missing_intro(item):
-            intro.append(n)
+    db = inbox.Report(db)
+    review = []
+    for n, item in workflow.open_items(db):
         if inbox.attention(db, item) in ("human-review", "owner-review"):
             review.append(n)
     uncertain = [n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL "
@@ -76,10 +115,13 @@ def ledger(db):
             uncertain.append(record["number"])
         elif record["status"] == "verified" and record.get("url"):
             replies.append((record["at"], record["url"]))
-    return dict(patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
+    audit = workflow.audit(db)
+    return dict(conflictReady=[v["number"] for v in audit["conflictReady"]],
+                conflictAlerts=[v["number"] for v in audit["conflictAlerts"]],
+                schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                **workflow.audit(db)["classification"], missingIntro=intro, needsAssessment=len(review))
+                **audit["classification"], needsAssessment=len(review))
 
 
 def read_ledger(root):
@@ -87,13 +129,16 @@ def read_ledger(root):
     for delay in (0, 0.15, 0.45):
         time.sleep(delay)
         try:
+            # Observe contention without keeping a shared application lock during diagnostics.
             with (root / "lock").open("rb") as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                with closing(sqlite3.connect(path, uri=True, timeout=1)) as db:
-                    db.execute("BEGIN")
-                    return ledger(db)
-        except BlockingIOError as exc:
-            error = exc
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    busy = False
+                except BlockingIOError:
+                    busy = True
+            with closing(sqlite3.connect(path, uri=True, timeout=1)) as db:
+                db.execute("BEGIN")
+                return dict(ledger(db), lockBusy=busy)
         except sqlite3.OperationalError as exc:
             if getattr(exc, "sqlite_errorcode", 0) & 255 not in (
                     sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN):

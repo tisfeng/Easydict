@@ -2,6 +2,7 @@
 //  ResultTextLabel.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -45,10 +46,6 @@ class ResultTextLabel: QueryMenuTextView {
 
     var textForegroundColor: NSColor? {
         didSet { if oldValue != textForegroundColor { updateDisplayedText() } }
-    }
-
-    var lineSpacing: CGFloat = 4 {
-        didSet { if oldValue != lineSpacing { updateDisplayedText() } }
     }
 
     var paragraphSpacing: CGFloat = 0 {

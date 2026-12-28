@@ -6,6 +6,7 @@ import copy
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 from .core import (
+    CHANGELOG_DIR,
     HEX40_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     check_active_publication, resolve_openssl_bin, serialize_appcast,
 )
@@ -369,6 +371,31 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"synchronized release source baseline @ {sync_head} ({local_update})")
 
+def verify_review_tree(ctx: ReleaseContext, *, versioned: bool = False) -> None:
+    """Only the two Xcode version fields may differ from the reviewed tree."""
+    expected = ctx.state.data["review"]["source"]["tree"]
+    head = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+    if not ctx.git_clean(ctx.worktree):
+        raise ReleaseError("release worktree is dirty")
+    if not versioned:
+        if ctx.resolve_local_ref_or_raise(f"{head}^{{tree}}") != expected:
+            raise ReleaseError("release worktree differs from reviewed source")
+        return
+    if head != ctx.state.data["release"]["version_commit"]:
+        raise ReleaseError("version commit changed")
+    project = "Easydict.xcodeproj/project.pbxproj"
+    paths = ctx.git("diff", "--name-only", "--no-renames", expected, head).stdout.splitlines()
+    if not paths:
+        return
+    if paths != [project]:
+        raise ReleaseError("unexpected files changed after review")
+    def without_versions(ref: str) -> str:
+        contents = ctx.git("show", f"{ref}:{project}").stdout
+        return re.sub(r"(?m)^(\s*(?:CURRENT_PROJECT_VERSION|MARKETING_VERSION) = )[0-9.]+;", r"\1;", contents)
+    if without_versions(expected) != without_versions(head):
+        raise ReleaseError("unexpected project changes after review")
+
+
 def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     from . import notes
     ctx.require_version()
@@ -379,6 +406,15 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     branch_ref = f"refs/heads/{ctx.release_branch}"
     if wt.exists():
         _require_clean_wt(ctx, wt, "release worktree")
+        legacy = ctx.state.data.get("interrupted_head")
+        if legacy and ctx.state.data.get("review") and ctx.resolve_local_ref_or_raise("HEAD", repo=wt) == legacy:
+            # Preserve the interrupted version commit before using the reviewed source.
+            if ctx.git("branch", "--show-current", repo=wt).stdout.strip() != ctx.release_branch:
+                raise ReleaseError("legacy draft branch changed")
+            backup = f"{ctx.release_branch}-interrupted-{legacy[:10]}"
+            if ctx.resolve_local_ref(f"refs/heads/{backup}") != legacy:
+                ctx.git("branch", backup, legacy, repo=wt)
+            ctx.git("checkout", "-B", ctx.release_branch, src_commit, repo=wt)
         if ctx.is_replacement and ctx.run_mode == "new":
             ctx.git("checkout", "-B", ctx.release_branch, src_commit, repo=wt)
         if ctx.git("branch", "--show-current", repo=wt).stdout.strip() != ctx.release_branch:
@@ -395,7 +431,7 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
             ctx.git("worktree", "add", str(wt), ctx.release_branch)
     else:
         ctx.git("worktree", "add", "-b", ctx.release_branch, str(wt), src_commit)
-    notes_rel = f"changelog/{ctx.version}.md"
+    notes_rel = f"{CHANGELOG_DIR}/{ctx.version}.md"
     if not ctx.notes_file.is_file() or ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
         raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch}: {notes_rel}")
     meta = notes.notes_metadata(ctx.notes_file, ctx.version, repo=ctx.repository)
@@ -532,7 +568,7 @@ def _reconcile_main_head(ctx: ReleaseContext, remote_main: str, appcast_head: st
     if not ctx.is_ancestor(pub["remote_main_base"], remote_main):
         raise ReleaseError(f"remote {ctx.main_branch} rewrote history after publication; manual reconciliation required")
     for p in ctx.run(["git", "-C", str(ctx.source_root), "diff-tree", "-z", "-r", "--no-renames", "--name-only", pub["remote_main_base"], remote_main]).stdout.split("\x00"):
-        if p and p != "appcast.xml" and not (p.startswith("changelog/") and p.endswith(".md") and p != f"changelog/{ctx.version}.md"):
+        if p and p != "appcast.xml" and not (p.startswith(f"{CHANGELOG_DIR}/") and p.endswith(".md") and p != f"{CHANGELOG_DIR}/{ctx.version}.md"):
             raise ReleaseError(f"remote {ctx.main_branch} diverged with disallowed changes ({p})")
     reconciled = _merge_tree_or_worktree(
         ctx, remote_main, appcast_head, f"Merge {ctx.release_branch} into {ctx.main_branch}", ctx.publish_main_integration_worktree, "publish-main-integration"
