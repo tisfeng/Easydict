@@ -51,7 +51,6 @@ func routes(_ app: Application, access: HTTPTranslationAccess) throws {
 
         let asyncBodyStream: @Sendable (AsyncBodyStreamWriter) async throws -> () = { writer in
             var accumulatedText = ""
-            var streamError: Error?
             do {
                 for try await chatResult in streamTranslation.chatStream {
                     if let content = chatResult.content {
@@ -64,27 +63,24 @@ func routes(_ app: Application, access: HTTPTranslationAccess) throws {
                     }
                 }
             } catch {
-                streamError = error
                 if let errorJson = makeJSONErrorMessage(error, fallbackModel: streamTranslation.fallbackModel) {
                     let data = "data: \(errorJson)\n\n"
                     try await writer.write(.buffer(.init(string: data)))
                 }
+                return
             }
 
-            // `streamError == nil` after the loop proves normal completion.
-            if recordVocabulary, streamError == nil, let result = streamTranslation.streamService.result {
+            if recordVocabulary, let result = streamTranslation.streamService.result {
                 LocalAPIService.shared.recordStreamedVocabularyEntry(
                     result: result,
                     accumulatedText: accumulatedText
                 )
             }
-
-            try await writer.write(.end)
         }
 
         return Response(
             headers: headers,
-            body: .init(asyncStream: asyncBodyStream)
+            body: .init(managedAsyncStream: asyncBodyStream)
         )
     }
 
