@@ -149,7 +149,6 @@ extension Defaults.Keys {
     )
 
     static let enableBetaFeature = Key<Bool>("EZBetaFeatureKey", default: false)
-    static var enableYoudaoOCR = Key<Bool>("enableYoudaoOCR", default: false)
     static var enableCompatibilityReplace = Key<Bool>(
         "replaceWithTranslationInCompatibilityMode",
         default: false
