@@ -75,14 +75,14 @@ struct ServiceTab: View {
         }
         .environmentObject(viewModel)
         .onChange(of: context.miniRequestID, initial: true) {
+            // Returning to this tab must not replay a request after a manual window selection.
+            let isNewRequest = context.miniRequestID != handledMiniRequestID
+            handledMiniRequestID = context.miniRequestID
             viewModel.syncVisibleWindowTypes(
                 visibleWindowTypes,
-                selectMini: context.openedFromMini && hideMainWindow
+                selectMini: isNewRequest && context.openedFromMini && hideMainWindow
                     && mouseSelectTranslateWindowType == .fixed && shortcutSelectTranslateWindowType == .fixed
             )
-        }
-        .onDisappear {
-            context.miniRequestID = nil
         }
         .onChange(of: locale) {
             viewModel.refreshServiceNames()
@@ -99,6 +99,8 @@ struct ServiceTab: View {
 
     @Environment(\.locale) private var locale
     @StateObject private var viewModel: ServiceTabViewModel = .init()
+
+    @State private var handledMiniRequestID: UUID?
 
     private let context = ServiceSettingsContext.shared
 
