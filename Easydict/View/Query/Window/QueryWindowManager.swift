@@ -134,11 +134,13 @@ final class QueryWindowManager {
         if shouldSkipReset {
             selection.dismissIcon()
             controller.session.model.isAppendedQuery = shouldAppend
+            controller.session.model.isReplacementInvalidated = false
             controller.updateQueryTextAndParagraphStyle(targetText, actionType: action)
             focus(window)
         } else {
             controller.reset()
             controller.session.model.isAppendedQuery = shouldAppend
+            controller.session.model.isReplacementInvalidated = false
             let followsMouse = isSelection && !query.isEmpty && placement.followsMouse(type)
             if followsMouse, let screen = QueryWindowGeometry.mouseScreen {
                 placement.use(screen)

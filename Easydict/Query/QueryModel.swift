@@ -39,6 +39,9 @@ open class QueryModel {
     /// Whether the current query text was formed by appending to existing input.
     var isAppendedQuery: Bool = false
 
+    /// Whether replacement has been invalidated for the current query text.
+    var isReplacementInvalidated: Bool = false
+
     /// User selected source language.
     var userSourceLanguage: TranslationLanguage = .auto {
         didSet {
@@ -69,6 +72,7 @@ open class QueryModel {
                 detectedLanguageStorage = .auto
                 showAutoLanguage = false
                 isAppendedQuery = false
+                isReplacementInvalidated = false
             }
         }
     }

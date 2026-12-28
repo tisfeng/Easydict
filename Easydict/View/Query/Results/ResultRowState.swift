@@ -88,6 +88,7 @@ final class ResultRowState {
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
         showReplacement = actions.contains(result.queryModel.actionType)
             && !result.queryModel.isAppendedQuery
+            && !result.queryModel.isReplacementInvalidated
             && EventMonitor.shared.isSelectedTextEditable
     }
 
@@ -129,6 +130,11 @@ final class ResultRowState {
 
     func disableReplacement() {
         showReplacement = false
+    }
+
+    func expandManually() {
+        isExpanded = true
+        wasManuallyExpanded = true
     }
 
     func toggleMarkdown() {

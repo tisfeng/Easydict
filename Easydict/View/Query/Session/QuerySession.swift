@@ -8,6 +8,8 @@
 
 import AppKit
 
+// MARK: - QuerySession
+
 /// One query per window. Owns the input, language detection and cancellation boundary.
 @MainActor
 final class QuerySession {
@@ -124,9 +126,12 @@ final class QuerySession {
         cancelPendingOCR()
         onLoading?(false)
         if !continuingOCR { onReset?(text != model.inputText) }
+        let isNewInvokeQuery = resolvedAction == .invokeQuery
+            && (model.actionType != .invokeQuery || text != model.inputText)
         model.inputText = text
         model.actionType = resolvedAction
         if resolvedAction == .invokeQuery { model.isAppendedQuery = false }
+        if isNewInvokeQuery { model.isReplacementInvalidated = false }
         if resolvedAction != .ocrQuery, resolvedAction != .pasteboardOCR { model.ocrImage = nil }
         onInput?(.none)
         results.reset()
@@ -304,7 +309,7 @@ final class QuerySession {
         cancelPendingOCR()
         onLoading?(false)
         if let pendingAppendSnapshot {
-            restoreOCRAppendState(from: pendingAppendSnapshot)
+            restoreOCRAppendState(from: pendingAppendSnapshot, resumeInterruptedCombined: false)
         }
         results.install(services)
         if autoQuery, model.canQueryText {
@@ -324,6 +329,7 @@ final class QuerySession {
         let showAutoLanguage: Bool
         let actionType: ActionType
         let isAppendedQuery: Bool
+        let interruptedCombinedServiceIDs: [String]
     }
 
     private struct AppendOCRContext {
@@ -339,6 +345,7 @@ final class QuerySession {
     private var ocrRestoreSnapshot: OCRRestoreSnapshot?
     private var isOCRStreamingInProgress = false
     private var ocrRequestToken: UInt64 = 0
+    private var deferredExpansionRows: [ObjectIdentifier] = []
 
     private var hasAppendOCRPrefix: Bool {
         !(ocrPrefixText?.trim().isEmpty ?? true)
@@ -351,6 +358,7 @@ final class QuerySession {
     private func cancelPendingOCR() {
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
+        deferredExpansionRows.removeAll()
         ocrRequestToken &+= 1
         ocr.cancelOCR()
     }
@@ -364,11 +372,17 @@ final class QuerySession {
             needDetectLanguage: model.needDetectLanguage,
             showAutoLanguage: model.showAutoLanguage,
             actionType: model.actionType,
-            isAppendedQuery: model.isAppendedQuery
+            isAppendedQuery: model.isAppendedQuery,
+            interruptedCombinedServiceIDs: results.rows
+                .filter { $0.result.isCombinedOCRInProgress }
+                .map { $0.service.serviceTypeWithUniqueIdentifier() }
         )
     }
 
-    private func restoreOCRAppendState(from snapshot: OCRRestoreSnapshot) {
+    private func restoreOCRAppendState(
+        from snapshot: OCRRestoreSnapshot,
+        resumeInterruptedCombined: Bool = true
+    ) {
         let restoredText = snapshot.inputText.isEmpty ? (ocrPrefixText ?? "") : snapshot.inputText
         model.inputText = restoredText
         ocrPrefixText = snapshot.prefixText
@@ -380,6 +394,20 @@ final class QuerySession {
         model.needDetectLanguage = snapshot.needDetectLanguage
         model.showAutoLanguage = snapshot.showAutoLanguage
         onInput?(.none)
+        if resumeInterruptedCombined, !snapshot.interruptedCombinedServiceIDs.isEmpty {
+            let interruptedIDs = Set(snapshot.interruptedCombinedServiceIDs)
+            let rowsToResume = results.rows.filter {
+                interruptedIDs.contains($0.service.serviceTypeWithUniqueIdentifier())
+            }
+            if !rowsToResume.isEmpty {
+                afterDetection { [weak self] in
+                    guard let self, !isOCROwningModel else { return }
+                    for row in rowsToResume where results.contains(row) {
+                        results.retry(row)
+                    }
+                }
+            }
+        }
     }
 
     private func cancelDetection() {
@@ -410,6 +438,8 @@ final class QuerySession {
     ) {
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
+        let deferredExpansions = deferredExpansionRows
+        deferredExpansionRows.removeAll()
         onLoading?(false)
         if (error as? CocoaError)?.code == .userCancelled {
             if let appendContext {
@@ -449,6 +479,12 @@ final class QuerySession {
         }
         guard autoQuery else {
             if appendContext != nil { results.reset() }
+            let rowsToExpand = results.rows.filter { deferredExpansions.contains(ObjectIdentifier($0)) }
+            if !rowsToExpand.isEmpty {
+                replayDeferredExpansions(rowsToExpand)
+            } else if appendContext != nil, model.needDetectLanguage {
+                detect()
+            }
             return
         }
         if let combined, combined.canReuseOCRTranslation(for: model) {
@@ -457,7 +493,9 @@ final class QuerySession {
             start(model.inputText, action: model.actionType, continuingOCR: true)
         }
     }
+}
 
+extension QuerySession {
     private func configure(_ row: ResultRowState) {
         row.onQuery = { [weak self] text in
             guard let self else { return }
@@ -467,7 +505,7 @@ final class QuerySession {
             self?.disableRowReplacements()
         }
         row.onRetry = { [weak self, weak row] in
-            guard let self, let row, results.contains(row) else { return }
+            guard let self, let row, !isOCROwningModel, results.contains(row) else { return }
             if row.result.combinedOCRRetryRequiresImage, let image = model.ocrImage,
                row.result.queryText == model.queryText {
                 row.service.enabledQuery = true
@@ -482,15 +520,50 @@ final class QuerySession {
     }
 
     private func disableRowReplacements() {
+        model.isReplacementInvalidated = true
         for row in results.rows where row.showReplacement {
             row.disableReplacement()
             results.onRefresh?(row, .none)
         }
     }
 
+    private func replayDeferredExpansions(_ rows: [ResultRowState]) {
+        var started: [(ResultRowState, UInt)] = []
+        for row in rows where results.contains(row) {
+            row.expandManually()
+            row.service.enabledQuery = true
+            if !row.result.isCombinedOCRInProgress, results.prepareExpansion(row) {
+                started.append((row, row.result.revision))
+            }
+            results.onRefresh?(row, .none)
+        }
+        onToggle?()
+        guard !started.isEmpty else {
+            if model.needDetectLanguage { detect() }
+            return
+        }
+        afterDetection { [weak self] in
+            guard let self, !isOCROwningModel else { return }
+            for (row, generation) in started {
+                guard row.isExpanded, results.contains(row), row.result.revision == generation,
+                      !row.result.isCombinedOCRInProgress,
+                      !row.result.hasShowingResult, !row.result.isLoading else { continue }
+                results.start(row)
+            }
+        }
+    }
+
     private func toggle(_ row: ResultRowState) {
         guard results.contains(row) else { return }
         row.service.enabledQuery = row.isExpanded
+        let rowID = ObjectIdentifier(row)
+        if isOCROwningModel {
+            if row.isExpanded {
+                if !deferredExpansionRows.contains(rowID) { deferredExpansionRows.append(rowID) }
+            } else {
+                deferredExpansionRows.removeAll { $0 == rowID }
+            }
+        }
         let needsQuery = row.isExpanded && !isOCROwningModel
             && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)
         results.onRefresh?(row, .none)

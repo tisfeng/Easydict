@@ -6,10 +6,13 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import AppKit
 import Defaults
 @testable import Easydict
 import Foundation
 import Testing
+
+// MARK: - QueryPlanTests
 
 @MainActor
 @Suite("Query service selection", .serialized, .tags(.unit))
@@ -176,7 +179,9 @@ struct QueryPlanTests {
         model.updateStreamingOCRPreviewText("Hello world")
         #expect(model.detectedLanguage == .auto)
     }
+}
 
+extension AppendModeOCRTests {
     @Test(
         "Deferred append clears stale results and hides Replace on pinned and unpinned windows",
         arguments: [true, false]
@@ -231,4 +236,246 @@ struct QueryPlanTests {
         #expect(!row.showReplacement)
         #expect(row.result.translatedText == nil)
     }
+
+    @Test("Merged OCR text is detected when auto-query is disabled while explicit retry language is kept")
+    func disabledOCRAutoQueryDetectsMergedText() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        config.enableAppendMode = true
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let session = QuerySession(windowType: .none, services: [])
+        session.model.userSourceLanguage = .auto
+        let chinesePrefix = "这是一段用于测试混合语言检测的中文前文"
+        session.edit(chinesePrefix)
+
+        let englishImage = makePlanTestImage("Second line")
+        session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
+        try await waitForCondition(iterations: 3000) {
+            session.model.detectedLanguage == .simplifiedChinese
+                && !session.model.needDetectLanguage
+                && session.model.showAutoLanguage
+        }
+        #expect(session.model.inputText.hasPrefix("\(chinesePrefix)\n"))
+        #expect(session.model.inputText.contains("Second"))
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
+        try await waitForCondition(iterations: 3000) { finished && !isLoading }
+        #expect(session.model.detectedLanguage == .english)
+        #expect(!session.model.needDetectLanguage)
+    }
+
+    @Test("Interrupted combined translation resumes after a blank append OCR rollback")
+    func rollbackResumesInterruptedCombinedTranslation() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let translator = SessionTestTranslationService()
+        let session = QuerySession(windowType: .none, services: [translator])
+        let row = try #require(session.results.rows.first)
+        let firstImage = makePlanTestImage("First")
+        session.model.userSourceLanguage = .auto
+        session.model.userTargetLanguage = .simplifiedChinese
+        session.model.actionType = .ocrQuery
+        session.model.ocrImage = firstImage
+        session.model.inputText = "Hello"
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        session.model.showAutoLanguage = true
+        row.isExpanded = true
+        row.result.isCombinedOCRInProgress = true
+        row.result.isLoading = true
+        row.result.isStreamFinished = false
+        row.result.translatedResults = ["partial"]
+
+        session.recognize(makePlanTestImage(""), action: .ocrQuery, autoQuery: true)
+        row.result.isCombinedOCRInProgress = false
+        row.result.isLoading = false
+        row.result.isStreamFinished = true
+
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(session.model.inputText == "Hello")
+        #expect(session.model.ocrImage === firstImage)
+        #expect(translator.recordedRequests[0].text == "Hello")
+        #expect(translator.recordedRequests[0].from == .english)
+        #expect(row.result.translatedText == "[English] Hello")
+    }
+
+    @Test("Retained failed row retry is blocked during OCR preview and works after rollback")
+    func retainedRowRetryBlockedDuringOCRPreview() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let translator = SessionTestTranslationService()
+        let session = QuerySession(windowType: .none, services: [translator])
+        let row = try #require(session.results.rows.first)
+        session.model.actionType = .inputQuery
+        session.model.inputText = "Hello"
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        row.isExpanded = true
+        row.result.error = QueryError.error(type: .api, message: "failed")
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makePlanTestImage(""), action: .ocrQuery, autoQuery: true)
+        row.onRetry?()
+
+        try await waitForCondition(iterations: 3000) { finished && !isLoading }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(translator.recordedRequests.isEmpty)
+        #expect(session.model.inputText == "Hello")
+        #expect(row.result.translatedText == nil)
+
+        row.onRetry?()
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(translator.recordedRequests[0].text == "Hello")
+    }
+
+    @Test(
+        "Manual row expansion during standalone OCR replays after completion when auto-query is off",
+        arguments: [false, true]
+    )
+    func manualExpansionReplaysAfterStandaloneOCR(appendMode: Bool) async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = appendMode
+        config.enableQueryRecords = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let translator = SessionTestTranslationService()
+        let session = QuerySession(windowType: .none, services: [translator])
+        let row = try #require(session.results.rows.first)
+        session.model.userSourceLanguage = .auto
+        if appendMode {
+            session.edit("Hello")
+        }
+
+        session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: false)
+        if appendMode {
+            row.toggle()
+        } else {
+            row.isExpanded = true
+            row.onToggle?()
+        }
+        #expect(translator.recordedRequests.isEmpty)
+
+        try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(row.isExpanded)
+        #expect(row.wasManuallyExpanded)
+        #expect(translator.recordedRequests[0].text == session.model.queryText)
+        #expect(translator.recordedRequests[0].text.contains("Second"))
+        if appendMode {
+            #expect(translator.recordedRequests[0].text.hasPrefix("Hello\n"))
+        }
+    }
+}
+
+private func makePlanTestImage(_ text: String) -> NSImage {
+    let size = NSSize(width: 480, height: 120)
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor.white.setFill()
+    NSRect(origin: .zero, size: size).fill()
+    if !text.isEmpty {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 42, weight: .regular),
+            .foregroundColor: NSColor.black,
+        ]
+        (text as NSString).draw(at: NSPoint(x: 24, y: 36), withAttributes: attributes)
+    }
+    image.unlockFocus()
+    return image
+}
+
+private func waitForCondition(iterations: Int = 600, _ condition: () -> Bool) async throws {
+    for _ in 0 ..< iterations {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(condition())
+}
+
+// MARK: - SessionTestTranslationService
+
+private final class SessionTestTranslationService: QueryService {
+    // MARK: Internal
+
+    override var enabledAutoQuery: Bool {
+        get { true }
+        set {}
+    }
+
+    var recordedRequests: [(text: String, from: TranslationLanguage)] {
+        lock.withLock { requests }
+    }
+
+    override func serviceType() -> ServiceType { .apple }
+    override func name() -> String { "SessionTest" }
+    override func apiKeyRequirement() -> ServiceAPIKeyRequirement { .none }
+
+    override func translate(
+        _ text: String,
+        from: TranslationLanguage,
+        to: TranslationLanguage
+    ) async throws
+        -> QueryResult {
+        lock.withLock { requests.append((text, from)) }
+        let result = result ?? QueryResult()
+        result.queryText = text
+        result.from = from
+        result.to = to
+        result.translatedResults = ["[\(from.rawValue)] \(text)"]
+        return result
+    }
+
+    // MARK: Private
+
+    private let lock = NSLock()
+    private var requests: [(text: String, from: TranslationLanguage)] = []
 }

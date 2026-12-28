@@ -290,13 +290,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -320,13 +317,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -369,13 +363,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -445,13 +436,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -479,13 +467,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -518,13 +503,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -590,13 +572,10 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -670,16 +649,13 @@ struct AppendModeOCRTests {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         let prevRecords = config.enableQueryRecords
         config.enableAppendMode = true
         config.enableQueryRecords = false
-        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
             config.enableQueryRecords = prevRecords
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -718,26 +694,27 @@ struct AppendModeOCRTests {
         controller.cancelAutoQuery()
     }
 
-    @Test("Preserving selection rows on OCR append disables and refreshes Replace without clearing translations")
+    @Test("Preserving selection rows on OCR append disables Replace across rollback and subsequent retries")
     func preservingRowsOnOCRAppendDisablesAndRefreshesReplace() async throws {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        let prevRecords = config.enableQueryRecords
         let monitor = EventMonitor.shared
         let prevEditable = monitor.isSelectedTextEditable
         config.enableAppendMode = true
-        Defaults[.enableYoudaoOCR] = false
+        config.enableQueryRecords = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         monitor.isSelectedTextEditable = true
         defer {
             config.enableAppendMode = prevAppend
-            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            config.enableQueryRecords = prevRecords
             Defaults[.ocrServiceID] = prevOCRService
             monitor.isSelectedTextEditable = prevEditable
         }
 
-        let session = QuerySession(windowType: .none, services: [AppleService()])
+        let translator = RecordingTranslationService()
+        let session = QuerySession(windowType: .none, services: [translator])
         let row = try #require(session.results.rows.first)
         session.model.actionType = .shortcutQuery
         session.model.isAppendedQuery = false
@@ -768,8 +745,28 @@ struct AppendModeOCRTests {
         #expect(session.model.inputText == "A")
         #expect(session.model.actionType == .shortcutQuery)
         #expect(!session.model.isAppendedQuery)
+        #expect(session.model.isReplacementInvalidated)
         #expect(row.isExpanded)
         #expect(row.result.translatedText == "A的译文")
+        #expect(!row.showReplacement)
+
+        session.retry(language: .auto)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 1 }
+        #expect(translator.recordedRequests[0].text == "A")
+        #expect(!row.showReplacement)
+
+        session.start("Fresh", action: .invokeQuery)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 2 }
+        #expect(!session.model.isReplacementInvalidated)
+        #expect(row.showReplacement)
+
+        finished = false
+        session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: true)
+        try await waitUntil(iterations: 3000) { finished && !isLoading }
+        #expect(session.model.actionType == .invokeQuery)
+        #expect(session.model.isReplacementInvalidated)
+        session.retry(language: .auto)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 3 }
         #expect(!row.showReplacement)
     }
 }
