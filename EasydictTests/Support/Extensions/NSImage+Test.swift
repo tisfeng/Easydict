@@ -6,10 +6,10 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import AppKit
+@testable import Easydict
 import Foundation
 import Vision
-
-@testable import Easydict
 
 // MARK: - NSImage+Test
 
