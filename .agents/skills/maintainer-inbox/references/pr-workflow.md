@@ -65,5 +65,9 @@
 
 所有合并（手动、自动与本地合并推送）均须执行轻量合并前后核验，防止提交消息或 PR 正文中的 GitHub 关闭关键词在正式版发布前提前关闭 Issue：
 
-1. **合并前（`merge-before`）**：确保本地已 fetch 目标 `dev`（`base`）与已审 `head` 对象，向 `flow` 传 `{"op":"merge-before","number":123,"base":"完整 SHA","head":"完整 SHA","message":"最终合并标题和全文"}`（本地双亲合并另附 `local` SHA）。检查标题、正文、关闭关联、最终消息及 `base..head` 全历史，发现未授权的关闭指令即停止并先清理。自动合并由 `gate` 自动调用同一检查。
+1. **合并前（`merge-before`）**：fetch 远端目标分支与已审 head，按[贡献与署名](credits.md)核实来源。每次必须明确提交 `credits`，仅确认无人需要署名时传空数组。同一 head 重新检查时不得丢弃已核实名单。所有路径都检查标题、正文、关闭关联、最终消息及 `base..head` 全历史，发现关单指令或缺少署名就停止。
+   - **本地合并**：向 `flow` 传 `{"op":"merge-before","number":123,"base":"远端目标 SHA","head":"已审 SHA","local":"实际待推送 SHA","credits":[],"members":{}}`，有贡献时替换为准备好的名单和来源版本。快进时 `local=head`，双亲合并时传父提交依次为 base、head 的合并提交。直接读取该提交的署名，不能另传消息。快进缺署名时停止，按分支策略改用可保留署名的合并方式并重验，不改写已推送历史。
+   - 即使署名检查失败，同一 PR 和 head 的已核实账号仍会保留。仅当贡献者明确撤回时，人工核对原文后在手动 `merge-before` 中附 `"withdrawals":{"被移除的数字 ID":"撤回依据"}`，逐一说明所有移除项。
+   - **本地推送**：核对 origin 仓库、目标分支保护、最新 base/head 和待推送 SHA。仅用本次返回的完整 `refspec` 执行 `git push origin "$refspec"`，不得改用可移动的分支名。更换候选、合并方式或来源后须重验。
+   - **GitHub squash**：手动明确选择该方式时，去掉 `local`，传 `"method":"squash"` 与 `message`（最终标题和全文），按上方带 head 校验的命令原样提交。自动合并由 `gate` 调用同一检查。两种方式合并后均由 `merge-after` 核验 GitHub 对每位共同作者的识别；失败保留待办，仅重试核验，不重复推送。
 2. **合并后（`merge-after`）**：拉取最新 `dev` 并传 `{"op":"merge-after","number":123}` 核实合并提交可达且原开放 Issue 未被误关（若发生误关立即停止收尾并报告）。确认完整修复且尚未发布的 Issue 保持开放、发说明并标 `fixed in next release` 后，再传 `{"op":"merge-after","number":123,"fixed":[456]}` 回读收尾（无待发布项传空数组）。

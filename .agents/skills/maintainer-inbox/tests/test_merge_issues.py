@@ -43,6 +43,64 @@ class MergeChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Automatic issue closure"):
                 guard.inspect(sources)
 
+    def test_credit_checks_follow_the_actual_candidate_and_remote_identity(self):
+        author = "Alice <123+alice@users.noreply.github.com>"
+        message = "Pin languages\n\nCo-authored-by: " + author
+        source = make_item(2)
+        source["author"]["__typename"] = "User"
+        inbox._upsert_item(self.db, source)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+            def commit(*parents, text="No credits"):
+                return guard.git("-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                 "commit-tree", tree, *(arg for p in parents for arg in ("-p", p)), "-m", text).strip()
+
+            guard.git("init", "-q")
+            tree = guard.git("write-tree").strip()
+            base = commit()
+            head = commit(base)
+            merged = commit(base, head, text=message)
+            pr = dict(state="OPEN", baseRefName="dev", baseRefOid=base, headRefOid=head, title="Pin", body="",
+                      commits=dict(totalCount=1), closingIssuesReferences=dict(totalCount=0))
+            request = dict(op="merge-before", number=1, base=base, head=head, local=head,
+                           members={"2": inbox.fingerprint(source, True)},
+                           credits=[dict(source=2, contribution=source["url"], reason="Pin languages", author=author)])
+            with patch.object(guard, "current", return_value=(pr, base)), \
+                 patch.object(inbox, "fetch_many", return_value=({2: source}, [])), \
+                 patch.object(inbox, "api", return_value=dict(type="User", id=123, login="alice")):
+                with self.assertRaisesRegex(ValueError, "contributor trailer"), self.db:
+                    workflow.run(self.db, request)
+                with self.assertRaisesRegex(ValueError, "previously reviewed"):
+                    workflow.run(self.db, dict(request, local=commit(base, head), credits=[]))
+                with self.assertRaisesRegex(ValueError, "Manual confirmation"):
+                    workflow.run(self.db, dict(request, credits=[], withdrawals={"123": ""}))
+                withdrawal = dict(request, credits=[], withdrawals={"123": "Alice declined credit"})
+                with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+                    with self.assertRaisesRegex(ValueError, "Manual confirmation"):
+                        workflow.run(self.db, withdrawal)
+                workflow.run(self.db, dict(request, method="squash", local=None, message=message))
+                for local in (head, commit(base, head)):
+                    with self.assertRaisesRegex(ValueError, "contributor trailer"):
+                        workflow.run(self.db, dict(request, local=local))
+                snapshot = workflow.run(self.db, dict(request, local=merged))
+                self.assertEqual(snapshot["refspec"], merged + ":refs/heads/dev")
+            pr.update(state="MERGED", mergeCommit=dict(oid=merged))
+            remote = dict(oid=merged, message=message, authors=dict(nodes=[{}]))
+            with patch.object(guard, "current", return_value=(pr, merged)), \
+                 patch.object(inbox, "query", return_value={"object": remote}):
+                with self.assertRaisesRegex(ValueError, "did not confirm"):
+                    guard.after(self.db, 1)
+                self.assertEqual(workflow.audit(self.db)["pendingMergeChecks"], [1])
+                remote["authors"]["nodes"].append(dict(user=dict(login="alice", databaseId=123)))
+                self.assertEqual(guard.after(self.db, 1)["creditReceipt"]["verified"], {"alice": 123})
+            pr.update(state="OPEN", mergeCommit=None)
+            with patch.object(guard, "current", return_value=(pr, base)), \
+                 patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="manual"):
+                with self.assertRaisesRegex(ValueError, "withdrawn contributor trailer"), self.db:
+                    workflow.run(self.db, dict(withdrawal, members={}, local=merged))
+                with self.assertRaisesRegex(ValueError, "withdrawn contributor trailer"):
+                    workflow.run(self.db, dict(request, local=merged, credits=[], members={}))
+                workflow.run(self.db, dict(request, credits=[], members={}))
+
     def test_history_and_recovery(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
             def git(*args):
@@ -66,14 +124,19 @@ class MergeChecks(unittest.TestCase):
             git("switch", "-q", "dev")
             git("merge", "--no-ff", "-qm", "merge", head)
             merged = git("rev-parse", "HEAD")
-            pr = dict(state="OPEN", baseRefOid=base, headRefOid=head, title="styles", body="Related #1423",
+            pr = dict(state="OPEN", baseRefName="dev", baseRefOid=base, headRefOid=head, title="styles", body="Related #1423",
                       commits=dict(totalCount=1), closingIssuesReferences=dict(totalCount=0))
-            request = dict(op="merge-before", number=1, base=base, head=head, local=merged)
+            request = dict(op="merge-before", number=1, base=base, head=head, local=merged, credits=[])
             url = f"https://github.com/{inbox.REPO}/issues/1424"
             issues = {"i1424": dict(__typename="Issue", url=url, state="OPEN"),
                       "i1423": dict(__typename="Issue", url=url[:-1]+"3", state="CLOSED")}
             with patch.object(guard, "current", return_value=(pr, base)), patch.object(inbox, "query", return_value=issues):
-                with self.assertRaisesRegex(ValueError, "candidate"):
+                with self.assertRaisesRegex(ValueError, "contribution sources"):
+                    workflow.run(self.db, dict(request, credits=None))
+                with self.assertRaisesRegex(ValueError, "method=squash"):
+                    workflow.run(self.db, dict(request, local=None, message="styles"))
+                self.assertEqual(workflow.run(self.db, dict(request, local=head))["local"], head)
+                with self.assertRaisesRegex(ValueError, "actual commit"):
                     workflow.run(self.db, dict(request, message="Resolves #1423"))
                 pr["closingIssuesReferences"] = dict(totalCount=1, nodes=[{"url": url}])
                 with self.assertRaisesRegex(ValueError, "closing links"):
@@ -90,7 +153,7 @@ class MergeChecks(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Full git history required"):
                         guard.messages(base, head)
                 # A GitHub squash may have a different message from the approved one.
-                workflow.run(self.db, dict(request, local=None, message="styles"))
+                workflow.run(self.db, dict(request, method="squash", local=None, message="styles"))
             squash = git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "Fixes #1424")
             changed = dict(pr, state="MERGED", mergeCommit=dict(oid=squash))
             with patch.object(guard, "current", return_value=(changed, squash)), patch.object(inbox, "query", return_value=issues):

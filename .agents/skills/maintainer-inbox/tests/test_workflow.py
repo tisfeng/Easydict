@@ -695,7 +695,7 @@ class MaintenanceWorkflow(unittest.TestCase):
                     self.invoke("gate")
             with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
                 self.assertEqual(self.invoke("gate")["head"], "abc123")
-                check.assert_called_once_with(self.db, 1, "def456", "abc123", message=None)
+                check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, headRefOid="new-head")])):
                 with self.assertRaisesRegex(ValueError, "activity changed"):
                     self.invoke("gate")

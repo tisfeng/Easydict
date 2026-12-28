@@ -75,7 +75,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 3. **合并与防提前关单**：
    - 自动合并须满足[低风险合并条件](references/pr-workflow.md#5-低风险合并)且全部必需检查通过。
    - 手动合并须获明确批准；审查与本地验证通过后，简单文档更正或维护者明确同意合并当前版本时可不等排队/运行中的 CI。
-   - 所有合并前后均执行 `flow` 的 `merge-before` / `merge-after`（见[防止提前关单](references/pr-workflow.md#防止提前关单)），用 `gh pr merge N -R tisfeng/Easydict --squash --match-head-commit HEAD_SHA` 锁定已审 head，核实 `MERGED`、目标分支包含提交、署名及关联 Issue 的 `fixed in next release` 状态。
+   - 手动合并默认先在本地合并，再推送已核验的提交。所有路径必须执行[合并前后检查](references/pr-workflow.md#防止提前关单)，把共同作者名单与实际提交一起核对。变更合并方式或提交后重新检查，禁止复用旧结果。自动合并仍走 `gate` 和 GitHub squash。
 
 ## 修改技能后的自动部署
 

@@ -4,7 +4,9 @@ import re
 import subprocess
 import sys
 
+import contribution
 import inbox
+from maintenance_time import manual_trigger
 from issue_refs import extract_text_references, mask_hidden
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "review-pr/scripts"))
@@ -78,7 +80,35 @@ def current(number):
     return pr, branch["target"]["oid"]
 
 
-def before(db, number, base, head, *, local=None, message=None):
+def remember_credits(db, number, head, credits, withdrawals=None, *, preparing=False):
+    """Keep reviewed identities across failed candidates, separately from merge approval."""
+    key = f"mergeCredits:{number}:{head}"
+    previous = inbox.kv_get(db, key, {})
+    known = previous.get("authors", {})
+    authors = {str(c["userId"]): c["author"] for c in credits}
+    if preparing:
+        authors = known | authors
+    missing = known.keys() - authors.keys()
+    withdrawn = previous.get("withdrawn", {})
+    if withdrawals is not None:
+        if (not manual_trigger() or not missing or not isinstance(withdrawals, dict)
+                or set(withdrawals) != missing
+                or not all(isinstance(reason, str) and reason.strip() for reason in withdrawals.values())):
+            raise ValueError("Manual confirmation required for each withdrawn contributor")
+        withdrawn.update({uid: dict(author=known[uid], reason=reason) for uid, reason in withdrawals.items()})
+    elif missing:
+        raise ValueError("Missing previously reviewed contributors for this head")
+    if authors.keys() & withdrawn.keys():
+        raise ValueError("Previously withdrawn contributor")
+    if authors != known:
+        inbox.kv_put(db, key, dict(authors=authors, withdrawn=withdrawn))
+        # The enclosing flow rolls back on trailer failure. Never persist an approval here.
+        if not preparing:
+            db.commit()
+    return withdrawn
+
+
+def before(db, number, base, head, *, credits, local=None, message=None, withdrawals=None):
     pr, _tip = current(number)
     if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
         raise ValueError("PR or target changed")
@@ -87,18 +117,28 @@ def before(db, number, base, head, *, local=None, message=None):
     if not commits or (total <= 250 and len(commits) != total):
         raise ValueError("Incomplete PR history")
     if local is not None:
-        if not SHA.fullmatch(local) or git("show", "-s", "--format=%P", local).split() != [base, head]:
-            raise ValueError("Local merge must have the reviewed base and head as parents")
-        commits[local] = git("show", "-s", "--format=%B", local)
+        if local == head:
+            git("merge-base", "--is-ancestor", base, head)
+        elif isinstance(local, str) and SHA.fullmatch(local) and git("show", "-s", "--format=%P", local).split() == [base, head]:
+            commits[local] = git("show", "-s", "--format=%B", local)
+        else:
+            raise ValueError("Expected the reviewed fast-forward or a merge of base and head")
+        if message is not None:
+            raise ValueError("Local merge uses the actual commit, omit the candidate message")
+        message = commits[local]
     elif not isinstance(message, str) or not message.strip():
         raise ValueError("Include the final merge message")
-    refs = inspect(dict(commits, pr_body=pr["body"], title=pr["title"], candidate=message or ""))
+    withdrawn = remember_credits(db, number, head, credits, withdrawals)
+    contribution.check_trailers(credits, message, withdrawn=withdrawn.values())
+    refs = inspect(dict(commits, pr_body=pr["body"], title=pr["title"], candidate=message))
     closing = pr["closingIssuesReferences"]
     if closing["totalCount"]:
         raise ValueError(f"GitHub reports closing links: {closing['nodes']}")
-    snapshot = dict(number=number, base=base, head=head, local=local, issues=states(refs),
+    snapshot = dict(number=number, base=base, head=head, local=local, credits=credits, issues=states(refs),
                     description=inbox.digest([pr["title"], pr["body"]]),
                     count=len(commits), checkedAt=inbox.now_iso())
+    if local:
+        snapshot["refspec"] = f"{local}:refs/heads/{pr['baseRefName']}"
     inbox.kv_put(db, f"mergeIssues:{number}", snapshot)
     return snapshot
 
@@ -133,6 +173,15 @@ def after(db, number, fixed=None):
     extra_closed = [url for url, st in extra_states.items() if st != "OPEN"]
     if pr["closingIssuesReferences"]["totalCount"] or extra_closed:
         raise ValueError("Merge references changed: check issue events" + (": " + ", ".join(extra_closed) if extra_closed else ""))
+    if "credits" not in snapshot:
+        raise ValueError("Missing pre-merge contribution review")
+    reviewed = inbox.kv_get(db, f"mergeCredits:{number}:{snapshot['head']}", {})
+    if {str(c["userId"]): c["author"] for c in snapshot["credits"]} != reviewed.get("authors", {}):
+        raise ValueError("Contribution review changed since merge approval")
+    if reviewed.get("withdrawn"):
+        contribution.check_trailers([], actual[merged], withdrawn=reviewed["withdrawn"].values())
+    if snapshot["credits"]:
+        snapshot["creditReceipt"] = contribution.verify(merged, snapshot["credits"])
     extra_open = {url: st for url, st in extra_states.items() if st == "OPEN"}
     all_issues = {**original, **extra_open}
     latest.update(extra_open)

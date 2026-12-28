@@ -1020,7 +1020,9 @@ def task(db, req, number):
 
 
 def check_credits(db, evidence, message):
-    contribution.check_trailers(contribution.prepare(db, evidence), message)
+    credits = contribution.prepare(db, evidence)
+    contribution.check_trailers(credits, message)
+    return credits
 
 
 def merge_gate(db, item, message):
@@ -1046,7 +1048,7 @@ def merge_gate(db, item, message):
         raise ValueError("Current independent review and merge stage required")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
-    check_credits(db, ev, message)
+    credits = contribution.prepare(db, ev)
     if core.api("user")["login"] != "tisfeng":
         raise ValueError("Unexpected maintainer account")
     if not safe_files(item, ev):
@@ -1070,7 +1072,7 @@ def merge_gate(db, item, message):
             or any(l["name"] == "needs decision" for l in live["labels"])
             or not core.version_matches(live, core.discussion_version(item))):
         raise ValueError("Live PR state or activity changed")
-    return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
+    return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
 
 
 def safe_path(path):
@@ -1151,8 +1153,13 @@ def run(db, req):
         return core.today()
     n = core._parse_positive_number(req["number"])
     if op == "merge-before":
+        if req.get("method", "local") != ("local" if req.get("local") is not None else "squash"):
+            raise ValueError("Supply local commit SHA or explicitly select method=squash")
+        if not core.members_current(db, req) or not core.members_current(db, req, live=True):
+            raise ValueError("Contribution source changed, refresh before merging")
         return merge_issues.before(db, n, req["base"], req["head"],
-                                   local=req.get("local"), message=req.get("message"))
+                                   credits=contribution.prepare(db, req), local=req.get("local"),
+                                   message=req.get("message"), withdrawals=req.get("withdrawals"))
     if op == "merge-after":
         return merge_issues.after(db, n, req.get("fixed"))
     if op == "owner-takeover":
@@ -1190,10 +1197,13 @@ def run(db, req):
         core.guard(db, item, {}, operation="credits")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before verifying")
+        credits = (contribution.prepare(db, req) if op == "prepare-credits"
+                   else check_credits(db, req, req.get("message")))
+        if credits and item["kind"] == "pullRequest" and item["state"] == "OPEN":
+            merge_issues.remember_credits(db, n, item["headRefOid"], credits, preparing=True)
         if op == "prepare-credits":
-            return dict(number=n, members=req.get("members", {}), credits=contribution.prepare(db, req))
-        check_credits(db, req, req.get("message"))
-        return dict(number=n, checked=len(req["credits"]))
+            return dict(number=n, members=req.get("members", {}), credits=credits)
+        return dict(number=n, checked=len(credits))
     if op == "check-release":
         return core.check_release(db, item)
     if op in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
