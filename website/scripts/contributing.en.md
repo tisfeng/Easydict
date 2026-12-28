@@ -18,9 +18,7 @@ The bot closes uninvited PRs and explains why. If you forgot to link the invitat
 
 ## How we evaluate features
 
-In your issue, describe what you’re trying to do and where the current workflow falls short. For example, “I compare dozens of English passages with their translations every day. I’d like to copy both together.”
-
-We prioritize recurring problems that affect many users. We first look for ways to improve existing interactions. For a new button or setting, we weigh the benefit against the impact on other users and the cost of maintenance.
+We prefer to improve existing features before adding new ones. Even if a feature is easy to build, it still takes work to maintain. If only a few people need it, we’d rather offer it where it’s useful than add a permanent button to the main window.
 
 ## Build the app
 
