@@ -1226,7 +1226,7 @@ def run(db, req):
                                    credits=contribution.prepare(db, req), local=req.get("local"),
                                    message=req.get("message"), withdrawals=req.get("withdrawals"))
     if op == "merge-after":
-        return merge_issues.after(db, n, req.get("fixed"))
+        return merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
     if op == "owner-takeover":
         if not manual_trigger():
             policy.note(automationOnly=True)

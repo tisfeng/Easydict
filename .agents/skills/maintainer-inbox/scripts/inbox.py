@@ -795,6 +795,14 @@ def guard(db, item, action, *, matched=False, operation=None):
             and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
         raise ValueError("Skip routine acknowledgements; specify public comment purpose")
 
+    if item["kind"] == "issue" and op == "comment" and action.get("purpose") == "result":
+        body = coord.without_intro(action.get("value") or "").strip()
+        for pr in re.findall(rf"https://github\.com/{REPO}/pull/([0-9]+)\b", body):
+            merge = kv_get(db, "mergeIssues:" + pr, {})
+            if (merge and not merge.get("verifiedAt") and item["url"] in merge["issues"]
+                    and (merge.get("merged") or "已合并" in body)
+                    and merge.get("replyPlan", {}).get(str(item["number"])) != digest(body)):
+                raise ValueError("Preview the exact Issue replies with merge-after first")
     added = {label} if op == "label" else set()
     if op == "labels":
         added = set(action["add"])

@@ -40,7 +40,7 @@
 
 ## 发布跟进
 
-- 合并后核对实际进入 `dev` 的提交、关联 Issue 与最新稳定版：仅完整修复且稳定版尚未包含时，先在原帖说明已完成内容、关联 PR 与下版计划并提醒保持开放，再标 `fixed in next release`（`decide` 记 `release`）。
+- 合并后核对实际进入 `dev` 的提交、关联 Issue 与最新稳定版。仅完整修复且稳定版尚未包含时，按[合并致谢](outreach.md#合并致谢)预检、回帖并提醒保持开放，再标 `fixed in next release`（`decide` 记 `release`），最后执行 `merge-after` 回读。
 - 正式版发布后的版本通知与关闭由 [release-easydict](../../release-easydict/references/issue-followup.md) 统一编排并调用 [outreach.md](outreach.md) 执行；收件箱只做对账与遗漏提示，不并行补发。
 
 ## Gmail 邮件补漏

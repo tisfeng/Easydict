@@ -12,6 +12,27 @@ import workflow
 
 
 class MergeChecks(unittest.TestCase):
+    def test_merge_reply_mentions_match_verified_contributions_once(self):
+        root = "https://github.com/tisfeng/Easydict"
+        author = dict(login="carol", __typename="User")
+        snapshot = dict(number=1, merged="a" * 40, issues={f"{root}/issues/{n}": "OPEN" for n in (2, 3)},
+                        credits=[dict(source=3, login="alice"), dict(source=1, login="bob")],
+                        creditReceipt=dict(verified={"alice": 1, "bob": 2}))
+        body = (f"[PR #1]({root}/pull/1) 已合并，下版发布。感谢大家！"
+                f"[共同作者]({root}/commit/{snapshot['merged']})")
+        replies = {"2": body + " @bob @carol", "3": body + " @alice"}
+        self.assertEqual(set(guard.reply_plan(snapshot, author, replies)), {"2", "3"})
+        for wrong in (" @alice2", " @alice @bob", " <!-- @alice -->", " `@alice`"):
+            with self.assertRaises(ValueError):
+                guard.reply_plan(snapshot, author, {**replies, "3": body + wrong})
+        with self.assertRaises(ValueError):
+            guard.reply_plan(snapshot, author, {**replies, "3": replies["3"].replace("a" * 40, "b" * 40)})
+        snapshot["replyPlan"] = guard.reply_plan(snapshot, author, replies)
+        note = dict(author=dict(login="tisfeng"), body=replies["2"], url="posted")
+        with patch.object(inbox, "fetch", return_value=iter([make_item(2, comments=[note])])):
+            with self.assertRaisesRegex(ValueError, "Preserve the published"):
+                guard.reply_plan(snapshot, author, {"3": body + " @alice @bob @carol"})
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
@@ -191,7 +212,23 @@ class MergeChecks(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "awaiting release"):
                         workflow.run(self.db, dict(post, fixed=[1424]))
                     issue["labels"] = [dict(name="fixed in next release"), dict(name="P2")]
-                    workflow.run(self.db, dict(post, fixed=[1424]))
+                    with self.assertRaisesRegex(ValueError, "Preview all"):
+                        workflow.run(self.db, dict(post, fixed=[1424]))
+                    body = "感谢大家！[PR #1](https://github.com/tisfeng/Easydict/pull/1) 已合并，下版发布。"
+                    workflow.run(self.db, dict(post, replies={"1424": body}))
+                    with self.assertRaisesRegex(ValueError, "Preview all"):
+                        workflow.run(self.db, dict(post, fixed=[]))
+                    note = dict(author=dict(login="easydict-bot", __typename="Bot"), body=body, url=url + "#issuecomment-5")
+                    target = make_item(1424, comments=[note])
+                    with patch.object(inbox, "fetch", side_effect=lambda *_: iter([target])):
+                        with self.assertRaisesRegex(ValueError, "Preview the exact"):
+                            inbox.guard(self.db, target, dict(op="comment", purpose="result", value=body + "改"))
+                        note["body"] = "edited"
+                        with self.assertRaisesRegex(ValueError, "Missing verified"):
+                            workflow.run(self.db, dict(post, fixed=[1424]))
+                        note["body"] = inbox.coord.INTRO + body + "\n\n<!-- maintainer-inbox:abc -->"
+                        result = workflow.run(self.db, dict(post, fixed=[1424]))
+                        self.assertEqual(result["replyReceipts"]["1424"], note["url"])
                     self.assertEqual(inbox.kv_get(self.db, "mailReview:1424")["event"], "fixed")
                 self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])
 

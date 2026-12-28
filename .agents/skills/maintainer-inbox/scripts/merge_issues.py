@@ -70,7 +70,7 @@ def current(number):
     data = inbox.query(f"""
         defaultBranchRef {{name target {{oid}}}}
         pullRequest(number:{number}) {{
-            state title body mergedAt headRefOid baseRefName baseRefOid commits {{totalCount}}
+            state title body author {{login __typename}} mergedAt headRefOid baseRefName baseRefOid commits {{totalCount}}
             closingIssuesReferences(first:1) {{totalCount nodes {{url}}}}
             mergeCommit {{oid}}
         }}""")
@@ -143,7 +143,69 @@ def before(db, number, base, head, *, credits, local=None, message=None, withdra
     return snapshot
 
 
-def after(db, number, fixed=None):
+def reply_plan(snapshot, author, replies):
+    """Assign each contributor to the source Issue, falling back to the first reply."""
+    if not isinstance(replies, dict) or not replies:
+        raise ValueError("Provide the complete set of merge replies")
+    root = f"https://github.com/{inbox.REPO}"
+    primary = next(iter(replies))
+    expected = {key: set() for key in replies}
+    for credit in snapshot["credits"]:
+        source = str(credit["source"])
+        expected[source if source in replies else primary].add(credit["login"])
+    external = author.get("login") if author.get("__typename") == "User" else None
+    if external and external != "tisfeng" and not any(external in users for users in expected.values()):
+        expected[primary].add(external)
+    plan = {}
+    for key, body in replies.items():
+        n = inbox._parse_positive_number(key)
+        if key != str(n) or f"{root}/issues/{n}" not in snapshot["issues"]:
+            raise ValueError("Unrelated merge reply")
+        visible = mask_hidden(body)
+        mentions = re.findall(r"(?<![a-zA-Z0-9_\\])@([a-zA-Z0-9-]+)", visible)
+        if sorted(mentions) != sorted(expected[key]):
+            raise ValueError(f"Expected mentions for Issue {key}: {sorted(expected[key])}")
+        credited = expected[key].intersection(snapshot.get("creditReceipt", {}).get("verified", {}))
+        if credited:
+            if "共同作者" not in visible or f"]({root}/commit/{snapshot['merged']})" not in visible:
+                raise ValueError("Link the verified co-author commit")
+        elif "共同作者" in visible:
+            raise ValueError("Unexpected co-author claim")
+        if (f"]({root}/pull/{snapshot['number']})" not in visible or "合并" not in visible
+                or not re.search(r"(?:感谢|谢谢)(?:其他|大家|各位|所有|每一位|参与)", visible)
+                or "发布" not in visible):
+            raise ValueError("Include merge link, thanks and release progress")
+        plan[key] = inbox.digest(body.strip())
+    for key, old in snapshot.get("replyPlan", {}).items():
+        if plan.get(key) != old and (key in snapshot.get("replyReceipts", {}) or published_reply(key, old)):
+            raise ValueError(f"Preserve the published reply on Issue {key} when retrying")
+    return plan
+
+
+def published_reply(key, digest):
+    issue = next(inbox.fetch("issue", int(key)))
+    for comment in reversed(issue["comments"]):
+        if not inbox._sender(comment):
+            continue
+        body = re.sub(r"\s*<!-- (?:maintainer-inbox|easydict-linked-pr):[^>]+-->\s*$", "", comment["body"])
+        if inbox.digest(inbox.coord.without_intro(body).strip()) == digest:
+            return comment["url"]
+
+
+def verify_replies(snapshot, fixed):
+    plan = snapshot.get("replyPlan", {})
+    required = {key for key in plan if snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
+    if {str(n) for n in fixed} != required:
+        raise ValueError("Preview all fixed Issue replies before completion")
+    receipts = {}
+    for key, digest in plan.items():
+        receipts[key] = published_reply(key, digest)
+        if not receipts[key]:
+            raise ValueError(f"Missing verified merge reply on Issue {key}")
+    return receipts
+
+
+def after(db, number, fixed=None, replies=None):
     key = f"mergeIssues:{number}"
     snapshot = inbox.kv_get(db, key)
     if not snapshot:
@@ -189,6 +251,11 @@ def after(db, number, fixed=None):
         inbox.queue_mail_review(db, number, "merged", activity=pr.get("mergedAt"))
     snapshot.update(merged=merged, issues=all_issues, current=latest,
                     finalDescription=inbox.digest([pr["title"], pr["body"]]))
+    if replies is not None:
+        if fixed is not None:
+            raise ValueError("Preview replies separately before publishing")
+        snapshot["replyPlan"] = reply_plan(snapshot, pr.get("author") or {}, replies)
+        snapshot.pop("verifiedAt", None)
     if extra_open and fixed is None:
         snapshot.pop("verifiedAt", None)
         snapshot.pop("fixed", None)
@@ -204,6 +271,7 @@ def after(db, number, fixed=None):
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
             if n not in snapshot.get("fixed", []):
                 inbox.queue_mail_review(db, int(n), "fixed")
-        snapshot.update(fixed=fixed, verifiedAt=inbox.now_iso())
+        receipts = verify_replies(snapshot, fixed)
+        snapshot.update(fixed=fixed, replyReceipts=receipts, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)
     return snapshot
