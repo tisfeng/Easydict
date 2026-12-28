@@ -76,7 +76,7 @@ struct ServiceCredentialsSection<Content: View>: View {
             if !(service is CLIService) { footer }
         }
         .alert(I18nHelper.localizedString(viewModel.alertTitle), isPresented: $viewModel.isAlertPresented) {
-            Button(I18nHelper.localizedString("ok")) {
+            Button(I18nHelper.localizedString("common.ok")) {
                 viewModel.reset()
             }
         } message: {

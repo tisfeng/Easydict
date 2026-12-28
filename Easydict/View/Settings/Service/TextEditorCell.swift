@@ -46,11 +46,9 @@ struct TextEditorCell: View {
     let height: CGFloat?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 15) {
-                Text(titleKey)
-                textEditor
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(titleKey)
+            textEditor
             footnoteView
         }
     }
@@ -76,8 +74,8 @@ struct TextEditorCell: View {
     private var footnoteView: some View {
         if let footnote = footnote {
             Text(footnote)
-                .font(.footnote)
-                .foregroundStyle(.gray)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -123,7 +121,7 @@ struct TextEditorWithPlaceholder: View {
                 .multilineTextAlignment(textAlignment)
         }
         .onAppear(perform: updateAlignments)
-        .onChange(of: text, perform: { _ in updateAlignments() })
+        .onChange(of: text) { updateAlignments() }
     }
 
     // MARK: Private

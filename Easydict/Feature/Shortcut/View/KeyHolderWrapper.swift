@@ -66,7 +66,7 @@ extension KeyHolderWrapper {
         @Binding var shortcutConflict: ShortcutConflict?
 
         func recordViewShouldBeginRecording(_: KeyHolder.RecordView) -> Bool {
-            MyConfiguration.shared.isRecordingSelectTextShortcutKey = true
+            AppConfiguration.shared.isRecordingSelectTextShortcutKey = true
             return true
         }
 
@@ -75,7 +75,7 @@ extension KeyHolderWrapper {
         }
 
         func recordViewDidEndRecording(_: RecordView) {
-            MyConfiguration.shared.isRecordingSelectTextShortcutKey = false
+            AppConfiguration.shared.isRecordingSelectTextShortcutKey = false
         }
 
         func recordView(_ recordView: RecordView, didChangeKeyCombo keyCombo: KeyCombo?) {

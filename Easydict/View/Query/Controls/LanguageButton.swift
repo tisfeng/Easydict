@@ -2,6 +2,7 @@
 //  LanguageButton.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -88,12 +89,12 @@ final class DetectedLanguageButton: LanguageButton {
             selected = detectedLanguage
             setFaded(detectedLanguage == .auto && !showAutoLanguage)
             let label = NSMutableAttributedString(
-                string: NSLocalizedString("detected", comment: "") + " ",
-                attributes: [.foregroundColor: NSColor.gray, .font: NSFont.systemFont(ofSize: 10)]
+                string: NSLocalizedString("language.detected", comment: "") + " ",
+                attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 11)]
             )
             label.append(NSAttributedString(
                 string: detectedLanguage.localizedName,
-                attributes: [.foregroundColor: QueryColors.link, .font: NSFont.systemFont(ofSize: 10)]
+                attributes: [.foregroundColor: QueryColors.link, .font: NSFont.systemFont(ofSize: 11)]
             ))
             attributedTitle = label
             invalidateIntrinsicContentSize()

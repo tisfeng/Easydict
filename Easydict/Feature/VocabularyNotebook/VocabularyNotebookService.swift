@@ -26,8 +26,8 @@ final class VocabularyNotebookService {
 
     static let shared = VocabularyNotebookService()
 
-    /// Appends one query record. No-op when the feature is disabled, the directory
-    /// is unset, the text is empty, or the query failed (`result.error != nil`).
+    /// Appends one query record. No-op when the feature is disabled, the
+    /// text is empty, or the query failed (`result.error != nil`).
     func append(queryModel: QueryModel, result: QueryResult) {
         guard Defaults[.enableVocabularyNotebook] else {
             return
@@ -45,10 +45,7 @@ final class VocabularyNotebookService {
             return
         }
 
-        let directory = Defaults[.vocabularyNotebookDirectory]
-        guard !directory.isEmpty else {
-            return
-        }
+        let directory = AppPathManager.current.vocabularyDirectory(customPath: Defaults[.vocabularyNotebookDirectory])
 
         // `result.from` / `result.to` are the resolved language pair set by
         // `prehandleQueryTextOutcome` in both the UI and HTTP query paths. Prefer them
@@ -74,7 +71,7 @@ final class VocabularyNotebookService {
                 NotificationCenter.default.post(
                     name: .vocabularyNotebookWriteFailed,
                     object: self,
-                    userInfo: [UserInfoKey.vocabularyNotebookDirectory: directory]
+                    userInfo: [UserInfoKey.vocabularyNotebookDirectory: directory.path]
                 )
             }
         }
@@ -96,15 +93,9 @@ final class VocabularyNotebookService {
     /// Serializes appends so UI and HTTP writes never interleave in a single process.
     private let appendQueue = DispatchQueue(label: "com.izual.Easydict.vocabulary-notebook")
 
-    private static func append(_ entry: VocabularyEntry, to directory: String) throws {
-        let directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
+    private static func append(_ entry: VocabularyEntry, to directoryURL: URL) throws {
+        try AppPathManager.current.ensureDirectoryExists(at: directoryURL)
         let fileManager = FileManager.default
-
-        var isDirectory: ObjCBool = false
-        if !fileManager.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory) {
-            try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        }
-
         let fileURL = directoryURL.appendingPathComponent(fileName)
         if !fileManager.fileExists(atPath: fileURL.path) {
             fileManager.createFile(atPath: fileURL.path, contents: nil)

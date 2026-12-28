@@ -1,5 +1,5 @@
 //
-//  ServiceConfigurationCells.swift
+//  ServiceCells.swift
 //  Easydict
 //
 //  Created by phlpsong on 2024/1/31.
@@ -199,14 +199,8 @@ struct ToggleCell: View {
     let footnote: LocalizedStringKey?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(titleKey, isOn: $value)
-
-            if let footnote {
-                Text(footnote)
-                    .font(.footnote)
-                    .foregroundStyle(.gray)
-            }
+        Toggle(isOn: $value) {
+            SettingRowLabel(titleKey: titleKey, subtitleKey: footnote)
         }
     }
 

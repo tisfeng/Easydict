@@ -39,18 +39,18 @@ struct SecureTextField: View {
                 Image(systemSymbol: showText ? .eyeSlashFill : .eyeFill)
             }
         }
-        .onChange(of: focus) { newValue in
+        .onChange(of: focus) { _, newValue in
             // if the PasswordField is focused externally, then make sure the correct field is actually focused
             if newValue != nil {
                 focus = showText ? .text : .secure
             }
         }
-        .onChange(of: scenePhase) { newValue in
+        .onChange(of: scenePhase) { _, newValue in
             if newValue != .active {
                 showText = false
             }
         }
-        .onChange(of: showText) { newValue in
+        .onChange(of: showText) { _, newValue in
             if focus !=
                 nil { // Prevents stealing focus to this field if another field is focused, or nothing is focused
                 DispatchQueue.main.async { // Needed for general iOS 16 bug with focus
@@ -78,7 +78,7 @@ struct SecureInput_Previews: PreviewProvider {
     static var previews: some View {
         Group {
             SecureTextField(
-                title: "caiyun_translate",
+                title: "service.caiyun.name",
                 placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("1234567")
             )
@@ -86,7 +86,7 @@ struct SecureInput_Previews: PreviewProvider {
             .previewLayout(.fixed(width: 400, height: 100))
 
             SecureTextField(
-                title: "caiyun_translate",
+                title: "service.caiyun.name",
                 placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("")
             )

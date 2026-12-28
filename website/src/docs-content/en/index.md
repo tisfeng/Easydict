@@ -6,7 +6,7 @@ Easydict is a macOS dictionary and translation app supporting typed input, text 
 
 ## Installation
 
-Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)).
+Requires macOS 14 or later. Download [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0) for macOS 13 or [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2) for macOS 11 and 12.
 
 - **Homebrew (recommended)**: `brew install --cask easydict`
 - **Manual**: download the latest release from [GitHub Releases](https://github.com/tisfeng/Easydict/releases).
@@ -38,7 +38,7 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 
 ## OCR and text to speech
 
-- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
+- **OCR**: Apple Vision reads text and QR codes on your Mac by default. To extract formulas as editable LaTeX, open Settings → Screenshot and choose a configured service such as OpenAI, Codex, Claude, Gemini, DeepSeek, or a custom OpenAI service. The selected model must accept images. Remote services receive your screenshot.
 - **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
 ## Service settings
@@ -81,6 +81,17 @@ Active when an Easydict window is focused:
 - **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
 
 ## Advanced usage
+
+### Command line tool
+
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool** to use `easydict` (or short alias **`edict`**) from Terminal for translation, file input/output, polishing, OCR, TTS, history/favorites, and Anki export. See the [Command Line Tool (CLI)](/docs/cli/) guide for all subcommands and options.
+
+```sh
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict ocr example.png --translate --to zh-Hans
+```
 
 ### URL scheme and PopClip
 
