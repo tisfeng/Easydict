@@ -1,7 +1,6 @@
 ## 2026-09-27 | 任务：修复 Copilot 登录复用与服务图标
 
-**Links:** [执行计划](../../exec-plans/completed/2026-09/2026-09-26-fix-copilot-auth-and-icon.md) ·
-[CLI 配置目录](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) ·
+**Links:** [CLI 配置目录](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) ·
 [官方 Copilot 图形](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg)
 
 ### 执行上下文

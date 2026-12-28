@@ -1,6 +1,6 @@
 ## 2026-10-19 | 任务：隔离词典 CSS 嵌入预算与缓存
 
-**Links:** [执行计划](../../exec-plans/completed/2026-10/2026-10-19-css-embedding-budget.md)
+**Links:** None
 
 ### 执行上下文
 
@@ -35,7 +35,6 @@
 ### 受影响文件
 
 - `Easydict/Swift/Service/Dictionary/AppleDictionary/AppleDictionary.swift`
-- `docs/exec-plans/completed/2026-10/2026-10-19-css-embedding-budget.md`
 - `docs/histories/2026-10/2026-10-19-css-embedding-budget.md`
 
 ### 后续事项

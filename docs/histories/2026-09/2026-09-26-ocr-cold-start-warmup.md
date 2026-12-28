@@ -1,6 +1,6 @@
 ## 2026-09-26 | 任务：为 Vision OCR 增加启动预热以消除首次查询的冷编译卡顿
 
-**Links:** 计划 `docs/exec-plans/completed/2026-09/2026-09-26-ocr-cold-start-warmup.md`
+**Links:** [预热实现](https://github.com/tisfeng/Easydict/commit/ca7dff69868fe7c311559a531b1583ed404fba68)
 
 ### 执行上下文
 
@@ -74,7 +74,6 @@
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine+WarmUp.swift`（新增）
 - `Easydict/App/EasydictApp.swift`
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/active/2026-09-26-ocr-cold-start-warmup.md`（完成后归档）
 
 ### 后续事项
 
