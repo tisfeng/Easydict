@@ -211,12 +211,17 @@ struct MarkdownRendererTests {
         #expect(latex == "\\begin{equation}\nx=1 \n\\end{equation}")
     }
 
-    @Test("Markdown hard breaks stay in the source but outside standalone equations")
-    func equationHardBreak() throws {
+    @Test(
+        "Hard breaks and trailing comments stay outside the typeset equation",
+        arguments: ["\\", "% done", "  % done"]
+    )
+    func equationSuffix(suffix: String) throws {
         let equation = #"\begin{equation}x_1\end{equation}"#
+        let source = equation + suffix
+        #expect(MarkdownBlockParser().containsMath(source))
         let normal = try mathBounds(equation)
-        let withBreak = try mathBounds(equation + "\\")
-        #expect(withBreak == normal)
+        let withSuffix = try mathBounds(source)
+        #expect(withSuffix == normal)
     }
 
     @Test("Escaped underscores in identifiers remain literal", arguments: [#"\mathrm{id}"#, "{id}"])

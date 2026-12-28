@@ -311,7 +311,8 @@ struct MarkdownBlockParser {
             if let range = closingRange(in: &line) {
                 let suffix = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
                 // Markdown exporters can add a hard line break after a closing delimiter.
-                guard suffix.isEmpty || suffix == "\\" else { return nil }
+                let isComment = delimiters.isEnvironment && suffix.hasPrefix("%")
+                guard suffix.isEmpty || suffix == "\\" || isComment else { return nil }
                 let source = lines[start ... index].joined(separator: "\n")
                 content += line[..<range.lowerBound]
                 let latex = delimiters.isEnvironment ? delimiters.open + content + delimiters.close : content
