@@ -98,6 +98,7 @@ class SubmitPRTests(unittest.TestCase):
         ])
         content = sp.prepare_content(args)
         upload = sp.render_pr_body(content)
+        self.assertNotIn("<!--", upload)
         sections = sp.parse_pr_body(upload).by_key()
         self.assertEqual(list(sections), ["context", "changes", "verification", "manual_verification", "media", "issues"])
         self.assertIn("attachments/attachment-1.gif", sections["media"].content)
