@@ -18,36 +18,23 @@ Bot 会说明原因并关闭未获邀请的 PR。已获邀请但漏填 Issue 时
 
 ## 新功能的取舍
 
-请在 Issue 中用真实场景说明谁会受益、使用频率和现有功能的不足，无需估算人数。
+请在 Issue 里举个例子，说明你想做什么，现有操作哪里不方便。比如「我每天要对照阅读几十段英文，希望复制译文时能一并保留原文」。
 
-我们优先解决共性需求。即使实现简单，收益有限的功能通常也不添加。请权衡对其他用户的影响和维护成本，优先复用现有交互或按需显示入口，避免增加不必要的设置。
+我们优先解决大家反复遇到的问题。评估方案时，会先看能否改进现有操作，再权衡新增按钮或设置带来的便利、对其他用户的影响和长期维护成本。
 
 ## 开始开发
 
-推荐在运行 macOS Tahoe 26.6 或更高版本的 Apple 芯片 Mac 上使用 Xcode 27。Xcode 26.6 的 `actool` 会在编译应用图标时失败。
-
-1. 克隆仓库，切换到 `dev`。阅读 [AGENTS.md](AGENTS.md) 和[相关设计](docs/design-docs/README.md)，了解现有行为和调用关系。
-2. 用 Xcode 打开 `Easydict.xcodeproj`，等 Swift Package Manager 按 `Package.resolved` 解析依赖后，选择 `Easydict` scheme 编译运行。
-3. 经常调试划词或 OCR 时，建议运行 `./BuildTools/setup-team.sh` 配置本地 Apple Development 签名，避免每次重新构建后都要授权。脚本支持 Team ID、`--adhoc` 和 `--uninstall`。
+[从源码构建](docs/agents/build-and-test.md#从源码构建) · [项目约定](AGENTS.md) · [设计文档](docs/design-docs/README.md)
 
 ## 提交前的审查与验证
 
-- **自查改动**　审查最终 diff，确保能解释每项改动并独立排查问题，使用 Agent 时也一样。排除无关修改、本地配置、密钥和用户数据。行为变化请同步必要的测试和用户文档。
-- **实际验证**　从用户日常入口验证目标场景、正常流程和关键边界。Agent 审查、自动测试和 CI 不能替代实测。纯文档等静态改动只需检查相关链接、格式或配置。
-- **记录结果**　写明验证环境、步骤和结果，说明哪些行为未验证及原因。使用 Agent 提交 PR 前，须核对贡献者身份并完成[提交前确认](docs/agents/submit-pr.md)。
+请先读懂全部改动，从用户实际入口验证目标场景、正常流程和关键边界。使用 Agent 时也一样。纯文档改动检查链接和格式即可。
 
-## 提交 Pull Request
+- **手动提交**　默认从独立任务分支向 `dev` 发起 PR，按 [PR 模板](.github/pull_request_template.md)说明改动和验证结果。
+- **使用 Agent**　先完成[提交前确认](docs/agents/submit-pr.md)，再按 [`submit-pr`](.agents/skills/submit-pr/SKILL.md) 创建或更新 PR。
 
-- 按[命名规范](.agents/skills/git-commit/references/branch-naming.md)创建独立任务分支提交 PR，勿直接从 `dev` 或 `main` 发起。目标分支默认是 `dev`，除非维护者另有指定。每个提交聚焦一件事，使用 Angular-style 提交信息。
-- 按 [PR 模板](.github/pull_request_template.md)说明目的、改动、影响和验证结果。演示时请展示真实输入和结果。修改已有界面时，请并排展示前后截图。
-- **合并后保持 Issue 开放。** PR 标题、正文和提交信息中不要用 `Closes`、`Fixes`、`Resolves` 等关键词，也不要在 Development 侧栏设置自动关闭。已解决的问题会标为 `fixed in next release`。包含该改动的正式版发布后，系统会自动通知参与者并关闭 Issue。
-
-## 提交后
-
-逐条回应 Codex 和其他审查者的意见。有效问题请修复并重新验证，有分歧时请提供证据继续讨论，保留未解决状态。更新后检查 CI、冲突和未解决的评论，复核演示与人工验证步骤，再请求复审。
-
-人工审查没有固定时限，通常优先处理范围明确、验证充分的 PR。缺少验证、设计有明显缺陷或需要大量返工的 PR 可能会被关闭。维护者会综合正确性、产品方向、兼容性和维护成本决定是否合并。
+提交后请跟进审查意见，修复后重新验证。合并后请保持 Issue 开放，包含改动的正式版发布后系统会自动关闭。
 
 ---
 
-[参与本地化](docs/user-docs/zh/How-to-translate-Easydict.md) · [构建与测试](docs/agents/build-and-test.md) · [编码规范](docs/agents/coding-guidelines.md) · [Agent 技能](https://github.com/tisfeng/skills) · [官网贡献指南](website/CONTRIBUTING.md)
+[参与本地化](docs/user-docs/zh/How-to-translate-Easydict.md) · [编码规范](docs/agents/coding-guidelines.md) · [Agent 技能](https://github.com/tisfeng/skills) · [官网贡献指南](website/CONTRIBUTING.md)

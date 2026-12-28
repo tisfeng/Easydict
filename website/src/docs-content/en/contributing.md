@@ -20,36 +20,23 @@ The bot closes uninvited PRs and explains why. If you forgot to link the invitat
 
 ## How we evaluate features
 
-Give a real example in the issue. Tell us who benefits, how often they’d use the feature, and where existing options fall short. No user count is needed.
+In your issue, describe what you’re trying to do and where the current workflow falls short. For example, “I compare dozens of English passages with their translations every day. I’d like to copy both together.”
 
-We prioritize common needs and usually decline features with limited benefits, even simple ones. Consider maintenance costs and the impact on other users. Reuse existing interactions or show controls only when relevant to avoid adding unnecessary settings.
+We prioritize recurring problems that affect many users. We first look for ways to improve existing interactions. For a new button or setting, we weigh the benefit against the impact on other users and the cost of maintenance.
 
 ## Build the app
 
-We recommend Xcode 27 on an Apple silicon Mac running macOS Tahoe 26.6 or later. In Xcode 26.6, `actool` fails to compile the app icon.
-
-1. Clone the repository and check out `dev`. Read [AGENTS.md](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) and the [relevant designs](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/design-docs/README.md). Check the current behavior and call sites.
-2. Open `Easydict.xcodeproj` in Xcode. Once Swift Package Manager resolves dependencies from `Package.resolved`, select the `Easydict` scheme and run the app.
-3. If you often debug text selection or OCR, run `./BuildTools/setup-team.sh` to set up local Apple Development signing and avoid permission resets on ad hoc rebuilds. It accepts a Team ID, `--adhoc`, or `--uninstall`.
+[Build from source](https://github.com/tisfeng/Easydict/blob/dev/docs/agents/build-and-test.md#build-from-source) · [Project guidelines](https://github.com/tisfeng/Easydict/blob/dev/AGENTS.md) · [Design docs](https://github.com/tisfeng/Easydict/blob/dev/docs/design-docs/README.md)
 
 ## Before opening a pull request
 
-- **Review the final diff.** Be ready to explain and debug every change, including agent-generated code. Exclude unrelated edits, local configuration, secrets, and user data. Update tests and user docs when behavior changes.
-- **Verify actual behavior.** Use the normal entry point to check the target scenario, typical workflow, and key edge cases. Agent reviews, tests, and CI cannot replace hands-on verification. For static changes such as documentation, check relevant links, formatting, or configuration.
-- **Record your results.** Describe the environment, steps, and results. Explain what you couldn’t verify and why. Before submitting through an agent, verify the contributor’s identity and complete the [required confirmations](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/submit-pr.md).
+Make sure you understand every change, including agent-generated code. Test the target scenario, normal workflow, and key edge cases through the usual user interface. For documentation changes, check links and formatting.
 
-## Open a pull request
+- **Manually.** Open a PR from a dedicated branch. The default target is `dev`. Use the [PR template](https://github.com/tisfeng/Easydict/blob/dev/.github/pull_request_template.md) to describe your changes and verification results.
+- **With an agent.** Complete the [required confirmations](https://github.com/tisfeng/Easydict/blob/dev/docs/agents/submit-pr.md) before using [`submit-pr`](https://github.com/tisfeng/Easydict/blob/dev/.agents/skills/submit-pr/SKILL.md) to create or update a PR.
 
-- Follow the [branch naming conventions](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/.agents/skills/git-commit/references/branch-naming.md). Open the PR from a dedicated task branch, never directly from `dev` or `main`. Target `dev` unless a maintainer specifies otherwise. Keep commits focused and use Angular-style messages.
-- Follow the [PR template](https://github.com/tisfeng/Easydict/blob/dev/.github/pull_request_template.md) to describe the purpose, changes, impact, and verification. Where applicable, show real input and results. For existing UI, include side-by-side before and after screenshots.
-- **Leave issues open after merge.** Avoid closing keywords such as `Closes`, `Fixes`, and `Resolves` in PR titles, descriptions, and commit messages. Don’t set up automatic closure in the Development sidebar. We label resolved issues `fixed in next release`, then automatically notify participants and close the issues when the change ships in a stable release.
-
-## After submission
-
-Address each comment from Codex and other reviewers. Fix and retest valid issues. If you disagree, share evidence and keep the thread open for discussion. After updates, check CI, conflicts, and open comments. Recheck demos and manual steps before requesting another review.
-
-Review times vary. We prioritize focused, well-tested PRs and may close those with missing verification, serious design flaws, or extensive rework. Maintainers weigh correctness, product direction, compatibility, and maintenance costs before merging.
+Follow up on review comments and retest fixes. Leave the issue open after merge. It closes automatically when the change ships in a stable release.
 
 ---
 
-[Localization](/docs/localization/) · [Build and testing](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/build-and-test.md) · [Coding guidelines](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/coding-guidelines.md) · [Agent skills](https://github.com/tisfeng/skills)
+[Localization](/docs/localization/) · [Coding guidelines](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/coding-guidelines.md) · [Agent skills](https://github.com/tisfeng/skills)
