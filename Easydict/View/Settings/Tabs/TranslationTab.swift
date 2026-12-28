@@ -7,6 +7,7 @@
 //
 
 import Defaults
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - TranslationTab
@@ -17,6 +18,9 @@ struct TranslationTab: View {
         Form {
             Section {
                 PreferredLanguagesView()
+                SheetChevronRow("language.common", width: .compact, height: 470) {
+                    CommonLanguagesSheet()
+                }
             } header: {
                 Text("setting.general.query_language.header")
             }
@@ -145,6 +149,72 @@ private struct PreferredLanguagesView: View {
                 languageDuplicatedAlert = nil
             }
         }
+    }
+}
+
+// MARK: - CommonLanguagesSheet
+
+private struct CommonLanguagesSheet: View {
+    // MARK: Internal
+
+    var body: some View {
+        let languages = customLanguages ?? LanguagePreferences.defaultCommon
+        let remaining = LanguagePreferences.remainingLanguages(excluding: languages, locale: locale)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("language.common.description")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            List {
+                ForEach(languages, id: \.self) { language in
+                    HStack {
+                        Image(systemSymbol: .line3Horizontal)
+                            .foregroundStyle(.secondary)
+                        label(language)
+                        Spacer()
+                        Button {
+                            customLanguages = languages.filter { $0 != language }
+                        } label: {
+                            Image(systemSymbol: .minusCircle)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("language.common.remove")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .onMove { source, destination in
+                    var reordered = languages
+                    reordered.move(fromOffsets: source, toOffset: destination)
+                    customLanguages = reordered
+                }
+            }
+            .listStyle(.inset)
+            .border(.separator)
+            HStack {
+                Menu("language.common.add") {
+                    ForEach(remaining, id: \.self) { language in
+                        Button { customLanguages = languages + [language] } label: {
+                            label(language)
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(remaining.isEmpty)
+                Spacer()
+                Button("language.common.reset") { customLanguages = nil }
+                    .disabled(customLanguages == nil)
+            }
+        }
+        .padding(20)
+    }
+
+    // MARK: Private
+
+    @Environment(\.locale) private var locale
+
+    @Default(.commonLanguages) private var customLanguages
+
+    private func label(_ language: TranslationLanguage) -> Text {
+        Text(verbatim: "\(language.flagEmoji) \(language.localizedName(in: locale))")
     }
 }
 
