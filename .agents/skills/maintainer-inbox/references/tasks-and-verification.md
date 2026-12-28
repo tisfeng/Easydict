@@ -12,7 +12,7 @@
 
 ## 共享构建队列
 
-- 手动、Webhook、自动及续办任务共享同一用户的两个 Xcode 名额，每个构建最多两个作业。开发与复审的派工配额独立于构建并发，非构建工作可并行。
+- 手动、Webhook、自动及续办任务共享同一用户的四个 Xcode 名额，每个构建最多两个作业。开发与复审的派工配额独立于构建并发，非构建工作可并行。
 - 创建或复用任务对话时传递可信本地 dev 根目录 `DEV` 与已审查的候选根目录 `CHECKOUT`，明确要求通过 `"$DEV/.agents/scripts/xcode-build.sh" --worktree "$CHECKOUT" verify` 等[统一入口](../../../../.agents/scripts/README.md#构建与测试xcode-buildsh)构建和测试。定制工程、临时宿主和直接运行 xctestrun 等原生参数改用同一入口的 `raw` 子命令。不得直接执行裸 xcodebuild 或用旧工作树的脚本绕过限制。
 - 桌面队列和 Debug 实例管理全程使用 `"$DEV/.agents/scripts/agent-debug-app.py" --worktree "$CHECKOUT"` 加原有子命令。这样默认启动需要补建时也经可信入口排队。
 - 名额满时命令自行等待，保留任务心跳，不重复启动，不按进程数猜测空位，不提前占用桌面。取消时终止本任务的等待命令，勿删除锁文件。已开始的构建结束后自动释放名额。

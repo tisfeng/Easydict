@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 
+BUILD_LIMIT = 4
+
 # Use the account directory even for tests that substitute HOME or TMPDIR.
 ROOT = Path(pwd.getpwuid(os.getuid()).pw_dir) / "Library/Application Support/Easydict-Maintainer/builds"
 
@@ -25,17 +27,17 @@ def acquire(directory: Path = ROOT):
             fcntl.flock(gate, fcntl.LOCK_EX)
         waiting = False
         while True:
-            for number in (1, 2):
+            for number in range(1, BUILD_LIMIT + 1):
                 slot = (directory / f"slot-{number}").open("a+b")
                 try:
                     fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     slot.close()
                     continue
-                print(f"Easydict build slot {number}/2 acquired.", file=sys.stderr, flush=True)
+                print(f"Easydict build slot {number}/{BUILD_LIMIT} acquired.", file=sys.stderr, flush=True)
                 return slot
             if not waiting:
-                print("Both Easydict build slots are busy. Waiting…", file=sys.stderr, flush=True)
+                print(f"All {BUILD_LIMIT} Easydict build slots are busy. Waiting…", file=sys.stderr, flush=True)
                 waiting = True
             time.sleep(0.5)
 

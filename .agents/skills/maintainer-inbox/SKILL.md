@@ -36,7 +36,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 本机构建调度
 
-所有来源和独立对话共用[构建队列](references/tasks-and-verification.md#共享构建队列)。派工时传递可信 dev 构建入口及目标工作树，手动任务也遵守两个并发名额上限。
+所有来源和独立对话共用[构建队列](references/tasks-and-verification.md#共享构建队列)。派工时传递可信 dev 构建入口及目标工作树，手动任务也遵守四个并发名额上限。
 
 ## 专题导航
 

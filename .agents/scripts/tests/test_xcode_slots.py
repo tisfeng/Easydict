@@ -39,22 +39,25 @@ with acquire(Path(sys.argv[1])):
             return process.stderr.readline()
 
         try:
-            first = launch()
-            self.assertIn("acquired", message(first))
-            second = launch()
-            self.assertIn("acquired", message(second))
+            owners = []
+            for _ in range(4):
+                owner = launch()
+                self.assertIn("acquired", message(owner))
+                owners.append(owner)
             cancelled = launch()
             self.assertIn("busy", message(cancelled))
             next_build = launch()
             self.assertIn("Waiting", message(next_build))
             cancelled.terminate()
             cancelled.wait(timeout=5)
+            first = owners.pop(0)
             first.kill()
             first.wait(timeout=5)
             output = next_build.communicate(timeout=5)[1]
             self.assertEqual(next_build.returncode, 0, output)
             self.assertIn("acquired", output)
-            self.assertIsNone(second.poll())
+            for owner in owners:
+                self.assertIsNone(owner.poll())
         finally:
             for process in processes:
                 if process.poll() is None:
