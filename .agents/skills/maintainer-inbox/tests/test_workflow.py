@@ -543,6 +543,42 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("mail", ids=["x"], status="read")
         self.assertEqual(self.invoke("status")["mail"], {"new": {1:["y"]}})
 
+    def test_handled_mail_is_scoped_to_reviewed_activity_and_survives_failed_marking(self):
+        inbox.kv_put(self.db, "mailThrough", 1234)
+        review = self.invoke("mail-review")
+        self.assertIn('subject:"Issue #1"', review["query"])
+        self.assertNotIn("after:", review["query"])
+        old = dict(id="old", from_='"github-actions[bot]" notifications@github.com',
+                   subject="Re: [tisfeng/Easydict] menu (Issue #1)", email_ts="2025-05-10T00:00:00Z", is_read=False)
+        rows = [old, dict(old, id="manual"), dict(old, id="unreviewed"),
+                dict(old, id="other", subject="[tisfeng/Easydict] menu (Issue #11)"),
+                dict(old, id="spoof", from_="notifications@github.com <wrong@example.org>"),
+                dict(old, id="late", email_ts="2026-12-04T00:00:01Z")]
+        inbox.mail_events(self.db, [rows[1]])
+        self.invoke("mail", ids=["manual"], status="manual", reason="decision")
+        request = dict(account="Primary", messages=rows, token=review["token"], complete=True,
+                       handled={m["id"]: "verified reply" for m in rows if m["id"] != "unreviewed"})
+        for override in (dict(account="other"), dict(complete=False), dict(token="stale")):
+            with self.assertRaises(ValueError):
+                self.invoke("mail-backfill", **(request | override))
+        self.assertEqual(self.invoke("mail-backfill", **request)["processed"], ["old"])
+        inbox.kv_put(self.db, "direction:1", {"action": "human-hold"})
+        with self.assertRaises(ValueError):
+            self.invoke("mail-backfill", **request)
+        paused = self.invoke("status")
+        self.assertFalse(paused["mailReviews"])
+        self.assertNotIn("processed", paused["mail"])
+        inbox.kv_put(self.db, "direction:1", {})
+        self.assertEqual(inbox.kv_get(self.db, "mailThrough"), 1234)
+        self.assertEqual(self.invoke("status")["mail"], {"manual": {1: ["manual"]}, "processed": {1: ["old"]}})
+        self.assertNotIn("subject", inbox.kv_get(self.db, "gmail:old"))
+        with patch.object(flow.time, "time", return_value=review["nextCheck"]):
+            self.assertFalse(self.invoke("mail-backfill", **request)["processed"])
+        self.assertFalse(self.invoke("status")["mailReviews"])
+        self.assertEqual(self.invoke("status")["mail"]["processed"], {1: ["old"]})
+        self.invoke("mail", ids=["old"], status="read")
+        self.assertEqual(self.invoke("status")["mail"], {"manual": {1: ["manual"]}})
+
     def test_empty_window_recovers_old_deliveries(self):
         rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
                      subject="[tisfeng/Easydict] test (Issue #1)") for k in "abcd"]

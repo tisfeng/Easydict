@@ -62,6 +62,10 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
    - 关闭前先发说明再关闭（支持原子 `close` 附 `comment` 与 `state_reason`）。
    - 核对预览后执行 `apply --approved TOKEN ...` 并回读远端；超时/5xx 保留 `uncertain` 先对账，仅确认未发送后才 `reconcile --confirmed-unsent TOKEN`。
 
+## 邮件收尾
+
+手动和自动维护在回复、合并、关帖、标记待发布或发布通知后，立即按 [Gmail 邮件补漏](references/patrol-and-ops.md#gmail-邮件补漏) 处理本次实际处理的每个帖子，包括已关闭帖和已回复的关联 Issue。逐封回读，报告已标读数及未完成项。失败留给巡查重试，不重复 GitHub 操作。只读查询、方案和晚报不标读。
+
 ## Issue 开发与交付
 
 手动指定推进 Issue 和自动维护派工均按 [Issue 开发与交付](references/tasks-and-verification.md#issue-开发与交付) 登记、同步进展并提交修复 PR。仅查阅、讨论、分诊或推荐方案不触发开发。

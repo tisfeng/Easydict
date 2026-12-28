@@ -70,7 +70,7 @@ def current(number):
     data = inbox.query(f"""
         defaultBranchRef {{name target {{oid}}}}
         pullRequest(number:{number}) {{
-            state title body headRefOid baseRefName baseRefOid commits {{totalCount}}
+            state title body mergedAt headRefOid baseRefName baseRefOid commits {{totalCount}}
             closingIssuesReferences(first:1) {{totalCount nodes {{url}}}}
             mergeCommit {{oid}}
         }}""")
@@ -185,6 +185,8 @@ def after(db, number, fixed=None):
     extra_open = {url: st for url, st in extra_states.items() if st == "OPEN"}
     all_issues = {**original, **extra_open}
     latest.update(extra_open)
+    if not snapshot.get("merged"):
+        inbox.queue_mail_review(db, number, "merged", activity=pr.get("mergedAt"))
     snapshot.update(merged=merged, issues=all_issues, current=latest,
                     finalDescription=inbox.digest([pr["title"], pr["body"]]))
     if extra_open and fixed is None:
@@ -200,6 +202,8 @@ def after(db, number, fixed=None):
             labels = {label["name"] for label in issue["labels"]}
             if all_issues.get(issue["html_url"]) != "OPEN" or issue["state"] != "open" or "fixed in next release" not in labels:
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
+            if n not in snapshot.get("fixed", []):
+                inbox.queue_mail_review(db, int(n), "fixed")
         snapshot.update(fixed=fixed, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)
     return snapshot

@@ -355,6 +355,8 @@ def digest(db):
 def pending_mail(db):
     mail = {}
     for mid, rec in entries(db, "gmail:"):
+        if rec["status"] == "processed" and core.mail_blocked(db, core.get_item(db, rec["number"])):
+            continue
         if rec["status"] != "read":
             mail.setdefault(rec["status"], {}).setdefault(rec["number"], []).append(mid)
     return mail
@@ -677,7 +679,9 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     manual = manual_queue(db)
-    return dict(prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
+    return dict(mailReviews={n: v for n, v in entries(db, "mailReview:")
+                             if not core.mail_blocked(db, core.get_item(db, int(n)))},
+                prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults=dict(entries(db, "uiResult:")),
@@ -687,6 +691,61 @@ def status(db):
                 staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
                                   and time.time() - (_last_activity_ts(task) or 0) >= TASK_TTL],
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
+
+
+def mail_backfill(db, number, req):
+    """Only explicitly reviewed Gmail messages qualify. Never advance the incremental cursor."""
+    item = core.get_item(db, number)
+    if core.mail_blocked(db, item):
+        raise ValueError("Unavailable or protected mail target")
+    if req["op"] == "mail-review":
+        if not core.version_matches(item, req.get("version")):
+            raise ValueError("Refresh handled activity first")
+        return core.queue_mail_review(db, number, "handled", item=item)
+
+    key = f"mailReview:{number}"
+    review = kv_get(db, key)
+    if not review or review["token"] != req.get("token"):
+        raise ValueError("Stale mail review")
+    if req.get("account") != "Primary" or req.get("complete") is not True or not isinstance(req.get("messages"), list):
+        raise ValueError("Expected complete Primary mailbox search")
+    handled = req.get("handled")
+    if not isinstance(handled, dict):
+        raise ValueError("List reviewed message IDs and reasons separately from email data")
+    cutoff = datetime.fromisoformat(review["activity"])
+    processed, skipped = [], []
+    for msg in req["messages"]:
+        mid = msg["id"]
+        if not isinstance(mid, str) or not mid.strip():
+            raise ValueError("Missing Gmail message ID")
+        target = core.mail_target(msg)
+        if not target or target[:2] != (number, item["kind"]) or msg.get("is_read") is not False:
+            skipped.append(mid)
+            continue
+        rec = kv_get(db, "gmail:" + mid)
+        if rec and rec["number"] != number:
+            raise ValueError("Wrong delivery")
+        reason = handled.get(mid)
+        try:
+            received = datetime.fromisoformat(msg.get("email_ts"))
+        except (TypeError, ValueError):
+            received = None
+        if (not isinstance(reason, str) or not reason.strip() or not received or not received.tzinfo
+                or received > cutoff
+                or (rec and rec["status"] != "new")):
+            skipped.append(mid)
+            continue
+        if not rec:
+            kv_put(db, "gmail:" + mid, dict(number=number, status="new", received=now_iso()))
+        kv_put(db, "mailSeen" + core.digest(mid), True)
+        mail_update(db, dict(number=number, ids=[mid], status="processed", reason=reason))
+        processed.append(mid)
+    if time.time() >= review["nextCheck"]:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+    else:
+        review["searched"] = True
+        kv_put(db, key, review)
+    return dict(processed=processed, skipped=skipped)
 
 
 def mail_update(db, req):
@@ -706,6 +765,10 @@ def mail_update(db, req):
             raise ValueError("Missing sync, decision or invalid transition")
         else:
             rec["reason"] = req["reason"]
+        if target == "processed":
+            rec["nextCheck"] = int(time.time()) + 900
+        else:
+            rec.pop("nextCheck", None)
         rec.update(status=target, at=now_iso())
         kv_put(db, key, rec)
     return req["ids"]
@@ -1152,6 +1215,8 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op in ("mail-review", "mail-backfill"):
+        return mail_backfill(db, n, req)
     if op == "merge-before":
         if req.get("method", "local") != ("local" if req.get("local") is not None else "squash"):
             raise ValueError("Supply local commit SHA or explicitly select method=squash")

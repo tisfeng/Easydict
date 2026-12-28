@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
-                   hard_hold, init_db, kv_get, kv_put, pause_reason, verification_candidates)
+                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
 from webhook_relay import EVENTS
 from maintenance_time import mode, shanghai_day
 
@@ -153,7 +153,8 @@ def follow_due(db, now, fallback=1800):
 
 def gmail_due(db, now):
     for raw, in db.execute(
-            "SELECT value FROM kv WHERE key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')"):
+            "SELECT value FROM kv WHERE key GLOB 'mailReview:*' OR "
+            "(key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))"):
         record = json.loads(raw)
         next_check = record.get("nextCheck")
         if next_check is None or next_check > now:
@@ -164,7 +165,9 @@ def gmail_due(db, now):
                 item = get_item(db, int(number))
             except (TypeError, ValueError):
                 continue
-            if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+            if mail_blocked(db, item):
+                continue
+            if record.get("status") == "new" and item.get("state") != "OPEN":
                 continue
         return True
     return False

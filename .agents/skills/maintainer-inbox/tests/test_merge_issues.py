@@ -164,6 +164,8 @@ class MergeChecks(unittest.TestCase):
 
             pr.update(state="MERGED", mergeCommit=dict(oid=merged))
             post = dict(op="merge-after", number=1)
+            inbox._upsert_item(self.db, make_item(1, kind="pullRequest", state="MERGED"))
+            inbox._upsert_item(self.db, make_item(1424))
             with patch.object(guard, "current", return_value=(pr, merged)), patch.object(inbox, "query", return_value=issues):
                 issues["i1424"]["state"] = "CLOSED"
                 with self.assertRaisesRegex(ValueError, "Unexpected closure.*1424"):
@@ -183,12 +185,14 @@ class MergeChecks(unittest.TestCase):
                 checked = workflow.run(self.db, post)
                 self.assertNotEqual(checked["description"], checked["finalDescription"])
                 self.assertNotIn("verifiedAt", checked)
+                self.assertEqual(inbox.kv_get(self.db, "mailReview:1")["event"], "merged")
                 issue = dict(html_url=url, state="open", labels=[dict(name="in progress")])
                 with patch.object(inbox, "api", return_value=issue):
                     with self.assertRaisesRegex(ValueError, "awaiting release"):
                         workflow.run(self.db, dict(post, fixed=[1424]))
                     issue["labels"] = [dict(name="fixed in next release"), dict(name="P2")]
                     workflow.run(self.db, dict(post, fixed=[1424]))
+                    self.assertEqual(inbox.kv_get(self.db, "mailReview:1424")["event"], "fixed")
                 self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])
 
                 # Replaying unchanged references keeps the receipt. A new one needs review.

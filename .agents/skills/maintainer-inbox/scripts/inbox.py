@@ -1189,17 +1189,45 @@ def mail_window(db, full=False):
     overlap = 86400 if full else 300
     return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}')
 
+def mail_target(msg):
+    if not re.fullmatch(r'(?:[^<>@\r\n]+\s+)?(?:notifications@github\.com|<notifications@github\.com>)',
+                        msg["from_"].strip(), re.I):
+        return None
+    match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
+                         msg["subject"].strip(), re.I | re.S)
+    if match:
+        return int(match[3]), "issue" if match[2].lower() == "issue" else "pullRequest", bool(match[1])
+
+
+def mail_blocked(db, item):
+    return (not item or item.get("state") == "GONE" or hard_hold(db, item)
+            or manual_review(db, item) or pause_reason(db, item))
+
+
+def queue_mail_review(db, number, event, *, item=None, activity=None):
+    """Queue a search, never permission to clear a whole conversation."""
+    item = item or get_item(db, number)
+    if not item or item["state"] == "GONE" or hard_hold(db, item):
+        return
+    key = f"mailReview:{number}"
+    kind = "Issue" if item["kind"] == "issue" else "PR"
+    cutoff = activity or item["updatedAt"]
+    token = digest([number, event, cutoff, time.time_ns()])
+    kv_put(db, key, dict(number=number, token=token, event=event, activity=cutoff,
+                         nextCheck=int(time.time()) + 900,
+                         query=f'is:unread from:notifications@github.com subject:"{REPO}" subject:"{kind} #{number}"'))
+    return kv_get(db, key)
+
+
 def mail_events(db, messages):
     """Keep only the item and an opaque delivery key, never email content."""
     pending = kv_get(db, "mailPending", {})
     for msg in messages:
-        sender = msg["from_"].strip()
-        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
+        target = mail_target(msg)
+        if not target:
             continue
-        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)", msg["subject"].strip(), re.I | re.S)
-        if not match:
-            continue
-        num, mid = int(match[3]), msg.get("id")
+        num, kind, reply = target
+        mid, sender = msg.get("id"), msg["from_"].strip()
         if mid:
             key = "mailSeen" + digest(mid)
             if not kv_get(db, key) and not kv_get(db, "gmail:" + mid):
@@ -1214,12 +1242,12 @@ def mail_events(db, messages):
             if re.search(r"\b(?:github-actions|issues-translate-bot)\[bot\]", sender, re.I):
                 kv_put(db, key, True)
                 continue
-        elif match[1]:
+        elif reply:
             continue
         else:
             key = f"mailCreated{num}"
         if not kv_get(db, key):
-            pending[key] = [num, "issue" if match[2].lower() == "issue" else "pullRequest"]
+            pending[key] = [num, kind]
     kv_put(db, "mailPending", pending)
     return dict(pending=len(pending))
 
@@ -1532,6 +1560,11 @@ def _save_action(db, rec):
 
 def finish_action(db, rec):
     action = rec["action"]
+    if rec["status"] == "done":
+        op = action["op"]
+        labels = [action.get("value")] if op == "label" else action.get("add", action.get("labels", []))
+        if op in ("comment", "close") or "fixed in next release" in labels:
+            queue_mail_review(db, action["number"], op, activity=rec.get("mailActivity"))
     db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?",
                (action["number"], action["token"]))
     _save_action(db, rec)
@@ -1710,7 +1743,7 @@ def preview(db, entries):
             out.append(existing)
             continue
         action["token"] = digest(dict(action, nonce=now_iso() + str(time.monotonic_ns()))) if existing else base_token
-        rec = dict(action=action, status="pending", before=fingerprint(item))
+        rec = dict(action=action, status="pending", before=fingerprint(item), mailActivity=item["updatedAt"])
         _save_action(db, rec)
         out.append(rec)
     return out
