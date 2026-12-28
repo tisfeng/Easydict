@@ -1,6 +1,24 @@
 # 构建与测试
 
-<a id="测试与验证原则"></a>
+## 从源码构建
+
+推荐使用 Xcode 27（Apple 芯片 Mac，macOS Tahoe 26.6 或更高版本）。Xcode 26.6 的 `actool` 会在编译应用图标时失败。
+
+1. 克隆仓库并切换到 `dev`，用 Xcode 打开 `Easydict.xcodeproj`。
+2. 等 Swift Package Manager 按 `Package.resolved` 解析依赖后，选择 `Easydict` scheme，按 ⌘R 运行。
+3. 经常调试划词或 OCR 时，建议在仓库根目录运行 `./BuildTools/setup-team.sh` 配置 Apple Development 签名，避免重新构建后反复授权。脚本支持 Team ID、`--adhoc` 和 `--uninstall`。
+
+## Build from source
+
+We recommend Xcode 27 on an Apple silicon Mac running macOS Tahoe 26.6 or later. In Xcode 26.6, `actool` fails to compile the app icon.
+
+1. Clone the repository, check out `dev`, and open `Easydict.xcodeproj` in Xcode.
+2. Once Swift Package Manager resolves dependencies from `Package.resolved`, select the `Easydict` scheme and press ⌘R.
+3. If you often debug text selection or OCR, run `./BuildTools/setup-team.sh` from the repository root to configure Apple Development signing and avoid repeated permission prompts after rebuilds. The script accepts a Team ID, `--adhoc`, or `--uninstall`.
+
+## 测试与验证原则
+
+手动、自动和独立对话的本机 Xcode 构建与测试统一走[共享构建入口](../../.agents/scripts/README.md#构建与测试xcode-buildsh)，包括自定义参数和外部 PR。维护任务从可信本地 dev 调用，旧工作树用 `--worktree` 指定，特殊调用用 `raw`。不要直接运行裸 `xcodebuild` 绕过队列。先完成能独立运行的构建再申请桌面队列。
 
 ## 交付验证与门禁
 
