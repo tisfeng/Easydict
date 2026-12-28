@@ -20,7 +20,7 @@ The bot closes uninvited PRs and explains why. If you forgot to link the invitat
 
 ## How we evaluate features
 
-We prefer to improve existing features before adding new ones. Even if a feature is easy to build, it still takes work to maintain. If only a few people need it, we’d rather offer it where it’s useful than add a permanent button to the main window.
+If very few people would use a feature, we usually weigh carefully whether it’s worth adding, even if it’s easy to implement.
 
 ## Build the app
 
