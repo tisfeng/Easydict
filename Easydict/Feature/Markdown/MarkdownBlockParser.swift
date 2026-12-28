@@ -281,17 +281,22 @@ struct MarkdownBlockParser {
         let first = lines[start].trimmingCharacters(in: .whitespaces)
         guard let delimiters = displayMathDelimiters(in: first) else { return nil }
         var depth = 1
-        func closingRange(in line: Substring) -> Range<String.Index>? {
+        func closingRange(in line: inout Substring) -> Range<String.Index>? {
             guard delimiters.isEnvironment else { return line.range(of: delimiters.close) }
             var rest = line
-            while let slash = rest.firstIndex(of: "\\") {
-                rest = rest[slash...]
+            while let marker = rest.firstIndex(where: { $0 == "\\" || $0 == "%" }) {
+                if rest[marker] == "%" {
+                    // Keep comments in the original source, but not in the typeset equation.
+                    line = line[..<marker]
+                    return nil
+                }
+                rest = rest[marker...]
                 if rest.hasPrefix(delimiters.open) {
                     depth += 1
                 } else if rest.hasPrefix(delimiters.close) {
                     depth -= 1
                     if depth == 0 {
-                        return slash ..< rest.index(slash, offsetBy: delimiters.close.count)
+                        return marker ..< rest.index(marker, offsetBy: delimiters.close.count)
                     }
                 }
                 // Skip the command introducer and its first character, including escaped backslashes.
@@ -302,8 +307,8 @@ struct MarkdownBlockParser {
 
         var content = ""
         for index in start ..< lines.count {
-            let line = index == start ? first.dropFirst(delimiters.open.count) : lines[index][...]
-            if let range = closingRange(in: line) {
+            var line = index == start ? first.dropFirst(delimiters.open.count) : lines[index][...]
+            if let range = closingRange(in: &line) {
                 let suffix = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
                 // Markdown exporters can add a hard line break after a closing delimiter.
                 guard suffix.isEmpty || suffix == "\\" else { return nil }

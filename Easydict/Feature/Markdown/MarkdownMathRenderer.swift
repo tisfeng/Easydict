@@ -97,6 +97,7 @@ enum MarkdownMathRenderer {
                 roman.type = .ordinary
                 roman.nucleus = content.replacingOccurrences(of: #"\,"#, with: "\u{2009}")
                     .replacingOccurrences(of: #"\ "#, with: " ")
+                    .replacingOccurrences(of: "~", with: "\u{00A0}")
                 atom = roman
             } else {
                 // A literal operator atom cannot represent scripts inside its name.

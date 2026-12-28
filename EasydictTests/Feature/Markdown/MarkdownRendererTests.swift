@@ -198,6 +198,19 @@ struct MarkdownRendererTests {
         }
     }
 
+    @Test("TeX comments cannot open or close an environment", arguments: [#"\begin{equation}"#, #"\end{equation}"#])
+    func environmentComments(marker: String) throws {
+        let equation = "\\begin{equation}\nx=1 % \(marker)\n\\end{equation}"
+        let blocks = MarkdownBlockParser().parse(equation + "\n## Explanation")
+        try #require(blocks.count == 2)
+        guard case let .math(latex, source) = blocks[0], case .heading(2, "Explanation") = blocks[1] else {
+            Issue.record("Expected an equation followed by a heading")
+            return
+        }
+        #expect(source == equation)
+        #expect(latex == "\\begin{equation}\nx=1 \n\\end{equation}")
+    }
+
     @Test("Markdown hard breaks stay in the source but outside standalone equations")
     func equationHardBreak() throws {
         let equation = #"\begin{equation}x_1\end{equation}"#
@@ -244,6 +257,13 @@ struct MarkdownRendererTests {
         let result = renderer.render(#"$$\text{内解析，且}$$"#)
         let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
         #expect(attachment.bounds.width > baseSize * 3)
+    }
+
+    @Test("Tildes in non-Latin text groups render as nonbreaking spaces")
+    func nonbreakingMathSpaces() throws {
+        let tilde = try mathBounds(#"$$\text{当~x~成立时}$$"#)
+        let spaced = try mathBounds("$$\\text{当\u{00A0}x\u{00A0}成立时}$$")
+        #expect(tilde == spaced)
     }
 
     @Test("Inline math inside non-Latin text preserves the complete formula", arguments: [
