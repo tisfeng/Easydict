@@ -402,6 +402,7 @@ def render_pr_body(content: PRContent) -> str:
         "issues": links.strip() or "N/A",
     }
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    template = re.sub(r"^<!--.*?-->\n", "", template, flags=re.MULTILINE | re.DOTALL)
     sections = []
     for block in template.strip().split("\n\n## "):
         heading, placeholder = block.split("\n\n")
