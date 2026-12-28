@@ -83,19 +83,3 @@ struct YoudaoKeyData: Codable {
      "msg": "OK"
  }
  */
-
-// MARK: - YoudaoOCRResponse
-
-struct YoudaoOCRResponse: Codable {
-    let lanFrom: String
-    let lanTo: String
-    let errorCode: String
-    let lines: [YoudaoOCRLine]
-}
-
-// MARK: - YoudaoOCRLine
-
-struct YoudaoOCRLine: Codable {
-    let context: String // original text
-    let tranContent: String // translated text
-}

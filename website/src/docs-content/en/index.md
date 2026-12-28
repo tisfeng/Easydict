@@ -38,7 +38,7 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 
 ## OCR and text to speech
 
-- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
+- **OCR**: Apple Vision reads text and QR codes on your Mac by default. To extract formulas as editable LaTeX, open Settings → Screenshot and choose a configured service such as OpenAI, Codex, Claude, Gemini, DeepSeek, or a custom OpenAI service. The selected model must accept images. Remote services receive your screenshot.
 - **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
 ## Service settings
