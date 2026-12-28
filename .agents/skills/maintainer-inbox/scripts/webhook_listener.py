@@ -39,6 +39,7 @@ MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时�
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
            "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
+           "所有派工传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
            "按 PR 流程推进 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，新增交付阻塞在本对话私报并给出建议。无待办时静默结束。")
 
 
