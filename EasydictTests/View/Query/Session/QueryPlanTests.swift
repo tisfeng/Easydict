@@ -503,6 +503,127 @@ extension AppendModeOCRTests {
         #expect(translator.recordedRequests[1].text == "bonjour")
         #expect(translator.recordedRequests[1].from == .japanese)
     }
+
+    @Test("Model change during appended OCR defers querying until commit and survives failure")
+    func modelChangeDuringAppendedOCRDefersQueryAndSurvivesFailure() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+        }
+
+        let originalTranslator = SessionTestTranslationService()
+        let replacementTranslator = SessionTestTranslationService()
+        let controllableOCR = StubControllableOCRService()
+        let session = QuerySession(windowType: .none, services: [originalTranslator], ocrService: controllableOCR)
+        session.results.serviceProvider = { _, _ in replacementTranslator }
+        let originalRow = try #require(session.results.rows.first)
+        let serviceID = originalTranslator.serviceTypeWithUniqueIdentifier()
+
+        session.start("Hello", action: .inputQuery)
+        try await waitForCondition(iterations: 3000) { originalTranslator.recordedRequests.count == 1 }
+        #expect(originalRow.result.translatedText == "[English] Hello")
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makePlanTestImage("B1"), action: .ocrQuery, autoQuery: true)
+        try await waitForCondition(iterations: 3000) { controllableOCR.isPending }
+        controllableOCR.emit("partial")
+        try await waitForCondition(iterations: 3000) { session.model.inputText == "Hello\npartial" }
+
+        session.updateService(serviceID, autoQuery: true)
+        #expect(replacementTranslator.recordedRequests.isEmpty)
+        #expect(session.results.rows.first === originalRow)
+
+        finished = false
+        controllableOCR.fail()
+        try await waitForCondition(iterations: 3000) { finished && !isLoading }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(session.model.inputText == "Hello")
+        #expect(replacementTranslator.recordedRequests.isEmpty)
+        #expect(session.results.rows.first === originalRow)
+        #expect(originalRow.result.translatedText == "[English] Hello")
+
+        session.recognize(makePlanTestImage("B2"), action: .ocrQuery, autoQuery: true)
+        try await waitForCondition(iterations: 3000) { controllableOCR.isPending }
+        controllableOCR.emit("world")
+        try await waitForCondition(iterations: 3000) { session.model.inputText == "Hello\nworld" }
+        session.updateService(serviceID, autoQuery: true)
+        #expect(replacementTranslator.recordedRequests.isEmpty)
+
+        controllableOCR.finish("world")
+        try await waitForCondition(iterations: 3000) { replacementTranslator.recordedRequests.count == 1 }
+        #expect(replacementTranslator.recordedRequests[0].text == "Hello\nworld")
+        #expect(session.results.rows.first?.service === replacementTranslator)
+    }
+
+    @Test("Collapsing an interrupted combined row during append keeps it disabled after rollback")
+    func rollbackDoesNotResumeCollapsedCombinedRow() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+        }
+
+        let translator = SessionTestTranslationService()
+        let controllableOCR = StubControllableOCRService()
+        let session = QuerySession(windowType: .none, services: [translator], ocrService: controllableOCR)
+        let row = try #require(session.results.rows.first)
+        let firstImage = makePlanTestImage("First")
+        session.model.userSourceLanguage = .auto
+        session.model.userTargetLanguage = .simplifiedChinese
+        session.model.actionType = .ocrQuery
+        session.model.ocrImage = firstImage
+        session.model.inputText = "Hello"
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        session.model.showAutoLanguage = true
+        row.isExpanded = true
+        row.service.enabledQuery = true
+        row.result.isCombinedOCRInProgress = true
+        row.result.isLoading = true
+        row.result.isStreamFinished = false
+        row.result.translatedResults = ["partial"]
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makePlanTestImage("Second"), action: .ocrQuery, autoQuery: true)
+        try await waitForCondition(iterations: 3000) { controllableOCR.isPending }
+        row.result.isCombinedOCRInProgress = false
+        row.result.isLoading = false
+        row.result.isStreamFinished = true
+
+        row.toggle()
+        #expect(!row.isExpanded)
+        #expect(!row.service.enabledQuery)
+
+        controllableOCR.fail()
+        try await waitForCondition(iterations: 3000) { finished && !isLoading }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(session.model.inputText == "Hello")
+        #expect(session.model.ocrImage === firstImage)
+        #expect(!row.isExpanded)
+        #expect(!row.service.enabledQuery)
+        #expect(translator.recordedRequests.isEmpty)
+    }
 }
 
 private func makePlanTestImage(_ text: String) -> NSImage {
@@ -561,6 +682,60 @@ private final class StubStaticOCRService: QueryService {
 
     private var text: String = ""
     private var language: TranslationLanguage = .english
+}
+
+// MARK: - StubControllableOCRService
+
+private final class StubControllableOCRService: QueryService {
+    // MARK: Internal
+
+    var isPending: Bool { lock.withLock { continuation != nil } }
+
+    override func serviceType() -> ServiceType { .apple }
+
+    override func ocr(
+        _: NSImage,
+        from _: TranslationLanguage,
+        to _: TranslationLanguage,
+        onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> OCRResult? {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.withLock {
+                self.callback = onDelta
+                self.continuation = continuation
+            }
+        }
+    }
+
+    func emit(_ delta: String) { lock.withLock { callback }?(delta) }
+
+    func finish(_ text: String, language: TranslationLanguage = .english) {
+        let result = OCRResult()
+        result.mergedText = text
+        result.from = language
+        takeContinuation()?.resume(returning: result)
+    }
+
+    func fail() {
+        takeContinuation()?.resume(throwing: CocoaError(.fileReadUnknown))
+    }
+
+    // MARK: Private
+
+    private let lock = NSLock()
+    private var callback: (@Sendable (String) -> ())?
+    private var continuation: CheckedContinuation<OCRResult?, Error>?
+
+    private func takeContinuation() -> CheckedContinuation<OCRResult?, Error>? {
+        lock.withLock {
+            defer {
+                continuation = nil
+                callback = nil
+            }
+            return continuation
+        }
+    }
 }
 
 // MARK: - SessionTestTranslationService
