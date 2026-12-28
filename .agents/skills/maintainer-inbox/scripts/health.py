@@ -117,6 +117,7 @@ def ledger(db):
             replies.append((record["at"], record["url"]))
     audit = workflow.audit(db)
     return dict(conflictReady=[v["number"] for v in audit["conflictReady"]],
+                conflictAlerts=[v["number"] for v in audit["conflictAlerts"]],
                 schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
