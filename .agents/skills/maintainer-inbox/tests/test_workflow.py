@@ -835,6 +835,18 @@ class MaintenancePolicy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 flow.check_credits(self.db, dict(request, **change), change.get("message", request["message"]))
 
+    def test_adopted_post_and_discussion_credit_the_actual_author(self):
+        note = dict(url="reply", body="Try switching input sources", author=dict(login="bob", __typename="User"))
+        for kind in ("issue", "pullRequest"):
+            item = make_item(2, kind=kind, comments=[note])
+            item["author"]["__typename"] = "User"
+            item["body"] = ""
+            self.assertEqual(flow.contribution.contributor(item, dict(contribution=item["url"])), "alice")
+            self.assertEqual(flow.contribution.contributor(item, dict(contribution="reply")), "bob")
+            for invalid in (dict(contribution="missing"), dict(contribution="reply", consent="reply")):
+                with self.assertRaises(ValueError):
+                    flow.contribution.contributor(item, invalid)
+
     @patch.object(inbox, "api", return_value=dict(type="User", id=456, login="bob", name=None))
     def test_adopted_review_uses_reviewer_identity(self, api):
         source = make_item(2, kind="pullRequest")
