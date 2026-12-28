@@ -31,10 +31,30 @@ enum LanguagePreferences {
         [AppConfiguration.shared.firstLanguage, AppConfiguration.shared.secondLanguage]
     }
 
+    static var common: [TranslationLanguage] {
+        Defaults[.commonLanguages] ?? defaultCommon
+    }
+
+    static var defaultCommon: [TranslationLanguage] {
+        uniqueLanguages(userPair + [
+            .english, .simplifiedChinese, .traditionalChinese, .japanese, .korean, .french, .german, .spanish,
+        ])
+    }
+
     static var preferred: [TranslationLanguage] {
-        (userPair + system).reduce(into: []) { result, language in
-            if !result.contains(language) { result.append(language) }
-        }
+        uniqueLanguages(userPair + system)
+    }
+
+    static func remainingLanguages(
+        excluding languages: [TranslationLanguage],
+        locale: Locale
+    )
+        -> [TranslationLanguage] {
+        TranslationLanguage.allCases
+            .filter { $0 != .auto && !languages.contains($0) }
+            .map { (language: $0, name: $0.localizedName(in: locale)) }
+            .sorted { $0.name.compare($1.name, options: .caseInsensitive, locale: locale) == .orderedAscending }
+            .map(\.language)
     }
 
     static func target(for source: TranslationLanguage) -> TranslationLanguage {
@@ -61,6 +81,11 @@ enum LanguagePreferences {
     }
 
     // MARK: Private
+
+    private static func uniqueLanguages(_ languages: [TranslationLanguage]) -> [TranslationLanguage] {
+        var seen = Set<TranslationLanguage>()
+        return languages.filter { seen.insert($0).inserted }
+    }
 
     private static func fallback(for source: TranslationLanguage) -> TranslationLanguage {
         source == .english ? .simplifiedChinese : .english
