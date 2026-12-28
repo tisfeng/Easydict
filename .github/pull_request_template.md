@@ -24,9 +24,11 @@ List the most important behavior changes and compatibility risks first. Usually 
 
 ## Agent 验证 / Agent Verification
 
-<!-- 未使用 Agent 可删除本节。概括核心结果、未解决的失败和影响合并的验证缺口，通常 1–3 条，最多 5 条。
-Delete this section if you did not use an agent. Summarize key results, unresolved failures, and gaps
-that affect the merge decision in 1–3 bullets (5 maximum). -->
+<!-- 未使用 Agent 可删除本节。通过用户日常使用的入口实测核心功能，无法实测时说明原因和未验证的行为。
+概括核心结果、未解决的失败和影响合并的验证缺口，通常 1–3 条，最多 5 条。
+Delete this section if you did not use an agent. Test core behavior as a user would. If you
+couldn’t, explain why and what remains untested. Summarize key results, unresolved failures,
+and gaps that affect the merge decision in 1–3 bullets (5 maximum). -->
 
 ## 人工验证 / Manual Verification
 
@@ -36,10 +38,14 @@ results for pending checks. Aim for 1–3 items (5 maximum). Omit if no manual c
 
 ## 效果演示 / Demo
 
-<!-- 已有界面改动请并排展示同条件下的前后截图。新界面可附截图或录屏，可关闭的功能也请展示关闭状态。无可见变化可删除本节。
-For existing UI, show before and after screenshots side by side under the same conditions.
-For new UI, include a screenshot or recording. Show the disabled state when applicable.
-Omit this section if there are no visible changes. -->
+<!-- 从用户实际入口展示核心功能的输入和结果。演示 CLI 时，在终端运行文档中的命令并展示真实输出。
+已有界面改动请并排展示同条件下的前后截图。新界面可附截图或录屏，可关闭的功能也请展示关闭状态。
+无可演示的行为变化时可省略本节。更新 PR 时请复核演示和人工验证步骤。
+Show real input and results through the usual user entry point. For a CLI, run the documented
+commands in a terminal and show the output. Compare existing UI side by side under the same
+conditions. For new UI, include a screenshot or recording. Show the disabled state when applicable.
+Omit this section if there is no behavior change to demonstrate. Recheck the demo and manual steps
+when updating the PR. -->
 
 ## 关联 Issue 与 PR / Related Issues & PRs
 
