@@ -27,7 +27,7 @@ struct IntegrationsSettingsSheet: View {
                     }
                     .frame(width: 100)
                     .fixedSize(horizontal: true, vertical: false)
-                    .onChange(of: httpPort) { newValue in
+                    .onChange(of: httpPort) { _, newValue in
                         httpPort = newValue.filter { $0.isNumber }
                     }
                 } label: {
@@ -57,21 +57,35 @@ struct IntegrationsSettingsSheet: View {
                     )
                 }
 
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Text(displayedVocabularyNotebookDirectory)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                if enableVocabularyNotebook {
+                    LabeledContent("setting.advance.vocabulary_notebook_directory") {
+                        HStack(spacing: 8) {
+                            Text((directoryURL.path as NSString).abbreviatingWithTildeInPath)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(directoryURL.path)
 
-                        Button("setting.advance.vocabulary_notebook_choose_directory") {
-                            chooseVocabularyNotebookDirectory()
+                            Button(action: openVocabularyDirectory) {
+                                Image(systemSymbol: .folder)
+                            }
+                            .help("setting.advance.vocabulary_notebook_directory_open")
+
+                            Button("setting.advance.vocabulary_notebook_choose_directory") {
+                                chooseVocabularyNotebookDirectory()
+                            }
+
+                            if !vocabularyNotebookDirectory.isEmpty {
+                                Button {
+                                    vocabularyNotebookDirectory = ""
+                                } label: {
+                                    Image(systemSymbol: .arrowCounterclockwise)
+                                }
+                                .help("setting.advance.vocabulary_notebook_directory_reset")
+                            }
                         }
                     }
-                } label: {
-                    SettingRowLabel(titleKey: "setting.advance.vocabulary_notebook_directory")
                 }
-                .disabled(!enableVocabularyNotebook)
             } header: {
                 Text("setting.advance.header.vocabulary_notebook")
             }
@@ -107,11 +121,19 @@ struct IntegrationsSettingsSheet: View {
         }
     }
 
-    /// The directory path shown in the picker row, or a placeholder when unset.
-    private var displayedVocabularyNotebookDirectory: String {
-        vocabularyNotebookDirectory.isEmpty
-            ? I18nHelper.localizedString("setting.advance.vocabulary_notebook_directory_placeholder")
-            : vocabularyNotebookDirectory
+    private var directoryURL: URL {
+        AppPathManager.current.vocabularyDirectory(customPath: vocabularyNotebookDirectory)
+    }
+
+    private func openVocabularyDirectory() {
+        do {
+            try AppPathManager.current.ensureDirectoryExists(at: directoryURL)
+            if !NSWorkspace.shared.open(directoryURL) {
+                throw CocoaError(.fileReadUnknown)
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 
     private func setCLIEnabled(_ enabled: Bool) {

@@ -56,7 +56,7 @@ Easydict 支持 **20 多种词典与翻译服务**，包括 Apple 系统词典�
 
 ## 安装
 
-支持 macOS 13 及以上版本。macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
+支持 macOS 14 及以上版本。macOS 13 用户请下载 [2.31.0](https://github.com/tisfeng/Easydict/releases/tag/2.31.0)，macOS 11 和 12 用户请下载 [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)。
 
 ### Homebrew 安装（推荐）
 

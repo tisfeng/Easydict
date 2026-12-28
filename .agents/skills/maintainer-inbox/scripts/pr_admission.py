@@ -1,5 +1,7 @@
 """Invitation decisions for the bound local patrol. Never execute fork content."""
 from datetime import datetime, timezone
+from html import unescape
+from html.parser import HTMLParser
 import json
 import os
 import re
@@ -7,7 +9,7 @@ from urllib.parse import quote
 
 import inbox as core
 from inbox import api, kv_get, kv_put, now_iso, comment_bot
-from issue_refs import extract_text_references
+from issue_refs import extract_text_references, mask_hidden
 
 ROOT = "repos/" + core.REPO
 LABEL = core.ADMITTED
@@ -38,13 +40,76 @@ def policy():
     return p
 
 
-def commands(item, since):
+class InvitationText(HTMLParser):
+    """Read only plain paragraph lines and GitHub mentions outside quotes and code."""
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("p", "br"):
+            self.parts.append("\n")
+        if tag == "br":
+            return
+        if tag == "a" and "user-mention" in (dict(attrs).get("class") or "").split():
+            tag = "mention"
+        if tag not in ("p", "mention"):
+            self.parts.append("|")
+        if tag not in ("area", "base", "col", "embed", "hr", "img", "input", "link",
+                       "meta", "param", "source", "track", "wbr"):
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.parts.append("\n" if tag == "br" else "|")
+
+    def handle_endtag(self, tag):
+        if self.stack:
+            self.stack.pop()
+        if tag == "p":
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self.stack in (["p"], ["p", "mention"]):
+            self.parts.append(data)
+
+
+def comment_command(comment):
+    body = (comment.get("body") or "").rstrip()
+    whole = COMMAND.fullmatch(body)
+    if whole or "/invite" not in body or not comment.get("bodyHTML"):
+        return whole
+    # Do not pair an example in hidden Markdown with an escaped command
+    # elsewhere. Require one unambiguous literal invitation before rendering.
+    source = mask_hidden(body.replace("\r\n", "\n"))
+    if unescape(source).count("/invite") != 1:
+        return None
+    rendered = InvitationText()
+    rendered.feed(comment["bodyHTML"])
+    rendered.close()
+    # Rendering can remove escapes and indentation. Check ambiguity on both
+    # sides, then require an exact, unindented source line for the same grant.
+    raw = [line.rstrip(" \t") for line in source.split("\n") if COMMAND.fullmatch(line.strip(" \t"))]
+    visible = [line.strip(" \t") for line in "".join(rendered.parts).split("\n")
+               if COMMAND.fullmatch(line.strip(" \t"))]
+    if len(raw) == 1 and raw == visible and raw[0].startswith("/invite"):
+        return COMMAND.fullmatch(raw[0])
+
+
+def eligible_comments(item, since):
     for c in item["comments"]:
-        # A whole comment only. Quotes, Markdown and translated echoes aren't commands.
-        match = COMMAND.fullmatch((c["body"] or "").rstrip())
-        if (not match or c.get("createdAt", "") < since
+        if (c.get("createdAt", "") < since
                 or (c.get("author") or {}).get("__typename") != "User"
                 or c.get("authorAssociation") not in ("OWNER", "COLLABORATOR", "MEMBER")):
+            continue
+        yield c
+
+
+def commands(item, since):
+    for c in eligible_comments(item, since):
+        match = comment_command(c)
+        if not match:
             continue
         verb, name, accept = match.groups()
         if bool(accept) == (item["kind"] == "pullRequest"):
@@ -120,20 +185,34 @@ def last_boundary(issue, command):
     return events[0]["createdAt"] if events else None
 
 
+def command_handled(db, comment):
+    record = kv_get(db, "prCommand:" + comment["id"])
+    # A corrected typo is eligible again, a successful grant is never replayed.
+    if isinstance(record, dict):
+        return record.get("invalidTarget") == comment.get("body", "")
+    return bool(record)
+
+
 def issue_plan(db, issue, p):
     if issue["state"] != "OPEN" or p["mode"] != "invite-only":
         return
     for c, verb, name in issue_commands(issue, p["since"]):
         key = "prCommand:" + c["id"]
-        if kv_get(db, key):
+        if command_handled(db, c):
             continue
         if (not writer(c["author"]["login"]) or
                 not current_command(c["createdAt"], datetime.now(timezone.utc), last_boundary(issue, c["id"]))):
             kv_put(db, key, "inactive")
             continue
-        user = api("users/" + name) if name else api(f"{ROOT}/issues/{issue['number']}")["user"]
-        if user["type"] != "User":
-            raise ValueError("Invitation requires a human account")
+        try:
+            user = api("users/" + name) if name else api(f"{ROOT}/issues/{issue['number']}")["user"]
+        except core.ApiError as err:
+            if not name or err.status != 404:
+                raise
+            user = None
+        if not user or user["type"] != "User":
+            kv_put(db, key, dict(invalidTarget=c.get("body", "")))
+            continue
         return dict(op=verb, uid=user["id"], login=user["login"], command=c["id"], at=c["createdAt"])
 
 
@@ -213,7 +292,7 @@ def message(plan):
             return (f"@{plan['login']} 欢迎提交 PR！请在 30 天内为这个 Issue 提交一个 PR，"
                     "在「关联 Issue」中填写本帖编号。提交前请阅读[贡献指南]"
                     "(https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，并验证改动。")
-        return f"已邀请 @{plan['login']} 在 30 天内为这个 Issue 提交一个 PR。请在「关联 Issue」中填写本帖编号，提交前完成验证。"
+        return f"已邀请 @{plan['login']} 在 30 天内为这个 Issue 提交一个 PR。感谢参与！请在「关联 Issue」中填写本帖编号并完成验证。提交后我们会继续审查。"
     if op == "revoke":
         return f"已撤销 @{plan['login']} 在这个 Issue 下尚未使用的邀请。"
     if op == "restore":
@@ -236,25 +315,54 @@ def revisit(db, item):
                for i in record["issues"])
 
 
+def needs_invitation(db, item, p):
+    if p["mode"] != "invite-only" or item["state"] != "OPEN" or item["updatedAt"] < p["since"]:
+        return False
+    # Legacy snapshots need a fresh rendering before any multiline command can be trusted.
+    if any("bodyHTML" not in c and "/invite" in (c.get("body") or "") and not comment_command(c)
+           for c in eligible_comments(item, p["since"])):
+        return True
+    return ((has_invitation_label(item) and kv_get(db, f"prLabelChecked:{item['number']}") != item["updatedAt"])
+            or any(not command_handled(db, c) for c, _, _ in commands(item, p["since"])))
+
+
+def invitations(db):
+    # Local discovery only. Preview and execution always fetch the live policy.
+    p = kv_get(db, "prDiscovery", {"mode": "invite-only", "since": ""})
+    pending = []
+    for raw, in db.execute("SELECT item_json FROM items WHERE kind='issue' AND state='OPEN' AND updated_at>=?",
+                           (p.get("since", ""),)):
+        item = json.loads(raw)
+        n = item["number"]
+        if (kv_get(db, f"prPending:{n}") or needs_invitation(db, item, p)) and ready(db, item):
+            pending.append(n)
+    return sorted(pending)
+
+
+def refresh_invitations(db):
+    import invitation_state
+    handoffs = list(invitation_state.candidates(db))
+    kv_put(db, "prHandoffPending", handoffs)
+    pending = sorted(set(invitations(db)).union(handoffs))
+    kv_put(db, "prInvitationPending", pending)
+    return pending
+
+
 def queue(db, p):
     if p["mode"] == "open":
-        return []
+        return kv_get(db, "prHandoffPending", [])
     pending = []
     for raw, in db.execute("SELECT item_json FROM items WHERE state IN ('OPEN','CLOSED') AND updated_at>=?", (p["since"],)):
         item = json.loads(raw)
         n = item["number"]
         if item["kind"] == "issue":
-            if p["mode"] != "invite-only" or item["state"] != "OPEN":
-                continue
-            check_label = (has_invitation_label(item)
-                           and kv_get(db, f"prLabelChecked:{n}") != item["updatedAt"])
-            if check_label or any(not kv_get(db, "prCommand:" + c["id"]) for c, _, _ in commands(item, p["since"])):
+            if needs_invitation(db, item, p):
                 pending.append((0, n))
         elif n >= p["from"] and not any(l["name"] == LABEL for l in item["labels"]) and (
                 item["state"] == "OPEN" or revisit(db, item)):
             pending.append((1, n))
     interrupted = [int(k.split(":")[1]) for k, in db.execute("SELECT key FROM kv WHERE key GLOB 'prPending:*'")]
-    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)]))
+    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)] + kv_get(db, "prHandoffPending", [])))
 
 
 def archive(db, item, plan, result, receipt):
@@ -306,6 +414,7 @@ def run(db, req):
     if req["op"] == "pr-assess":
         return assess(db, req)
     p = policy()
+    kv_put(db, "prDiscovery", p)
     if "number" not in req:
         return dict(policy=p, pending=queue(db, p),
                     uncertain={k.split(":")[1]: json.loads(v)["token"] for k, v in
@@ -322,14 +431,19 @@ def run(db, req):
             return dict(released=n)
         return reconcile(db, item, pending)
     plan = decide(db, item, p)
+    invalid = [c["id"] for c in item["comments"]
+               if kv_get(db, "prCommand:" + c["id"]) == dict(invalidTarget=c.get("body", ""))]
     if not plan:
         if p["mode"] == "invite-only" and item["state"] == "OPEN" and has_invitation_label(item):
             kv_put(db, f"prLabelChecked:{n}", item["updatedAt"])
-        return dict(skipped=n)
+        if req.get("decline") or n in kv_get(db, "prHandoffPending", []):
+            import invitation_state
+            return invitation_state.run(db, req)
+        return dict(skipped=n, invalidTargets=invalid)
     body = core.discussion_body(db, item, message(plan))
     token = core.digest([p, plan, core.fingerprint(item, True), body])
     if not req.get("approved"):
-        return dict(number=n, plan=plan, body=body, token=token)
+        return dict(number=n, plan=plan, body=body, token=token, invalidTargets=invalid)
     if req["approved"] != token:
         raise ValueError("Stale admission preview")
     credential = comment_bot.installation_token(api, core.ROOT, item["kind"])
@@ -408,4 +522,4 @@ def reconcile(db, live, pending):
                 kv_put(db, "prUsed:" + reason, n)
             kv_put(db, f"prAdmitted:{n}", dict(reason=reason, receipt=receipt))
     db.execute("DELETE FROM kv WHERE key=?", (f"prPending:{n}",))
-    return dict(number=n, op=op, receipt=receipt)
+    return dict(number=n, op=op, receipt=receipt, prInvitations=refresh_invitations(db))

@@ -24,11 +24,7 @@ struct TranslationTab: View {
             Section {
                 ShortcutRows(actions: [.inputTranslate, .selectTranslate, .pasteboardTranslate])
 
-                SheetChevronRow(
-                    "setting.shortcuts.all",
-                    width: 580,
-                    height: 580
-                ) {
+                SheetChevronRow("setting.shortcuts.all", height: 580) {
                     TranslationShortcutsSheet()
                 }
             } header: {
@@ -36,24 +32,15 @@ struct TranslationTab: View {
             }
 
             Section {
-                SheetChevronRow(
-                    "setting.translation.sheet.window_and_display",
-                    width: 580
-                ) {
+                SheetChevronRow("setting.translation.sheet.window_and_display") {
                     WindowDisplaySheet()
                 }
 
-                SheetChevronRow(
-                    "setting.translation.sheet.language_and_speech",
-                    width: 580
-                ) {
+                SheetChevronRow("setting.translation.sheet.language_and_speech") {
                     LanguageAndSpeechSheet()
                 }
 
-                SheetChevronRow(
-                    "setting.translation.sheet.behavior_and_processing",
-                    width: 580
-                ) {
+                SheetChevronRow("setting.translation.sheet.behavior_and_processing") {
                     TranslationBehaviorSheet()
                 }
             } header: {
@@ -86,8 +73,7 @@ private struct PreferredLanguagesView: View {
                 }
             }
         }
-        .onChange(of: firstLanguage) { [firstLanguage] newValue in
-            let oldValue = firstLanguage
+        .onChange(of: firstLanguage) { oldValue, newValue in
             if newValue == secondLanguage {
                 secondLanguage = oldValue
                 languageDuplicatedAlert = .init(
@@ -95,7 +81,7 @@ private struct PreferredLanguagesView: View {
                 )
             }
         }
-        .onChange(of: secondLanguage) { [oldValue = secondLanguage] newValue in
+        .onChange(of: secondLanguage) { oldValue, newValue in
             if newValue == firstLanguage {
                 guard oldValue != .auto else {
                     secondLanguage = .auto

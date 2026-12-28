@@ -15,6 +15,8 @@ import issue_quality as quality
 import coordination as coord
 from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
 import contribution
+import pr_admission
+import invitation_state
 import policy
 import branch_update
 import reviewer_invites
@@ -52,7 +54,7 @@ def scan(db):
     end = int(time.time())
     start = kv_get(db, "gitThrough", end - 86400)
     since = datetime.fromtimestamp(start - 300, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    numbers = set()
+    numbers = set((kv_get(db, "patrol") or {}).get("numbers", []))
     for route, field in (("issues", None), ("issues/comments", "issue_url"),
                          ("pulls/comments", "pull_request_url")):
         page = 1
@@ -233,6 +235,9 @@ def patrol(db, req):
             current.update(refresh_branches(db))
         if not kv_get(db, "qualitySince"):
             kv_put(db, "qualitySince", current["at"])
+        if os.getenv("EASYDICT_MAINTENANCE") == "1":
+            kv_put(db, "prDiscovery", pr_admission.policy())
+        current["prInvitations"] = pr_admission.refresh_invitations(db)
         kv_put(db, "patrol", current)
         return current
     if req.get("force") is True:
@@ -242,6 +247,11 @@ def patrol(db, req):
                     schedule=patrol_status(db, now), **audit(db))
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
+    pending = pr_admission.refresh_invitations(db)
+    blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in current["numbers"]]
+    unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
+    if (blocked or unsynced) and req.get("completed") is True:
+        req = dict(req, completed=False)
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
         kv_put(db, "lastFullDay", shanghai_day(current["started"]))
@@ -257,7 +267,8 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
-    return dict(ended=current["id"], schedule=patrol_status(db), **audit(db))
+    return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
+                unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
 
 
 def verification_action(pending):
@@ -283,6 +294,8 @@ def issue_progress(db):
             action = "classify"
         elif n in active:
             action = "inflight"
+        elif core.awaiting_pr(db, item):
+            action = "await_pr"
         elif state == "deferred" and (not until or until > core.today()) and not wake:
             action = "deferred"
         elif pending and state == "author" and not wake:
@@ -324,14 +337,13 @@ def outcomes(db, day):
 
 
 def digest(db):
-    import pr_admission
     db = task_report(db)
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     risks = {n: risk for n, item in open_items(db, "pullRequest")
              if (risk := coord.review_risk(item))}
-    return dict(date=day, reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -477,7 +489,7 @@ def audit(db):
         else:
             pending = states & {"in progress", "needs triage", "investigating", "needs review", "needs maintainer", "awaiting implementation"}
             due = pending and decision.get("date", "") < today
-        if due and n not in active and n not in queued and not core.pause_reason(db, item):
+        if due and not core.awaiting_pr(db, item) and n not in active and n not in queued and not core.pause_reason(db, item):
             review_due.append(n)
             if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
                     and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
@@ -485,7 +497,7 @@ def audit(db):
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
-        group["ui"] += int(n in queued)
+        group["ui"] += int(n in queued and not core.awaiting_pr(db, item))
         if item["kind"] != "pullRequest":
             continue
         row = snapshot.get("rows", {}).get(str(n))
@@ -499,31 +511,51 @@ def audit(db):
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
-    candidates = list(core.verification_candidates(db))
-    verify_first = candidates if mode() == "normal" else []
+    # A UI retry deadline only controls foreground work. Keep all other eligibility checks.
+    candidates = list(core.verification_candidates(db, include_blocked=True))
+    verify_first = []
+    foreground = mode() == "normal"
+    alerts = []
     # Pending foreground checks do not prevent preparing a merge candidate in quiet hours.
     ready = []
     for n in candidates:
+        verification = kv_get(db, f"uiPending:{n}")
+        due = core.retry_due(verification)
+        item = core.get_item(db, n)
+        manual = core.verification_needs_decision(item, latest.get(n, {}))
+        if foreground and due and not manual:
+            verify_first.append(n)
         row = snapshot.get("rows", {}).get(str(n))
         age = kv_get(db, f"conflictAge:{n}")
         if (not row or not age or age.get("route") != "conflict" or n in gaps["conflictUnknown"]
                 or row["mergeable"] != "CONFLICTING" or age["head"] != row["head"]):
             continue
         task = kv_get(db, f"task:{n}", {})
-        item = core.get_item(db, n)
-        if task.get("issue") in active or core.classification(item)[0] & {"needs author", "needs decision"}:
+        if task.get("issue") in active or "needs author" in core.classification(item)[0]:
             continue
         development = kv_get(db, f"prDevelopment:{n}") or {}
         if not development and task.get("issue"):
             source = kv_get(db, f"task:{task['issue']}") or {}
             if source.get("pr") == n:
                 development = source
-        ready.append(dict(number=n, head=row["head"], base=row["base"], since=age["since"],
-                          developmentThread=development.get("thread")))
-    ready.sort(key=lambda row: (row["since"], row["number"]))
+        entry = dict(number=n, head=row["head"], base=row["base"], since=age["since"],
+                     developmentThread=development.get("thread"))
+        if not due:
+            entry["uiDeferredUntil"] = verification["retryAfter"]
+        if not manual:
+            ready.append(entry)
+        # Recommend delivery blockers immediately, independently of the 24h inventory report.
+        current = verification.get("head") == row["head"]
+        blocker = verification.get("blocker") if current else None
+        tree = verification.get("conflictTree") if current and verification.get("base") == row["base"] else None
+        if manual or tree or blocker or time.time() - age["since"] >= 21600:
+            alerts.append(dict(entry, tree=tree, blocker=blocker, pendingManual=manual,
+                               retryAfter=verification.get("retryAfter") if current else None))
+    ready.sort(key=lambda row: ("uiDeferredUntil" in row, row["since"], row["number"]))
+    alerts.sort(key=lambda row: (not row["blocker"], row["since"], row["number"]))
     return dict(pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
-                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready)
+                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready, conflictAlerts=alerts)
 
 
 def conflict_backlog(db):
@@ -636,6 +668,7 @@ def coordination_status(db):
 
 
 def status(db):
+    pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
     db = task_report(db)
     mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
@@ -644,7 +677,7 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     manual = manual_queue(db)
-    return dict(schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
+    return dict(prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults=dict(entries(db, "uiResult:")),
@@ -895,9 +928,15 @@ def task(db, req, number):
         old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
         pending = kv_get(db, f"uiPending:{number}")
+        if pending and not directed and not repair and core.verification_needs_decision(item, core.latest_decision(db, number)):
+            raise policy.Blocked("Awaiting maintainer decision")
         if pending and not directed and not repair and not core.retry_due(pending):
-            raise policy.Blocked("Verification retry not due")
-        if patrol_record and pending and not directed:
+            # Do not let a background reservation consume a UI slot or clear the retry.
+            if not (developing and req.get("purpose") == "conflict"
+                    and any(row["number"] == number and row["head"] == req.get("head")
+                            and row["base"] == req.get("base") for row in audit(db)["conflictReady"])):
+                raise policy.Blocked("Verification retry not due")
+        elif patrol_record and pending and not directed:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])
     elif number not in active:
@@ -1073,8 +1112,11 @@ def run(db, req):
     if op in ("begin", "end", "reset") or (op == "touch" and "number" not in req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
-        import pr_admission
         return pr_admission.run(db, req)
+    if op == "invitation-state":
+        if not manual_trigger():
+            raise policy.Blocked("Use the active patrol admission queue")
+        return invitation_state.run(db, req)
     if op == "issue-progress":
         return issue_progress(task_report(db))
     if op == "digest":
@@ -1092,7 +1134,7 @@ def run(db, req):
             raise ValueError("Not the active full patrol")
         result = scan(db)
         if current:
-            kv_put(db, "patrol", dict(current, scanned=True))
+            kv_put(db, "patrol", dict(kv_get(db, "patrol"), scanned=True))
         return result
     if op == "status":
         return status(db)
@@ -1104,7 +1146,6 @@ def run(db, req):
             return branch_update.verify_credits(db, pending)["creditReceipt"]
         return contribution.verify(req["commit"], req["credits"])
     if op == "reported":
-        import pr_admission
         pr_admission.report(db, req.get("autoClosedReceipts", []))
         kv_put(db, "report", core.today())
         return core.today()
@@ -1215,6 +1256,16 @@ def run(db, req):
         # A renewed assessment replaces the old deferral, including legacy review fields.
         pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous
         pending.update(reason=reason, version=ver, since=pending.get("since") or now_iso())
+        if updating_pr and "conflictTree" in req:
+            row = kv_get(db, "branchSnapshot", {}).get("rows", {}).get(str(n), {})
+            if (row.get("mergeable") != "CONFLICTING" or row.get("head") != item["headRefOid"]
+                    or not row.get("base") or row["base"] != req.get("base")
+                    or not re.fullmatch("[0-9a-f]{40}", str(req["conflictTree"]))):
+                raise ValueError("Refresh conflict revisions before recording a candidate")
+            pending.update(conflictTree=req["conflictTree"], base=row["base"])
+            # Recording a background candidate does not reassess foreground availability.
+            if previous.get("head") == row["head"] and not core.retry_due(previous):
+                pending.update({key: previous[key] for key in ("blocker", "retryAfter") if key in previous})
         if req.get("retryAfter") is not None:
             retry = req["retryAfter"]
             if updating_pr:

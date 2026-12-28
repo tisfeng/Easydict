@@ -166,7 +166,6 @@ struct DiagnosticSettings: Encodable {
     }
 
     struct OCR: Encodable {
-        let enableYoudaoOCR = Defaults[.enableYoudaoOCR]
         let showOCRMenuItems = Defaults[.showOCRMenuItems]
         let autoQueryOCRText = Defaults[.autoQueryOCRText]
         let autoCopyOCRText = Defaults[.autoCopyOCRText]

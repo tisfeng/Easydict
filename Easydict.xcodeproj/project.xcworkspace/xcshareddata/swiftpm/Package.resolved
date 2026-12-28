@@ -1,5 +1,5 @@
 {
-  "originHash" : "0c60aea5791c352a888b0fc36a9df4854e674c189565d141636bf8f423b9fbfd",
+  "originHash" : "28c148620545584df6c58c2af43729dc3e1e600e61c1b631c1444ad72dfd975b",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -286,15 +286,6 @@
       "state" : {
         "revision" : "0c34e4da899a1dd9183db04082d1ceb6e9c2b301",
         "version" : "8.44.0"
-      }
-    },
-    {
-      "identity" : "settingsaccess",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/orchetect/SettingsAccess",
-      "state" : {
-        "revision" : "08e80c35501f273afa2f5d6f737429bbe395ff81",
-        "version" : "2.1.0"
       }
     },
     {
