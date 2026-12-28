@@ -64,7 +64,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         inbox.kv_put(self.db, "task:2", dict(thread="development", pr=1, step="finish"))
         old = dict(since="original", reason="old", blocker="legacy isolation", retryAfter=9999999999)
         inbox.kv_put(self.db, "uiPending:1", old)
-        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        self.assertEqual(flow.audit(self.db)["conflictReady"][0]["uiDeferredUntil"], old["retryAfter"])
         self.invoke("ui-pending", reason="verify card locally")
         pending = inbox.kv_get(self.db, "uiPending:1")
         self.assertEqual(pending["since"], "original")
@@ -77,7 +77,9 @@ class MaintenanceWorkflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "current blocker"):
             self.invoke("ui-defer", reason="later", retryAfter=flow.time.time() + 600)
         self.invoke("ui-defer", reason="device", blocker="missing external display", retryAfter=flow.time.time() + 600)
-        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        report = flow.audit(self.db)
+        self.assertFalse(report["verifyFirst"])
+        self.assertEqual(report["conflictAlerts"][0]["blocker"], "missing external display")
         blocked = inbox.kv_get(self.db, "uiPending:1")
         for version in (None, "outdated"):
             with self.assertRaisesRegex(ValueError, "Stale verification"):
@@ -86,6 +88,57 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("ui-pending", reason="device ready")
         self.item["headRefOid"] = "new"
         self.seed()
+        self.assertFalse(flow.audit(self.db)["conflictReady"])
+
+    def test_conflict_delivery_during_ui_defer_requires_current_revisions(self):
+        self.item = make_item(1, kind="pullRequest")
+        self.seed()
+        inbox.kv_put(self.db, "branchSnapshot", dict(rows={"1": dict(
+            head="abc123", base="latest", observedBase="def456", target="dev", mergeable="CONFLICTING")}))
+        inbox.kv_put(self.db, "conflictAge:1", dict(route="conflict", since=flow.time.time(), head="abc123"))
+        self.invoke("ui-defer", reason="test picker", blocker="display", retryAfter=flow.time.time() + 600)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            self.assertEqual(flow.digest(self.db)["conflictAlerts"][0]["number"], 1)
+            request = dict(role="development", purpose="conflict", head="abc123", base="latest")
+            for overrides in (dict(purpose=None), dict(head="old"), dict(base="old")):
+                with self.assertRaisesRegex(ValueError, "retry not due"):
+                    self.invoke("reserve", **(request | overrides))
+            self.invoke("reserve", **request)
+            self.assertFalse(flow.audit(self.db)["conflictReady"])
+            self.assertEqual(inbox.kv_get(self.db, "uiPending:1")["blocker"], "display")
+            self.invoke("cancel-reservation", role="development")
+        deadline = inbox.kv_get(self.db, "uiPending:1")["retryAfter"]
+        with self.assertRaisesRegex(ValueError, "Refresh conflict"):
+            self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="old")
+        self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")
+        report = flow.audit(self.db)
+        self.assertFalse(report["verifyFirst"])
+        self.assertEqual(report["conflictAlerts"][0]["blocker"], "display")
+        self.assertEqual(report["conflictAlerts"][0]["tree"], "a" * 40)
+        self.assertEqual(report["conflictReady"][0]["uiDeferredUntil"], deadline)
+        self.invoke("ui-pending", reason="display restored")
+        self.assertFalse(flow.audit(self.db)["conflictAlerts"])
+        self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")
+        self.assertTrue(flow.audit(self.db)["conflictAlerts"])
+        row = inbox.kv_get(self.db, "branchSnapshot")
+        row["rows"]["1"]["base"] = "new"
+        inbox.kv_put(self.db, "branchSnapshot", row)
+        self.assertFalse(flow.audit(self.db)["conflictAlerts"])
+        self.item["labels"] = [dict(name="needs decision"), dict(name="P2")]
+        self.seed()
+        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        inbox.record(self.db, "decide", [dict(number=1, version=self.version, expectedState="needs decision",
+                                             reason="await owner")])
+        report = flow.audit(self.db)
+        self.assertTrue(report["conflictAlerts"][0]["pendingManual"])
+        self.assertFalse(list(inbox.verification_candidates(self.db)))
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            with self.assertRaisesRegex(ValueError, "maintainer decision"):
+                self.invoke("reserve", role="development")
+        self.assertFalse(report["conflictReady"])
+        self.assertFalse(report["verifyFirst"])
+        inbox.kv_put(self.db, "manualHold:1", "protected")
+        self.assertFalse(flow.audit(self.db)["conflictAlerts"])
         self.assertFalse(flow.audit(self.db)["conflictReady"])
 
     def test_maintainer_label_requires_public_reason_and_action(self):
