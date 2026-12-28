@@ -99,9 +99,7 @@ Issues, discussion, and reviews remain open to everyone in any language. Our tra
 
 Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. For bugs, include steps to reproduce the problem and remove private information from logs before sharing them. For suggestions, describe your use case and the outcome you want.
 
-If we use a suggestion you make on someone else’s issue or pull request, we can credit you as a co-author of the commit.
-
-[Contributing and attribution](https://easydict.app/docs/contributing/) · [Build from source](https://easydict.app/docs/contributing/#build-the-app) · [Help translate Easydict](./docs/user-docs/en/How-to-translate-Easydict.md)
+[Contributing](https://easydict.app/docs/contributing/) · [Build from source](./docs/agents/build-and-test.md#build-from-source) · [Help translate Easydict](./docs/user-docs/en/How-to-translate-Easydict.md)
 
 ---
 

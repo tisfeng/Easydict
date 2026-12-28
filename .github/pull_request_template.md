@@ -7,10 +7,6 @@
 >
 > Please discuss new features in an issue first, especially new controls, settings, or changes to defaults. Read the [contribution guide](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md) and make sure you understand and test every change. If you’re new to the codebase, a detailed issue is enough.
 
-> 即使 PR 最终由我们重新实现，只要采用了你的实质贡献，我们也会邀请你成为共同作者。
->
-> If we use your approach in a rewrite, we’ll still invite you to be a co-author.
-
 ## 为什么修改 / Why
 
 <!-- 用 1–3 句话说明问题、影响和目标。新功能请说明谁会受益、对其他人的影响，以及新增入口或改变默认行为的必要性。
