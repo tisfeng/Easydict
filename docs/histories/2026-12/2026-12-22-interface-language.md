@@ -1,6 +1,6 @@
 ## 2026-12-22 | 任务：统一应用内语言切换
 
-- **Links:** None
+- **Links:** [12-22 应用语言](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-22-interface-language.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
