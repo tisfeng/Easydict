@@ -71,8 +71,8 @@ class SubmitPRTests(unittest.TestCase):
         ]
         verbose = "\n".join(f"- {result}" for result in history)
         concise = "- ✅ 构建、静态检查和单测通过\n- ✅ 截图 OCR 识别正确\n- ✅ 划词和快捷键取词均能显示译文"
-        with self.assertRaisesRegex(sp.SubmitPRError, "verification: 11"):
-            sp.render_pr_body(sp.prepare_content(make_args(verification=verbose)))
+        verbose_body = sp.render_pr_body(sp.prepare_content(make_args(verification=verbose)))
+        self.assertTrue(any("verification:" in w for w in sp.quality_warnings(verbose_body, False)))
         manual = "- [x] 保留维护者确认"
         body = sp.render_pr_body(sp.prepare_content(make_args(changes="- OCR", verification=concise, manual_verification=manual)))
         self.assertFalse(sp.quality_warnings(body, False))
@@ -82,9 +82,6 @@ class SubmitPRTests(unittest.TestCase):
         edited = remote.replace("Ctx.", "New.")
         with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(edited.encode()))):
             self.assertEqual(sp.apply_pr_body_updates(remote, args), edited)
-        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(edited.replace("构建", "编译").encode()))):
-            with self.assertRaisesRegex(sp.SubmitPRError, "verification: 11"):
-                sp.apply_pr_body_updates(remote, args)
         with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(legacy.encode()))):
             self.assertEqual(sp.apply_pr_body_updates(remote, args), legacy)
 
@@ -113,6 +110,36 @@ class SubmitPRTests(unittest.TestCase):
         args.manual_verification = "- [ ] Fixes #12"
         with self.assertRaisesRegex(sp.SubmitPRError, "auto-closing"):
             sp.render_pr_body(sp.prepare_content(args))
+
+    def test_create_with_body_file_and_guards(self) -> None:
+        custom_args = sp.build_parser().parse_args([
+            "plan", "--title", "feat(api): adapt repo template", "--body-file", "-", "--ui-change",
+        ])
+        sp.validate_update_flags(custom_args)
+        custom_body = "## Summary\nCustom repo template body.\n"
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(custom_body.encode()))):
+            content = sp.prepare_content(custom_args)
+        self.assertEqual(sp.render_pr_body(content), custom_body)
+        self.assertFalse(content.needs_media)
+        incomplete_args = sp.build_parser().parse_args([
+            "plan", "--title", "feat(api): adapt repo template", "--body-file", "-", "--ui-change", "--media-incomplete",
+        ])
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(custom_body.encode()))):
+            self.assertTrue(sp.prepare_content(incomplete_args).needs_media)
+
+        conflict_args = sp.build_parser().parse_args([
+            "plan", "--title", "feat(api): conflict", "--body-file", "-", "--context", "x",
+        ])
+        with self.assertRaisesRegex(sp.SubmitPRError, "cannot be combined with --body-file"):
+            sp.validate_update_flags(conflict_args)
+
+        forbid_args = sp.build_parser().parse_args([
+            "plan", "--title", "fix(api): guard", "--body-file", "-", "--issue-policy", "forbid",
+        ])
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(b"Fixes #99\n"))):
+            forbid_content = sp.prepare_content(forbid_args)
+        with self.assertRaisesRegex(sp.SubmitPRError, "auto-closing"):
+            sp.render_pr_body(forbid_content)
 
     def test_ui_compare_table_folding_attachments_and_warnings(self) -> None:
         # 4 compare groups: first 3 stay visible as intact tables, 4th folds as a whole group.
