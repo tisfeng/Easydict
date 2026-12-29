@@ -39,9 +39,18 @@ class IssuePRTests(unittest.TestCase):
 
     def test_out_of_band_merge_and_protection(self):
         inbox.kv_put(self.db, "prDiscovery", dict(mode="open"))
+        inbox.record(self.db, "decide", [dict(number=11, expectedState="needs decision",
+                                             version=inbox.discussion_version(self.pr), reason="product")])
+        self.assertTrue(inbox.summary(self.db, 11)["pending_manual"])
         merged = dict(self.pr, state="MERGED")
         inbox._upsert_item(self.db, merged, fetched=True)
+        self.assertFalse(inbox.summary(self.db, 11)["pending_manual"])
+        self.assertTrue(inbox.latest_decision(self.db, 11)["pending_manual"])
         self.assertEqual(next(issue_pr.pending(self.db))["state"], "MERGED")
+        inbox._upsert_item(self.db, dict(self.issue, state="CLOSED"), fetched=True)
+        self.assertFalse(list(issue_pr.pending(self.db)))
+        self.assertEqual(inbox.sync_result(self.db, [11], [])["missingMergeSnapshot"], [11])
+        inbox._upsert_item(self.db, self.issue, fetched=True)
         self.assertEqual(issue_pr.transition(merged, {}, "partial"), "merged")
         self.assertEqual(issue_pr.transition(merged, dict(event="merged"), "direct"), "unchanged")
         self.assertEqual(issue_pr.transition(merged, {}, "reference"), "reference")

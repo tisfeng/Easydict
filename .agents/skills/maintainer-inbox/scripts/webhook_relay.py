@@ -42,13 +42,11 @@ def delay(event, data):
         return 60
     actor = data["sender"]["login"].lower()
     post = data.get("issue") or data.get("pull_request") or {}
-    if any(label.get("name") == "P0" for label in post.get("labels", [])):
+    if actor == "tisfeng" or any(label.get("name") == "P0" for label in post.get("labels", [])):
         return 0
     note = data.get("comment") or data.get("review") or post
     if actor == "chatgpt-codex-connector[bot]":
         return 60
-    if actor == "tisfeng":
-        return 30
     if note and (note.get("user") or {}).get("login", "").lower() == actor:
         if note.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"):
             return 60
@@ -65,8 +63,11 @@ def deliver(db, event, delivery, raw, signature, secret):
     if numbers:
         db.execute("INSERT OR IGNORE INTO queue VALUES (?,?,?,?,0)",
                    (delivery, event, json.dumps(numbers), int(time.time())))
+        action = str(data.get("action", ""))[:40]
+        if (data.get("sender") or {}).get("login", "").lower() == "tisfeng":
+            action = "owner:" + action
         db.execute("INSERT OR IGNORE INTO timing VALUES (?,?,?)",
-                   (delivery, str(data.get("action", ""))[:40], delay(event, data) if event != "ping" else 0))
+                   (delivery, action, delay(event, data) if event != "ping" else 0))
     db.execute("DELETE FROM timing WHERE id IN (SELECT id FROM queue WHERE done=1)")
     db.execute("DELETE FROM queue WHERE done=1 AND created < ?", (int(time.time()) - 30 * 86400,))
 
@@ -79,9 +80,12 @@ def pending(db):
 def schedule(db, now):
     # Group before applying the transport limit. A busy thread cannot hide later ready posts.
     deadlines, starts, rows, priority = {}, {}, [], {}
-    for key, event, raw, created, seconds in db.execute(
-            "SELECT q.id,event,numbers,created,delay FROM queue q LEFT JOIN timing t ON q.id=t.id "
+    owner_events = set()
+    for key, event, raw, created, seconds, action in db.execute(
+            "SELECT q.id,event,numbers,created,delay,t.action FROM queue q LEFT JOIN timing t ON q.id=t.id "
             "WHERE done=0 ORDER BY q.rowid"):
+        if (action or "").startswith("owner:"):
+            owner_events.add(key)
         numbers = json.loads(raw)
         rows.append(dict(id=key, event=event, numbers=numbers))
         if event == "ping":
@@ -96,6 +100,9 @@ def schedule(db, now):
     waiting = {str(n): end for n, end in deadlines.items() if end > now}
     ready = [row for row in rows if row["event"] == "ping"
              or all(str(n) not in waiting for n in row["numbers"])]
+    # Admit urgent threads before applying the page limit. GitHub determines authorship locally.
+    ready.sort(key=lambda row: (row["id"] not in owner_events,
+                                not any(priority.get(n) == 0 for n in row["numbers"])))
     return dict(ready=ready[:100], waiting=waiting)
 
 

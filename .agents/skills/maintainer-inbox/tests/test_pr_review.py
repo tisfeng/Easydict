@@ -74,6 +74,24 @@ class ReviewDecision(unittest.TestCase):
                                (dict(scenarios=[]), "validate"), (dict(risk="security"), "manual")):
             self.assertEqual(pr_review.assess(dict(self.ev, **changes))["route"], route)
 
+    def test_owner_approval_covers_current_product_and_implementation(self):
+        review = dict(state="APPROVED", url="review", updatedAt="now",
+                      author=dict(login="tisfeng", __typename="User"), commit=dict(oid="abc123"))
+        proof = dict(url="review", head="abc123", updatedAt="now", basis="checked full discussion")
+        self.ev.update(risk="feature", tradeoff="cost", recommendation="keep", approval=proof)
+        for body in ("", "LGTM"):
+            self.pr["reviews"] = [dict(review, body=body)]
+            proof["quote"] = body
+            self.ev["signal"] = inbox.pr_signal(self.pr)
+            self.assertTrue(pr_review.candidate(self.pr, self.ev))
+        for key in ("product", "implementation"):
+            self.assertFalse(pr_review.approved(self.pr, dict(self.ev, approval=dict(proof, **{key: False}))))
+        for change in (dict(state="DISMISSED"), dict(commit=dict(oid="old")), dict(body="LGTM if fixed"),
+                       dict(author=dict(login="tisfeng", __typename="Bot")), dict(updatedAt="edited")):
+            self.assertFalse(pr_review.approved(dict(self.pr, reviews=[dict(review, body="LGTM") | change]), self.ev))
+        self.pr["reviews"].append(dict(review, state="CHANGES_REQUESTED", url="later"))
+        self.assertFalse(pr_review.approved(self.pr, self.ev))
+
     def test_feature_needs_explicit_product_and_current_implementation_approval(self):
         review = dict(state="APPROVED", body="approve scope and implementation", url="review",
                       updatedAt="now", author=dict(login="maintainer", __typename="User"), commit=dict(oid="abc123"))
