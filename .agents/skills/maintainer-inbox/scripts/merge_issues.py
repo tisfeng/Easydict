@@ -144,64 +144,68 @@ def before(db, number, base, head, *, credits, local=None, message=None, withdra
 
 
 def reply_plan(snapshot, author, replies):
-    """Assign each contributor to the source Issue, falling back to the first reply."""
-    if not isinstance(replies, dict) or not replies:
-        raise ValueError("Provide the complete set of merge replies")
+    """PR and Issue numbers share a namespace. Keep published assignments on retries."""
+    pr = str(snapshot["number"])
+    if not isinstance(replies, dict) or pr not in replies:
+        raise ValueError("Include the PR in the complete set of merge replies")
     root = f"https://github.com/{inbox.REPO}"
-    primary = next(iter(replies))
-    expected = {key: set() for key in replies}
+    destinations = {}
     for credit in snapshot["credits"]:
         source = str(credit["source"])
-        expected[source if source in replies else primary].add(credit["login"])
+        destinations.setdefault(credit["login"], source if source in replies else pr)
     external = author.get("login") if author.get("__typename") == "User" else None
-    if external and external != "tisfeng" and not any(external in users for users in expected.values()):
-        expected[primary].add(external)
+    if external and external != "tisfeng":
+        destinations[external] = pr
     plan = {}
+    mentions = {}
     for key, body in replies.items():
         n = inbox._parse_positive_number(key)
-        if key != str(n) or f"{root}/issues/{n}" not in snapshot["issues"]:
+        if key != str(n) or (key != pr and f"{root}/issues/{n}" not in snapshot["issues"]):
             raise ValueError("Unrelated merge reply")
         visible = mask_hidden(body)
-        mentions = re.findall(r"(?<![a-zA-Z0-9_\\])@([a-zA-Z0-9-]+)", visible)
-        if sorted(mentions) != sorted(expected[key]):
-            raise ValueError(f"Expected mentions for Issue {key}: {sorted(expected[key])}")
-        credited = expected[key].intersection(snapshot.get("creditReceipt", {}).get("verified", {}))
+        mentions[key] = re.findall(r"(?<![a-zA-Z0-9_\\])@([a-zA-Z0-9-]+)", visible)
+        credited = set(mentions[key]).intersection(snapshot.get("creditReceipt", {}).get("verified", {}))
         if credited:
             if "共同作者" not in visible or f"]({root}/commit/{snapshot['merged']})" not in visible:
                 raise ValueError("Link the verified co-author commit")
         elif "共同作者" in visible:
             raise ValueError("Unexpected co-author claim")
-        if (f"]({root}/pull/{snapshot['number']})" not in visible or "合并" not in visible
-                or not re.search(r"(?:感谢|谢谢)(?:其他|大家|各位|所有|每一位|参与)", visible)
-                or "发布" not in visible):
-            raise ValueError("Include merge link, thanks and release progress")
+        if ("已合并" if key == pr else "合并") not in visible:
+            raise ValueError("Confirm the merge in each reply")
+        if key != pr and (f"]({root}/pull/{pr})" not in visible or "发布" not in visible):
+            raise ValueError("Include the PR link and release progress on the Issue")
         plan[key] = inbox.digest(body.strip())
     for key, old in snapshot.get("replyPlan", {}).items():
-        if plan.get(key) != old and (key in snapshot.get("replyReceipts", {}) or published_reply(key, old)):
-            raise ValueError(f"Preserve the published reply on Issue {key} when retrying")
+        # Earlier versions thanked the PR author on an Issue. Never mention them again.
+        if key in snapshot.get("replyReceipts", {}) or published_reply(key, old, pr):
+            if plan.get(key) != old:
+                raise ValueError(f"Preserve the published reply on thread {key} when retrying")
+            for login in mentions[key]:
+                if login in destinations:
+                    destinations[login] = key
+    for key, actual in mentions.items():
+        expected = sorted(login for login, target in destinations.items() if target == key)
+        if sorted(actual) != expected:
+            raise ValueError(f"Expected mentions for thread {key}: {expected}")
     return plan
 
 
-def published_reply(key, digest):
-    issue = next(inbox.fetch("issue", int(key)))
-    for comment in reversed(issue["comments"]):
-        if not inbox._sender(comment):
-            continue
-        body = re.sub(r"\s*<!-- (?:maintainer-inbox|easydict-linked-pr):[^>]+-->\s*$", "", comment["body"])
-        if inbox.digest(inbox.coord.without_intro(body).strip()) == digest:
-            return comment["url"]
+def published_reply(key, digest, pr):
+    item = next(inbox.fetch("pullRequest" if key == pr else "issue", int(key)))
+    return inbox.merge_reply_url(item, digest)
 
 
 def verify_replies(snapshot, fixed):
     plan = snapshot.get("replyPlan", {})
-    required = {key for key in plan if snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
-    if {str(n) for n in fixed} != required:
-        raise ValueError("Preview all fixed Issue replies before completion")
+    pr = str(snapshot["number"])
+    required = {key for key in plan if key != pr and snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
+    if pr not in plan or {str(n) for n in fixed} != required:
+        raise ValueError("Preview all PR and fixed Issue replies before completion")
     receipts = {}
     for key, digest in plan.items():
-        receipts[key] = published_reply(key, digest)
+        receipts[key] = published_reply(key, digest, pr)
         if not receipts[key]:
-            raise ValueError(f"Missing verified merge reply on Issue {key}")
+            raise ValueError(f"Missing verified merge reply on thread {key}")
     return receipts
 
 
@@ -259,8 +263,6 @@ def after(db, number, fixed=None, replies=None):
     if extra_open and fixed is None:
         snapshot.pop("verifiedAt", None)
         snapshot.pop("fixed", None)
-    if not all_issues and fixed is None:
-        fixed = []
     if fixed is not None:
         if not isinstance(fixed, list):
             raise ValueError("Expected a list of fully fixed Issue numbers")

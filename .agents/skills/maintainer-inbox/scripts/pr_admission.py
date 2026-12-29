@@ -522,4 +522,8 @@ def reconcile(db, live, pending):
                 kv_put(db, "prUsed:" + reason, n)
             kv_put(db, f"prAdmitted:{n}", dict(reason=reason, receipt=receipt))
     db.execute("DELETE FROM kv WHERE key=?", (f"prPending:{n}",))
-    return dict(number=n, op=op, receipt=receipt, prInvitations=refresh_invitations(db))
+    result = dict(number=n, op=op, receipt=receipt, prInvitations=refresh_invitations(db))
+    if op == "close":
+        import closed_pr_labels
+        result["closedPRLabels"] = closed_pr_labels.on_close(db, n)
+    return result

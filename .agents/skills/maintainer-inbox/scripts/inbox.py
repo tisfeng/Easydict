@@ -672,7 +672,7 @@ def pause_reason(db, item, *, directed=False, manual=False):
 
 
 def retry_due(pending):
-    return pending.get("retryAfter", 0) <= time.time()
+    return not pending.get("awaitChange") and pending.get("retryAfter", 0) <= time.time()
 
 
 def awaiting_pr(db, item):
@@ -760,6 +760,20 @@ def latest_decision(db, number):
     return json.loads(row[0]) if row else {}
 
 
+def merge_reply_url(item, expected):
+    for comment in reversed(item["comments"]):
+        if not _sender(comment):
+            continue
+        body = re.sub(r"\s*<!-- (?:maintainer-inbox|easydict-linked-pr):[^>]+-->\s*$", "", comment["body"])
+        if digest(coord.without_intro(body).strip()) == expected:
+            return comment["url"]
+
+
+def merge_result(item, action):
+    return (item["kind"] == "pullRequest" and item["state"] == "MERGED"
+            and action.get("op") == "comment" and action.get("purpose") == "result")
+
+
 def guard(db, item, action, *, matched=False, operation=None):
     # Release follow-up has its own verified close path (outreach.close_released).
     op = action.get("op")
@@ -797,13 +811,27 @@ def guard(db, item, action, *, matched=False, operation=None):
             and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
         raise ValueError("Skip routine acknowledgements; specify public comment purpose")
 
+    if merge_result(item, action):
+        number = item["number"]
+        merge = kv_get(db, f"mergeIssues:{number}", {})
+        expected = merge.get("replyPlan", {}).get(str(number))
+        body = coord.without_intro(action.get("value") or "").strip()
+        if (not merge.get("merged") or merge["merged"] != (item.get("mergeCommit") or {}).get("oid")
+                or expected != digest(body) or action.get("report") is not None):
+            raise ValueError("Preview the exact merged PR reply with merge-after first")
+        if merge_reply_url(item, expected):
+            raise ValueError("Reuse the published PR reply")
     if item["kind"] == "issue" and op == "comment" and action.get("purpose") == "result":
         body = coord.without_intro(action.get("value") or "").strip()
         for pr in re.findall(rf"https://github\.com/{REPO}/pull/([0-9]+)\b", body):
             merge = kv_get(db, "mergeIssues:" + pr, {})
-            if (merge and not merge.get("verifiedAt") and item["url"] in merge["issues"]
-                    and (merge.get("merged") or "已合并" in body)
-                    and merge.get("replyPlan", {}).get(str(item["number"])) != digest(body)):
+            if not merge or item["url"] not in merge["issues"]:
+                continue
+            planned = merge.get("replyPlan", {}).get(str(item["number"]))
+            if planned == digest(body) and merge_reply_url(item, planned):
+                raise ValueError("Reuse the published Issue reply")
+            if (not merge.get("verifiedAt") and (merge.get("merged") or "已合并" in body)
+                    and planned != digest(body)):
                 raise ValueError("Preview the exact Issue replies with merge-after first")
     added = {label} if op == "label" else set()
     if op == "labels":
@@ -995,9 +1023,14 @@ def review_label_echo(db, old, item, fields):
 
 def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
+    if fetched and item["kind"] == "pullRequest":
+        import branch_sync
+        if branch_sync.accept_echo(db, item):
+            return False
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")
+            pending.pop("awaitChange", None)
             pending.pop("blocker", None)
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":
@@ -1117,6 +1150,11 @@ def sync_numbers(db, numbers, *, all_holds=False):
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
     return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
+
+
+def review_evidence(db, n):
+    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (n,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
 
 
 def evidence_members(evidence):
@@ -1587,6 +1625,11 @@ def finish_action(db, rec):
                (action["number"], action["token"]))
     _save_action(db, rec)
     db.commit()
+    if action["op"] == "close" and rec["status"] in ("done", "already_satisfied"):
+        import closed_pr_labels
+        rec["closedPRLabels"] = closed_pr_labels.on_close(db, action["number"])
+        _save_action(db, rec)
+        db.commit()
 
 
 def explanation_urls(item):
@@ -1671,6 +1714,8 @@ def preview(db, entries):
         if not item:
             raise ValueError(f"Unknown item {num}")
         expected_state = "CLOSED" if entry.get("op") in ("quality-reopen", "quality-tag") else "OPEN"
+        if merge_result(item, entry):
+            expected_state = "MERGED"
         if item.get("state") != expected_state or not version_matches(item, entry.get("version")):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
@@ -1712,6 +1757,12 @@ def preview(db, entries):
         elif op in ("comment", "label", "unlabel"):
             guard(db, item, entry)
             raw = entry.get("value")
+            if op == "comment" and "report" in entry:
+                import pr_review
+                import review_report
+                if item["kind"] != "pullRequest" or raw is not None:
+                    raise ValueError("Supply report instead of value for a PR review")
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"])
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
@@ -1811,7 +1862,7 @@ def apply_one(db, token):
             quality.verified_author(item, action["closure"])
         elif action["op"] == "quality-tag":
             quality.verified_author(item, action["quality"])
-        elif item["state"] != "OPEN":
+        elif item["state"] != "OPEN" and not merge_result(item, action):
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
@@ -1845,6 +1896,10 @@ def apply_one(db, token):
             if action.get("sender") != comment_bot.SLUG:
                 raise ValueError("Refresh legacy preview before sending as easydict-bot")
             _check_owner_notice(db, item, action)
+            if kind == "pullRequest" and op == "comment" and "<!-- easydict-review:" in action["value"]:
+                import review_report
+                if review_report.marker(item) not in action["value"] or review_report.published(item):
+                    raise ValueError("Stale or already published review. Refresh the preview.")
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
