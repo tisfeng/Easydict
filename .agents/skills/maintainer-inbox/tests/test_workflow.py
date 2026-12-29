@@ -54,6 +54,48 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("ui-clear")
         self.assertIsNone(inbox.kv_get(self.db, "uiResult:1"))
 
+    def test_ui_followup_tracks_labels_and_rejects_stale_write_after_cancellation(self):
+        self.invoke("ui-pending", reason="verify OCR")
+        add = flow.audit(self.db)["uiFollowup"][1]["label"]
+        self.assertEqual(add["op"], "label")
+        self.item["labels"].append(dict(name=inbox.UI_LABEL))
+        self.seed()
+        self.invoke("ui-done", outcome="cancelled", reason="scope changed")
+        remove = flow.audit(self.db)["uiFollowup"][1]["label"]
+        self.assertEqual(remove["op"], "unlabel")
+        self.invoke("ui-pending", reason="new candidate")
+        with self.assertRaisesRegex(ValueError, "UI queue changed"):
+            inbox.guard(self.db, self.item, remove)
+        inbox.kv_put(self.db, "manualHold:1", "label")
+        self.assertNotIn(1, flow.audit(self.db)["uiFollowup"])
+
+    def test_quiet_notice_and_first_complete_weekend_window(self):
+        item = make_item(2, kind="pullRequest")
+        pending = dict(since="2026-12-25T22:00:00+08:00", quiet=True)
+
+        def plan(stamp):
+            return flow.ui_followup(item, pending, True, flow.datetime.fromisoformat(stamp + "+08:00"))
+
+        notice = plan("2026-12-26T02:59")["quietNotice"]
+        self.assertIn("12 月 26 日 03:00", notice)
+        item["comments"].append(dict(author={"__typename": "Bot", "login": inbox.comment_bot.SLUG}, body=notice))
+        self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
+        self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
+        self.assertIn("overdueSince", plan("2026-12-26T09:00"))
+        pending["progressAt"] = "2026-12-26T03:01:00+08:00"
+        self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
+        self.assertIn("overdueSince", plan("2026-12-27T09:00"))
+
+    def test_released_deferral_allows_a_full_window_before_reporting_delay(self):
+        for kind in ("issue", "pullRequest"):
+            self.item = make_item(1, kind=kind)
+            self.seed()
+            inbox.kv_put(self.db, "uiPending:1", dict(since="2025-01-02T12:00:00+08:00", retryAfter=1735891200))
+            self.invoke("ui-pending", reason="display available", advanced=kind == "issue")
+            pending = inbox.kv_get(self.db, "uiPending:1")
+            self.assertNotIn("retryAfter", pending)
+            self.assertNotIn("overdueSince", flow.audit(self.db)["uiFollowup"][1])
+
     def test_conflict_resumes_after_reassessment_without_reusing_review_thread(self):
         self.item = make_item(1, kind="pullRequest")
         self.seed()
@@ -116,6 +158,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(report["conflictAlerts"][0]["blocker"], "display")
         self.assertEqual(report["conflictAlerts"][0]["tree"], "a" * 40)
         self.assertEqual(report["conflictReady"][0]["uiDeferredUntil"], deadline)
+        expired = inbox.kv_get(self.db, "uiPending:1")
+        expired.update(since="2025-01-02T12:00:00+08:00", retryAfter=1735891200)
+        inbox.kv_put(self.db, "uiPending:1", expired)
+        self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")
+        self.assertNotIn("overdueSince", flow.audit(self.db)["uiFollowup"][1])
         self.invoke("ui-pending", reason="display restored")
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
         self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")

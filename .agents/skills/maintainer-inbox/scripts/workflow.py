@@ -11,6 +11,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import inbox as core
+import maintenance_time
 import issue_quality as quality
 import coordination as coord
 from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
@@ -540,6 +541,34 @@ def next_action(db, pr, branch=None, *, unknown=False):
     return "review", "bot"
 
 
+def ui_followup(item, pending, eligible, now):
+    """Plan only. Patrol uses the normal preview/apply path after checking the live discussion."""
+    n = item["number"]
+    plan = {}
+    if bool(pending) != core.ui_labeled(item):
+        plan["label"] = dict(number=n, version=core.discussion_version(item),
+                             op="label" if pending else "unlabel", value=core.UI_LABEL)
+    if not eligible or not pending or pending.get("awaitChange"):
+        return plan
+    since = pending.get("since")
+    try:
+        baseline = pending.get("progressAt") or since
+        if pending.get("retryAfter") and pending["retryAfter"] > datetime.fromisoformat(baseline).timestamp():
+            baseline = datetime.fromtimestamp(pending["retryAfter"], maintenance_time.SHANGHAI).isoformat()
+        start, end = maintenance_time.first_full_window(baseline)
+    except (ValueError, TypeError):
+        return dict(plan, checkSince=True)
+    if now >= end:
+        plan["overdueSince"] = end.isoformat()
+    elif now < start and pending.get("quiet") and not pending.get("retryAfter") and maintenance_time.mode(now) == "quiet":
+        marker = f"<!-- ui-wait:{core.digest(since)} -->"
+        if not any(core._sender(c) == core.comment_bot.SLUG and marker in c.get("body", "")
+                   for c in item["comments"]):
+            plan["quietNotice"] = (f"当前处于静默时段，界面实测将于北京时间 {start:%m 月 %d 日 %H:%M} "
+                                   f"后自动安排，无需人工介入。\n\n{marker}")
+    return plan
+
+
 def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
@@ -553,10 +582,20 @@ def audit(db):
     active = set(active_tasks(db))
     review_due, backlog = [], []
     locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
+    candidates = list(core.verification_candidates(db, include_blocked=True))
+    eligible = set(candidates)
+    now = datetime.now(maintenance_time.SHANGHAI)
+    followup = {}
     for n, item in open_items(db):
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
         states, priorities = core.classification(item)
         decision = latest.get(n, {})
+        if ((n in queued or core.ui_labeled(item)) and n not in locked and not core.protected(db, item)
+                and not core.pause_reason(db, item) and not core.awaiting_pr(db, item)):
+            plan = ui_followup(item, kv_get(db, f"uiPending:{n}"),
+                               n in eligible and not core.verification_needs_decision(item, decision), now)
+            if plan:
+                followup[n] = plan
         for name, values in (("Status", states), ("Priority", priorities)):
             if len(values) != 1:
                 gaps[("missing" if not values else "conflicting") + name].append(n)
@@ -596,7 +635,6 @@ def audit(db):
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
     # A UI retry deadline only controls foreground work. Keep all other eligibility checks.
-    candidates = list(core.verification_candidates(db, include_blocked=True))
     verify_first = []
     foreground = mode() == "normal"
     alerts = []
@@ -637,7 +675,7 @@ def audit(db):
                                retryAfter=verification.get("retryAfter") if current else None))
     ready.sort(key=lambda row: ("uiDeferredUntil" in row, row["since"], row["number"]))
     alerts.sort(key=lambda row: (not row["blocker"], row["since"], row["number"]))
-    return dict(pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
+    return dict(uiFollowup=followup, pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready, conflictAlerts=alerts)
 
@@ -1562,8 +1600,13 @@ def run(db, req):
             raise ValueError("Closed item")
         previous = kv_get(db, f"uiPending:{n}", {})
         # A renewed assessment replaces the old deferral, including legacy review fields.
-        pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous
+        pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous.copy()
         pending.update(reason=reason, version=ver, since=pending.get("since") or now_iso())
+        if previous.get("progressAt"):
+            pending["progressAt"] = previous["progressAt"]
+        pending.pop("quiet", None)
+        if mode() == "quiet" and op == "ui-pending" and not req.get("retryAfter"):
+            pending["quiet"] = True
         if updating_pr:
             reviewed = core.review_input(item)
             if req.get("checked") is True and req["version"] != ver:
@@ -1593,6 +1636,12 @@ def run(db, req):
                         and previous.get("blocker") == blocker and core.retry_due(previous)):
                     pending["awaitChange"] = True
             pending["retryAfter"] = retry
+        # Count a fresh window when the environment becomes available again.
+        if not updating_pr and not req.get("retryAfter") and core.retry_due(previous):
+            for field in ("retryAfter", "blocker", "awaitChange"):
+                pending.pop(field, None)
+        if req.get("advanced") is True or (previous.get("retryAfter") and not pending.get("retryAfter")):
+            pending["progressAt"] = now_iso()
         if updating_pr and previous and previous != pending:
             kv_put(db, f"previousVerification:{n}", previous)
         kv_put(db, f"uiPending:{n}", pending)

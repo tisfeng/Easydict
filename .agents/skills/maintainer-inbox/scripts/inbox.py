@@ -827,6 +827,8 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Maintenance paused: " + reason)
     if matched or not op:
         return
+    if label == UI_LABEL.casefold() and bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
+        raise ValueError("UI queue changed; recheck verification before updating the label")
     if (not manual_trigger() and awaiting_pr(db, item)
             and (op in ("reserve", "ui-pending", "ui-defer", "handoff")
                  or (op == "label" and action["value"] == UI_LABEL))):
@@ -1059,6 +1061,7 @@ def _upsert_item(db, item, fetched=False):
             pending.pop("retryAfter")
             pending.pop("awaitChange", None)
             pending.pop("blocker", None)
+            pending["progressAt"] = now_iso()
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
