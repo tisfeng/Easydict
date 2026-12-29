@@ -67,17 +67,19 @@ def prepare(db, evidence):
     return result
 
 
-def check_trailers(credits, message):
-    if not credits:
+def check_trailers(credits, message, *, withdrawn=()):
+    if not credits and not withdrawn:
         return
     trailers = subprocess.run(["git", "interpret-trailers", "--parse"], input=message or "",
                               text=True, capture_output=True, check=True, timeout=10).stdout.splitlines()
     authors = [line.partition(":")[2].strip() for line in trailers
                if line.partition(":")[0].casefold() == "co-authored-by"]
+    emails = [a.split("<")[-1].rstrip(">").lower() for a in authors]
+    if any(c["author"].split("<")[-1].rstrip(">").lower() in emails for c in withdrawn):
+        raise ValueError("Remove withdrawn contributor trailer")
     for credit in credits:
         email = credit["author"].split("<")[-1].rstrip(">").lower()
-        matches = [a for a in authors if a.split("<")[-1].rstrip(">").lower() == email]
-        if credit["author"] not in authors or len(matches) != 1:
+        if credit["author"] not in authors or emails.count(email) != 1:
             raise ValueError("Missing, duplicate or invalid contributor trailer")
 
 
