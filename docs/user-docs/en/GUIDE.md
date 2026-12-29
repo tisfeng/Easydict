@@ -114,37 +114,17 @@ Active when an Easydict window is focused:
 
 ### Command line tool
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**.
-macOS may ask for administrator authorization. The HTTP server can stay off. Turning the
-switch off removes the command and leaves Easydict installed. Updates keep working as long
-as the app location and link target stay the same.
-
-Try these commands in Terminal. Replace `example.png` with the path to your image.
+Turn on **Enable command line tool** in **Easydict → Settings → General → Integrations**.
+Try these commands in Terminal.
 
 ```sh
-edict --version
-edict translate 'Hello, world!' --to zh-Hans
-edict t "hello" -s deepl -s google
-edict t -i article.txt --to zh-Hans --format json -o result.json
-edict polish "This sentence need better grammar."
-edict ocr example.png --translate --to zh-Hans
-edict speak "Hello, world!"
-edict services --enabled
-edict query "hello"
+easydict translate 'Hello, world!' --to zh-Hans
+easydict query "hello"
 ```
 
-The switch creates symbolic links at `/usr/local/bin/easydict` and the short alias `/usr/local/bin/edict`. `translate` prints the translation in Terminal. `query` opens the lookup window.
-Run `edict --help` or `edict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
-
-For manual setup, run the following command if Easydict is in Applications and you can write to `/usr/local/bin`. It leaves any existing file or link in place.
-
-```sh
-cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
-for name in easydict edict; do
-  link="/usr/local/bin/$name"
-  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
-done
-```
+The first command prints a translation. The second opens the lookup window. You can use
+`edict` as a shortcut if that name was available during setup. See the [CLI reference](./CLI.md)
+for manual installation, troubleshooting, and all options.
 
 ### URL scheme and PopClip
 
