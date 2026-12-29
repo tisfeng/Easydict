@@ -84,14 +84,17 @@ Active when an Easydict window is focused:
 
 ### Command line tool
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool** to use `easydict` (or short alias **`edict`**) from Terminal for translation, file input/output, polishing, OCR, TTS, history/favorites, and Anki export. See the [Command Line Tool (CLI)](/docs/cli/) guide for all subcommands and options.
+Turn on **Enable command line tool** in **Easydict → Settings → General → Integrations**.
+Translate a word or extract and translate text from an image in Terminal.
+Replace `example.png` with the path to your image.
 
 ```sh
-edict translate 'Hello, world!' --to zh-Hans
-edict t "hello" -s deepl -s google
-edict t -i article.txt --to zh-Hans --format json -o result.json
-edict ocr example.png --translate --to zh-Hans
+easydict translate hi --to zh-Hans
+easydict ocr example.png --translate
 ```
+
+Use `easydict` if another program already uses the short name `edict`.
+See the [CLI guide](/docs/cli/) for more examples.
 
 ### URL scheme and PopClip
 
