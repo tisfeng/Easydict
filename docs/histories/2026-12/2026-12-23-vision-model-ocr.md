@@ -1,7 +1,7 @@
 ## 2026-12-23 | 任务：统一 OCR 服务名称并扩展图片输入
 
-- **Links:** None
-- **Context:** Codex / GPT-6 / macOS 27.2 / Xcode 27.3
+- **Links:** [12-23 图片能力](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-23-vision-model-ocr.md)
+- **Context:** `Codex / GPT-6 / macOS 27.2 / Xcode 27.3`
 
 ### 目标
 
@@ -19,7 +19,6 @@
 - 继续使用现有 OCR 与翻译合并条件及解析器，保留自定义提示词、查词模式等独立查询路径。
 
 ### 验证
-
 
 - Debug 定向测试 42 项通过，项目警告为零。设置窗口核实两行推荐文案、远程提示与菜单禁用状态。
   macOS 上 Picker 子项的 disabled 未实际生效，改用 Menu 与互斥 Toggle，并监听服务配置和 CLI 模型变更。
