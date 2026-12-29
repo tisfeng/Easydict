@@ -17,10 +17,12 @@ from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
 import contribution
 import pr_admission
 import invitation_state
+import issue_pr
 import policy
 import branch_update
 import reviewer_invites
 import merge_issues
+import mail_evidence
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -238,6 +240,7 @@ def patrol(db, req):
         if os.getenv("EASYDICT_MAINTENANCE") == "1":
             kv_put(db, "prDiscovery", pr_admission.policy())
         current["prInvitations"] = pr_admission.refresh_invitations(db)
+        current["issuePRs"] = list(issue_pr.pending(db))
         kv_put(db, "patrol", current)
         return current
     if req.get("force") is True:
@@ -252,6 +255,11 @@ def patrol(db, req):
     unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
     if (blocked or unsynced) and req.get("completed") is True:
         req = dict(req, completed=False)
+    assignments = []
+    if (req.get("completed") is True and policy.trigger() in ("auto", "webhook")
+            and os.getenv("EASYDICT_MAINTENANCE") == "1"
+            and (not current.get("deliveries") or req.get("handled") == current["numbers"])):
+        assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
         kv_put(db, "lastFullDay", shanghai_day(current["started"]))
@@ -268,6 +276,8 @@ def patrol(db, req):
     kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
+                assignments=assignments,
+                issuePRs=list(issue_pr.pending(db)),
                 unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
 
 
@@ -344,6 +354,9 @@ def digest(db):
     risks = {n: risk for n, item in open_items(db, "pullRequest")
              if (risk := coord.review_risk(item))}
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+                issuePRs=list(issue_pr.pending(db)),
+                issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
+                pendingAssignments=issue_pr.assignment_queue(db),
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -355,6 +368,8 @@ def digest(db):
 def pending_mail(db):
     mail = {}
     for mid, rec in entries(db, "gmail:"):
+        if rec["status"] == "processed" and core.mail_blocked(db, core.get_item(db, rec["number"])):
+            continue
         if rec["status"] != "read":
             mail.setdefault(rec["status"], {}).setdefault(rec["number"], []).append(mid)
     return mail
@@ -677,7 +692,18 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     manual = manual_queue(db)
-    return dict(prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
+    terminal = {}
+    for state in ("manual", "new"):
+        for n, ids in mail.get(state, {}).items():
+            item = core.get_item(db, n)
+            if (item and item["state"] in ("CLOSED", "MERGED") and not core.hard_hold(db, item)
+                    and not core.pause_reason(db, item) and (state == "manual" or core.manual_review(db, item))):
+                terminal.setdefault(n, []).extend(ids)
+    return dict(mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
+                             if not core.mail_blocked(db, core.get_item(db, int(n)))},
+                pendingAssignments=issue_pr.assignment_queue(db),
+                issuePRs=list(issue_pr.pending(db)),
+                prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults=dict(entries(db, "uiResult:")),
@@ -687,6 +713,93 @@ def status(db):
                 staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
                                   and time.time() - (_last_activity_ts(task) or 0) >= TASK_TTL],
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
+
+
+def check_notifications(db, number, req):
+    """Only stage verified delivery IDs. Gmail readback remains a separate operation."""
+    item = core.get_item(db, number)
+    if (req.get("account") != "Primary" or req.get("complete") is not True
+            or not isinstance(req.get("messages"), list) or core.mail_blocked(db, item)):
+        raise ValueError("Expected complete Primary notifications for an available item")
+    live = next(core.fetch(item["kind"], number))
+    if core.mail_blocked(db, live) or core.discussion_version(item) != core.discussion_version(live):
+        raise ValueError("Refresh the thread before checking notifications")
+    verifier = mail_evidence.Notifications(live)
+    processed, skipped = [], []
+    for msg in req["messages"]:
+        mid = msg["id"]
+        if not isinstance(mid, str) or not mid.strip():
+            raise ValueError("Missing Gmail message ID")
+        record = kv_get(db, "gmail:" + mid)
+        if (msg.get("is_read") is not False or not isinstance(msg.get("links"), list)
+                or (record and (record["number"] != number or record["status"] != "new"))):
+            skipped.append(mid)
+            continue
+        reason = verifier.check(msg)
+        if not reason:
+            skipped.append(mid)
+            continue
+        if not record:
+            kv_put(db, "gmail:" + mid, dict(number=number, status="new", received=now_iso()))
+        kv_put(db, "mailSeen" + core.digest(mid), True)
+        mail_update(db, dict(number=number, ids=[mid], status="processed", reason=reason))
+        processed.append(mid)
+    return dict(processed=processed, skipped=skipped)
+
+
+def mail_backfill(db, number, req):
+    """Only explicitly reviewed Gmail messages qualify. Never advance the incremental cursor."""
+    item = core.get_item(db, number)
+    if core.mail_blocked(db, item):
+        raise ValueError("Unavailable or protected mail target")
+    if req["op"] == "mail-review":
+        if not core.version_matches(item, req.get("version")):
+            raise ValueError("Refresh handled activity first")
+        return core.queue_mail_review(db, number, "handled", item=item)
+
+    key = f"mailReview:{number}"
+    review = kv_get(db, key)
+    if not review or review["token"] != req.get("token"):
+        raise ValueError("Stale mail review")
+    if req.get("account") != "Primary" or req.get("complete") is not True or not isinstance(req.get("messages"), list):
+        raise ValueError("Expected complete Primary mailbox search")
+    handled = req.get("handled")
+    if not isinstance(handled, dict):
+        raise ValueError("List reviewed message IDs and reasons separately from email data")
+    cutoff = datetime.fromisoformat(review["activity"])
+    processed, skipped = [], []
+    for msg in req["messages"]:
+        mid = msg["id"]
+        if not isinstance(mid, str) or not mid.strip():
+            raise ValueError("Missing Gmail message ID")
+        target = core.mail_target(msg)
+        if not target or target[:2] != (number, item["kind"]) or msg.get("is_read") is not False:
+            skipped.append(mid)
+            continue
+        rec = kv_get(db, "gmail:" + mid)
+        if rec and rec["number"] != number:
+            raise ValueError("Wrong delivery")
+        reason = handled.get(mid)
+        try:
+            received = datetime.fromisoformat(msg.get("email_ts"))
+        except (TypeError, ValueError):
+            received = None
+        if (not isinstance(reason, str) or not reason.strip() or not received or not received.tzinfo
+                or received > cutoff
+                or (rec and rec["status"] != "new")):
+            skipped.append(mid)
+            continue
+        if not rec:
+            kv_put(db, "gmail:" + mid, dict(number=number, status="new", received=now_iso()))
+        kv_put(db, "mailSeen" + core.digest(mid), True)
+        mail_update(db, dict(number=number, ids=[mid], status="processed", reason=reason))
+        processed.append(mid)
+    if time.time() >= review["nextCheck"]:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+    else:
+        review["searched"] = True
+        kv_put(db, key, review)
+    return dict(processed=processed, skipped=skipped)
 
 
 def mail_update(db, req):
@@ -706,6 +819,10 @@ def mail_update(db, req):
             raise ValueError("Missing sync, decision or invalid transition")
         else:
             rec["reason"] = req["reason"]
+        if target == "processed":
+            rec["nextCheck"] = int(time.time()) + 900
+        else:
+            rec.pop("nextCheck", None)
         rec.update(status=target, at=now_iso())
         kv_put(db, key, rec)
     return req["ids"]
@@ -1020,7 +1137,9 @@ def task(db, req, number):
 
 
 def check_credits(db, evidence, message):
-    contribution.check_trailers(contribution.prepare(db, evidence), message)
+    credits = contribution.prepare(db, evidence)
+    contribution.check_trailers(credits, message)
+    return credits
 
 
 def merge_gate(db, item, message):
@@ -1046,7 +1165,7 @@ def merge_gate(db, item, message):
         raise ValueError("Current independent review and merge stage required")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
-    check_credits(db, ev, message)
+    credits = contribution.prepare(db, ev)
     if core.api("user")["login"] != "tisfeng":
         raise ValueError("Unexpected maintainer account")
     if not safe_files(item, ev):
@@ -1070,7 +1189,7 @@ def merge_gate(db, item, message):
             or any(l["name"] == "needs decision" for l in live["labels"])
             or not core.version_matches(live, core.discussion_version(item))):
         raise ValueError("Live PR state or activity changed")
-    return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
+    return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
 
 
 def safe_path(path):
@@ -1113,6 +1232,8 @@ def run(db, req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
         return pr_admission.run(db, req)
+    if op == "issue-pr":
+        return issue_pr.run(db, req)
     if op == "invitation-state":
         if not manual_trigger():
             raise policy.Blocked("Use the active patrol admission queue")
@@ -1150,11 +1271,20 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op in ("mail-review", "mail-backfill"):
+        return mail_backfill(db, n, req)
+    if op == "mail-check":
+        return check_notifications(db, n, req)
     if op == "merge-before":
+        if req.get("method", "local") != ("local" if req.get("local") is not None else "squash"):
+            raise ValueError("Supply local commit SHA or explicitly select method=squash")
+        if not core.members_current(db, req) or not core.members_current(db, req, live=True):
+            raise ValueError("Contribution source changed, refresh before merging")
         return merge_issues.before(db, n, req["base"], req["head"],
-                                   local=req.get("local"), message=req.get("message"))
+                                   credits=contribution.prepare(db, req), local=req.get("local"),
+                                   message=req.get("message"), withdrawals=req.get("withdrawals"))
     if op == "merge-after":
-        return merge_issues.after(db, n, req.get("fixed"))
+        return merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
     if op == "owner-takeover":
         if not manual_trigger():
             policy.note(automationOnly=True)
@@ -1190,10 +1320,13 @@ def run(db, req):
         core.guard(db, item, {}, operation="credits")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before verifying")
+        credits = (contribution.prepare(db, req) if op == "prepare-credits"
+                   else check_credits(db, req, req.get("message")))
+        if credits and item["kind"] == "pullRequest" and item["state"] == "OPEN":
+            merge_issues.remember_credits(db, n, item["headRefOid"], credits, preparing=True)
         if op == "prepare-credits":
-            return dict(number=n, members=req.get("members", {}), credits=contribution.prepare(db, req))
-        check_credits(db, req, req.get("message"))
-        return dict(number=n, checked=len(req["credits"]))
+            return dict(number=n, members=req.get("members", {}), credits=credits)
+        return dict(number=n, checked=len(credits))
     if op == "check-release":
         return core.check_release(db, item)
     if op in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
