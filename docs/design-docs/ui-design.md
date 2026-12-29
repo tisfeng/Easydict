@@ -2,33 +2,23 @@
 
 - 状态：adopted
 - 初次记录：2026-12-10
-- 最近更新：2026-12-27
+- 最近更新：2026-12-29
 
-## 背景
-
-Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性彩色方块图标墙、职责混杂的开关，以及自定义分栏与系统表单留白错位等问题。本文沉淀适用于全应用所有用户界面（查词与主窗口、设置窗口、独立面板、模态弹窗与菜单入口）的长期 UI 设计原则与工程护栏，确保后续界面改动持续保持简洁、优雅、原生、低认知负担。
-
-> 技术框架选型（SwiftUI 与 Swift + AppKit 边界）见 [`coding-guidelines.md`](../agents/coding-guidelines.md)；查词窗口的定位与结果增长算法见 [`query-window-placement.md`](query-window-placement.md)。
-
-## 设计目标
-
-- **简洁优雅优先**：用户打开任何界面的第一印象应干净、克制、原生，避免信息过载与视觉噪音。
-- **渐进披露**：主界面与顶层导航聚焦核心高频工作流，低频、复杂或兼容配置下沉至二级视图或模态弹窗。
-- **语义清晰与动态收敛**：每个控件与开关职责单一，界面按当前生效状态动态隐藏无关控件与入口。
-- **视觉一致与可达**：跨页面、跨容器保持稳定的窗口几何、协调的视觉留白与完整的键盘/小屏/多语言可用性。
+本规范适用于查词窗口、主窗口、设置、独立面板、弹窗和菜单。
+框架选择见[编码规范](../agents/coding-guidelines.md)，查词窗口的定位和增长见[窗口设计](query-window-placement.md)。
 
 ## 通用 UI 设计原则
 
 ### 1. 信息架构与渐进披露
 
-- **顶层导航克制**：顶层 Tab、工具栏主入口与常驻界面元素仅服务于高频、必要且职责独立的核心任务。新增顶层入口前必须先评估能否归入既有页面或次级弹窗；严禁为低频、单屏或纯管理类功能（如隐私、禁用名单、历史/收藏列表、完整快捷键表）单开顶层 Tab 或常驻主控件。
-- **首屏一屏聚焦**：主视图只展示当前任务的核心操作与高频配置，并给出通往次级配置的清晰入口；高级、低频、实验性或兼容项按任务场景归类放入二级 Sheet 或次级面板。
-- **扁平弹窗层级**：避免模态弹窗嵌套模态弹窗（尤其是大弹窗叠在小弹窗之上）。自带完整标题栏与操作按钮的独立配置页应直接从主视图弹出，避免外层再重复套壳。
+- 顶层 Tab、工具栏和常驻入口只用于高频、必要且职责独立的任务。先判断新功能能否归入现有页面。
+- 首屏提供核心操作和清晰的次级入口。隐私、禁用名单、历史与收藏列表、完整快捷键表等管理功能放入二级视图。
+- 避免弹窗嵌套。自带标题和操作按钮的独立配置页直接从主视图打开。
 
 ### 2. 原生 macOS 视觉克制
 
 - **优先原生控件与语义样式**：优先使用系统原生布局（如分组表单、标准列表与分段控件）、系统语义色和系统图标。
-- **禁止装饰性视觉噪音**：普通行项以简洁标题与必要的次级说明文字为主，禁止堆砌彩色圆角方块图标墙（如已移除的旧版 `AdvancedTabItemView` 模式）或无信息增量的装饰徽章。
+- **禁止装饰性视觉噪音**：普通行项以简洁标题与必要的次级说明文字为主，禁止堆砌彩色圆角方块图标墙或无信息增量的装饰徽章。
 - **克制使用图标与色彩**：单色 SF Symbols 用于导航栏、工具栏和动作提示；彩色图标仅保留给具备强品牌辨识度的对象（如翻译服务图标）。
 - **复用统一原语**：同类交互（说明行、带箭头二级入口、标准 Sheet 容器、快捷键行）统一复用公共组件，不按页面各写一套样式和关闭逻辑。
 
@@ -49,17 +39,18 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 ## 设置界面落地基线（当前参考实现）
 
-设置窗口是上述通用原则的主要承载面，当前参考实现如下（具体数值与模块清单随产品演进调整，但须遵守上方原则）：
-
-- **顶层导航与窗口尺寸**：6 个顶层 Tab（`通用`、`服务`、`翻译`、`划词`、`截图`、`关于`），其中「服务」使用 `.briefcase` 图标、「翻译」在 `macOS 14.4+` 使用 `.translate` 并在低版本回退为 `.characterBubble`、「关于」使用 `.infoBubble` 图标；统一窗口基线 `960 × 720` 并按当前屏幕 `visibleFrame.insetBy(dx: 20, dy: 20)` 与 `floor(visibleFrame.height * 0.88)` 自适应夹紧，禁用 zoom 与 resize（见 `Easydict/View/Settings/SettingsView.swift`）。
-  - *macOS 27 窗口样式时序护栏*：配置设置窗口时必须**先**完成样式调整（包括在 macOS 27 移除 `.fullSizeContentView`、禁用 `.resizable`），**再**按外框计算并执行 `window.setFrame(...)`，同时锁定 `window.minSize` / `window.maxSize` 为目标尺寸，防止首次冷启动开窗与切换 Tab 之间出现标题栏/工具栏高度跳动；仅在屏幕变化或窗口重新显示时按左上角锚点重算边界，不在切换 Tab 时重新缩放。
+- 顶层依次为通用、服务、翻译、划词、截图和关于。系统不支持翻译图标时使用对话气泡。
+- 窗口以 960 × 720 pt 为基准，四周留 20 pt，高度不超过可见屏高的 88%。禁用缩放与手动调整大小。
+- 先调整窗口样式，再按外框设置并锁定最小、最大尺寸。屏幕变化或重新显示时以左上角为锚点重算，
+  切换 Tab 时保持尺寸不变，避免冷启动后标题栏或工具栏高度跳动。
 - **设置弹窗宽度**：统一使用 `SettingsSheetWidth`。简单选项或短列表用 `.compact`（560 pt），普通表单默认 `.standard`（640 pt），长路径、字段映射或多列内容用 `.wide`（680 pt）。带自定义底栏的弹窗也用 `settingsSheetFrame` 按屏幕可见范围收窄。
 - **共享原语**：
-  - `SettingRowLabel`、`SheetChevronTextLabel`、`SheetChevronRow`、`ModalSheetContainer`（`Easydict/View/Settings/Components/SheetChevronRow.swift`）：统一整行点击、顶部标题、底部右下角突出 `Done` 按钮、键盘触发、`Esc` 关闭与 `locale` 透传。
+  - `SettingRowLabel`、`SheetChevronTextLabel`、`SheetChevronRow`、`ModalSheetContainer`：统一整行点击、顶部标题、底部右下角突出 `Done` 按钮、键盘触发、`Esc` 关闭与 `locale` 透传。
   - 自带标题和完成按钮的独立配置页（如 `AnkiSettings`）直接由 `SheetChevronRow` 承载，不重复包裹 `ModalSheetContainer`，也不嵌套在其他 Sheet 内部。
-  - `ShortcutRows` / `ShortcutListSection`（`Easydict/Feature/Shortcut/View/ShortcutListSection.swift`）：在既有 `Section` 内嵌快捷键行时使用 `ShortcutRows`，需要独立分组时才在 `Form` 顶层使用 `ShortcutListSection`。
-- **服务页留白与动态窗口选择器**：`ServiceTab` 外层采用 `.padding(.leading, 40)`、`.padding(.trailing, 20)`，左侧栏 `.padding(.vertical, 20)` 以对齐右侧详情 `Form`；`ServiceTabViewModel.visibleWindowTypes(...)` 固定保留侧悬浮窗口，仅在划词选用迷你窗口时显示 `.mini`，仅在启用主窗口时显示 `.main`（见 `Easydict/View/Settings/Tabs/ServiceTab.swift` 和 `Easydict/View/Settings/Service/ServiceTabViewModel.swift`）。
-- **收藏与历史记录显隐**：由 `enableQueryRecords` 显式控制；关闭时隐藏通用页查看入口与查词窗口标题栏「添加到收藏」，并停止新增历史及异步译文回填（见 `Easydict/View/Settings/Tabs/GeneralTab.swift`）。
+  - `ShortcutRows` / `ShortcutListSection`：在既有 `Section` 内嵌快捷键行时使用 `ShortcutRows`，需要独立分组时才在 `Form` 顶层使用 `ShortcutListSection`。
+- 服务页侧栏与右侧表单的顶部和外边距对齐。固定显示侧悬浮窗口，划词选用迷你窗口时才显示该项，
+  主窗口同样只在启用后出现。
+- **收藏与历史记录显隐**：由 `enableQueryRecords` 显式控制；关闭时隐藏通用页查看入口与查词窗口标题栏「添加到收藏」，并停止新增历史及异步译文回填。
 
 ## 跨界面工程护栏与验收
 
