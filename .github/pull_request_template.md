@@ -9,28 +9,29 @@
 
 ## 为什么修改 / Why
 
-<!-- 用 1–3 句话说明问题、影响和目标。新功能请说明谁会受益、对其他人的影响，以及新增入口或改变默认行为的必要性。
-In 1–3 sentences, describe the problem, its impact, and your goal. For features, explain who benefits,
+<!-- 简述问题、影响和目标，通常 1–3 句。新功能请说明谁会受益、对其他人的影响，以及新增入口或改变默认行为的必要性。
+Describe the problem, its impact, and your goal, usually in 1–3 sentences. For features, explain who benefits,
 how others are affected, and why any new controls or changes to defaults are needed. -->
 
 ## 主要变更 / Key Changes
 
-<!-- 按重要性列出行为变化和兼容性风险，通常 1–3 条。
-List the most important behavior changes and compatibility risks first. Usually 1–3 bullets suffice. -->
+<!-- 按重要性列出行为变化、兼容性风险和关键架构决策，合并同类项，加粗每条的关键词。
+List behavior changes, compatibility risks, and key architectural decisions in order of importance.
+Group related changes and bold the key phrase in each bullet. -->
 
 ## Agent 验证 / Agent Verification
 
 <!-- 未使用 Agent 可删除本节。通过用户日常使用的入口实测核心功能，无法实测时说明原因和未验证的行为。
-概括核心结果、未解决的失败和影响合并的验证缺口，通常 1–3 条，最多 5 条。
+用列表概括核心结果、未解决的失败和影响合并的验证缺口，通常 1–3 条，复杂改动可按需增补。
 Delete this section if you did not use an agent. Test core behavior as a user would. If you
 couldn’t, explain why and what remains untested. Summarize key results, unresolved failures,
-and gaps that affect the merge decision in 1–3 bullets (5 maximum). -->
+and gaps that affect the merge decision. Use 1–3 bullets or more for complex changes as needed. -->
 
 ## 人工验证 / Manual Verification
 
-<!-- 简述人工验证结果或未验证的原因。待确认项用清单写明操作和预期。通常 1–3 条，最多 5 条，无需人工验证时可删除本节。
-Summarize manual checks or explain why you skipped them. Use a checklist with steps and expected
-results for pending checks. Aim for 1–3 items (5 maximum). Omit if no manual checks are needed. -->
+<!-- 仅列出仍需人工确认的回归风险。用未勾选清单写明前置条件、输入、操作和预期。无需人工确认时删除本节。
+Use an unchecked checklist for regression risks that still need manual verification. Include prerequisites,
+input, steps, and expected results. Omit this section if no manual checks are needed. -->
 
 ## 效果演示 / Demo
 
