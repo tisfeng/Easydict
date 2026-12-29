@@ -24,21 +24,7 @@ extension YoudaoService {
             throw QueryError(type: .unsupportedLanguage)
         }
 
-        let ww = "\(text)webdict"
-        let time = ww.count % 10
-        let salt = ww.md5()
-        let key = "Mk6hqtUp33DGGtoS63tTJbMUYjRrG1Lu"
-        let sign = "web\(text)\(time)\(key)\(salt)".md5()
-
-        let parameters = [
-            "q": text,
-            "le": foreignLanguage,
-            "client": "web",
-            "t": time,
-            "sign": sign,
-            "keyfrom": "webdict",
-        ] as [String: Any]
-
+        let parameters = Self.webDictParameters(text: text, foreignLanguage: foreignLanguage)
         let url = "\(kYoudaoDictURL)/jsonapi_s?doctype=json&jsonversion=4"
 
         do {
@@ -59,6 +45,24 @@ extension YoudaoService {
                 message: "Failed to query Youdao dictionary: \(error)"
             )
         }
+    }
+
+    /// Share signed web dictionary parameters with word suggestions.
+    static func webDictParameters(text: String, foreignLanguage: String) -> [String: Any] {
+        let ww = "\(text)webdict"
+        let time = ww.count % 10
+        let salt = ww.md5()
+        let key = "Mk6hqtUp33DGGtoS63tTJbMUYjRrG1Lu"
+        let sign = "web\(text)\(time)\(key)\(salt)".md5()
+
+        return [
+            "q": text,
+            "le": foreignLanguage,
+            "client": "web",
+            "t": time,
+            "sign": sign,
+            "keyfrom": "webdict",
+        ] as [String: Any]
     }
 
     /// Validation and HTTP requests can supply a pair without filling the window's query model.

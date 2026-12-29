@@ -110,7 +110,7 @@ final class QueryViewController: NSViewController {
             model.ocrImage = nil
         }
         model.actionType = actionType
-        table.input.textView.updateTextAndParagraphStyle(text)
+        table.input.updateTextAndParagraphStyle(text)
         focusInputTextView()
     }
 

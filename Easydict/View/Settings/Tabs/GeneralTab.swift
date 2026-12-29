@@ -73,6 +73,20 @@ struct GeneralTab: View {
             }
 
             Section {
+                Toggle("setting.general.word_suggestion.enable", isOn: $enableWordSuggestion)
+                Picker("setting.general.word_suggestion.source", selection: $wordSuggestionSource) {
+                    Text("setting.general.word_suggestion.source.youdao").tag(WordSuggestionSource.youdao)
+                    Text("setting.general.word_suggestion.source.local").tag(WordSuggestionSource.local)
+                }
+                .disabled(!enableWordSuggestion)
+            } header: {
+                Text("setting.general.word_suggestion.header")
+            } footer: {
+                Text("setting.general.word_suggestion.footer")
+                    .font(.footnote)
+            }
+
+            Section {
                 SheetChevronRow("setting.general.menu_bar") {
                     MenuBarSettingsSheet()
                 }
@@ -114,6 +128,8 @@ struct GeneralTab: View {
 
     @Default(.appearanceType) private var appearanceType
     @Default(.fontSizeOptionIndex) private var fontSizeOptionIndex
+    @Default(.enableWordSuggestion) private var enableWordSuggestion
+    @Default(.wordSuggestionSource) private var wordSuggestionSource
     @Default(.enableQueryRecords) private var enableQueryRecords
     @Default(.enableAnkiConnect) private var enableAnkiConnect
 

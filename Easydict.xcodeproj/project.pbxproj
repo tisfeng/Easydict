@@ -594,6 +594,16 @@
 		FD4F6D43C70B476BB5E7DFC9 /* ServiceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10E1302D9D1404183971038 /* ServiceDetailView.swift */; };
 		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
 		FE8F56FE85E2CE509390E786 /* AnkiPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5143F858367B118AC1229F4B /* AnkiPreview.swift */; };
+		A34054CAACF82166405D6F1B /* WordSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EA36452A8AA133F668187A9 /* WordSuggestion.swift */; };
+		BDBD7E75E7A80620C68D652D /* WordSuggestionRanker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2824A48AFFA6C48D703603E8 /* WordSuggestionRanker.swift */; };
+		F58AE7C884C0720BF2465EE4 /* AppleDictionaryGlossClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FAE2676C5199AACF0E17417 /* AppleDictionaryGlossClient.swift */; };
+		3745D64BA78939D9BCD6F6E5 /* YoudaoWordSuggestionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E015787653B67F498106A6AD /* YoudaoWordSuggestionClient.swift */; };
+		1A1C39EDAD059CB7FCD9B439 /* WordSuggestionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFA141A6447CC4127611245 /* WordSuggestionProvider.swift */; };
+		38475023973CB73138D1A560 /* WordSuggestionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C85638C2F89725DDCDF62F /* WordSuggestionPanel.swift */; };
+		19257F45F9FEDA3648977453 /* WordSuggestionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40F02C4B00901253FE1B302 /* WordSuggestionController.swift */; };
+		C4A2F84DD928CD0B09AF8977 /* WordSuggestionRankerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35FB303E5C1A4DF14ABFD028 /* WordSuggestionRankerTests.swift */; };
+		706EC7A4260748098AE174B6 /* YoudaoWordSuggestionClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57B6FC2EA3DFAB1545D51DD /* YoudaoWordSuggestionClientTests.swift */; };
+		ED4909FFF8008016DF0EAEA2 /* AppleDictionaryGlossClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E8BE633251648CE4B1487FF /* AppleDictionaryGlossClientTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1213,6 +1223,16 @@
 		FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PronunciationPlayer.swift; sourceTree = "<group>"; };
 		FDE7459A8E746C1CDC587BDF /* QueryWindowGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowGeometry.swift; sourceTree = "<group>"; };
 		FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathManager.swift; sourceTree = "<group>"; };
+		7EA36452A8AA133F668187A9 /* WordSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestion.swift; sourceTree = "<group>"; };
+		2824A48AFFA6C48D703603E8 /* WordSuggestionRanker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestionRanker.swift; sourceTree = "<group>"; };
+		4FAE2676C5199AACF0E17417 /* AppleDictionaryGlossClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleDictionaryGlossClient.swift; sourceTree = "<group>"; };
+		E015787653B67F498106A6AD /* YoudaoWordSuggestionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoWordSuggestionClient.swift; sourceTree = "<group>"; };
+		6EFA141A6447CC4127611245 /* WordSuggestionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestionProvider.swift; sourceTree = "<group>"; };
+		B5C85638C2F89725DDCDF62F /* WordSuggestionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestionPanel.swift; sourceTree = "<group>"; };
+		B40F02C4B00901253FE1B302 /* WordSuggestionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestionController.swift; sourceTree = "<group>"; };
+		35FB303E5C1A4DF14ABFD028 /* WordSuggestionRankerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordSuggestionRankerTests.swift; sourceTree = "<group>"; };
+		E57B6FC2EA3DFAB1545D51DD /* YoudaoWordSuggestionClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoWordSuggestionClientTests.swift; sourceTree = "<group>"; };
+		5E8BE633251648CE4B1487FF /* AppleDictionaryGlossClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleDictionaryGlossClientTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2601,6 +2621,7 @@
 				02DEDC042026043000000001 /* Markdown */,
 				032AAA502C456D96007996A1 /* HTTPServer */,
 				5F65B3B7F53B40B797D81C2F /* AppUpdate */,
+				E1E1B5BA5098957E5FCF45CC /* WordSuggestion */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -2822,6 +2843,7 @@
 				C11026122200000000000063 /* LocalAPI */,
 				33E65AC70B68259490841650 /* AnkiConnect */,
 				02DEDC0420260430000000C1 /* Markdown */,
+				E4AD80F6EE4A84F14AE5E9CF /* WordSuggestion */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -3147,6 +3169,30 @@
 				B5909CF21485043469298EAA /* WordTagStrip.swift */,
 			);
 			path = Results;
+			sourceTree = "<group>";
+		};
+		E1E1B5BA5098957E5FCF45CC /* WordSuggestion */ = {
+			isa = PBXGroup;
+			children = (
+				7EA36452A8AA133F668187A9 /* WordSuggestion.swift */,
+				4FAE2676C5199AACF0E17417 /* AppleDictionaryGlossClient.swift */,
+				2824A48AFFA6C48D703603E8 /* WordSuggestionRanker.swift */,
+				E015787653B67F498106A6AD /* YoudaoWordSuggestionClient.swift */,
+				6EFA141A6447CC4127611245 /* WordSuggestionProvider.swift */,
+				B5C85638C2F89725DDCDF62F /* WordSuggestionPanel.swift */,
+				B40F02C4B00901253FE1B302 /* WordSuggestionController.swift */,
+			);
+			path = WordSuggestion;
+			sourceTree = "<group>";
+		};
+		E4AD80F6EE4A84F14AE5E9CF /* WordSuggestion */ = {
+			isa = PBXGroup;
+			children = (
+				35FB303E5C1A4DF14ABFD028 /* WordSuggestionRankerTests.swift */,
+				E57B6FC2EA3DFAB1545D51DD /* YoudaoWordSuggestionClientTests.swift */,
+				5E8BE633251648CE4B1487FF /* AppleDictionaryGlossClientTests.swift */,
+			);
+			path = WordSuggestion;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -3534,6 +3580,9 @@
 				B710E43E75BE27BBDE494604 /* CombinedOCRTranslationTests.swift in Sources */,
 				CDA80C110000000000000001 /* OCRFormulaImageTests.swift in Sources */,
 				CDA80C120000000000000001 /* DiagnosticScreenshotTests.swift in Sources */,
+				C4A2F84DD928CD0B09AF8977 /* WordSuggestionRankerTests.swift in Sources */,
+				706EC7A4260748098AE174B6 /* YoudaoWordSuggestionClientTests.swift in Sources */,
+				ED4909FFF8008016DF0EAEA2 /* AppleDictionaryGlossClientTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3955,6 +4004,13 @@
 				03CF2F752D87CF68006DC7E1 /* Screenshot+UserDefaults.swift in Sources */,
 				03675A3D2D7FE598004E780A /* ScreenshotOverlayView.swift in Sources */,
 				0357B95A2C04387D00A48CB0 /* TextEditorCell.swift in Sources */,
+				A34054CAACF82166405D6F1B /* WordSuggestion.swift in Sources */,
+				BDBD7E75E7A80620C68D652D /* WordSuggestionRanker.swift in Sources */,
+				F58AE7C884C0720BF2465EE4 /* AppleDictionaryGlossClient.swift in Sources */,
+				3745D64BA78939D9BCD6F6E5 /* YoudaoWordSuggestionClient.swift in Sources */,
+				1A1C39EDAD059CB7FCD9B439 /* WordSuggestionProvider.swift in Sources */,
+				38475023973CB73138D1A560 /* WordSuggestionPanel.swift in Sources */,
+				19257F45F9FEDA3648977453 /* WordSuggestionController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

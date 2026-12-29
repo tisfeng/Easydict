@@ -83,6 +83,27 @@ struct AppleDictionary {
     let identifier: String?
     let url: URL?
 
+    /// A dictionary may have been installed since the first lookup.
+    static func rescanned(named name: String) -> AppleDictionary? {
+        installedDictionaries()[name]
+    }
+
+    /// Check the original casing without loading the HTML and text of each suggestion.
+    func containsHeadword(_ word: String) -> Bool {
+        guard !word.isEmpty,
+              let records = DictionaryServicesAPI.records?(reference, word as CFString, SearchMode.exact.rawValue, 0)?
+                  .takeRetainedValue()
+        else { return false }
+        return withExtendedLifetime(records) {
+            (0 ..< CFArrayGetCount(records)).contains { index in
+                guard let record = CFArrayGetValueAtIndex(records, index),
+                      let headword = DictionaryServicesAPI.headword?(record)?.takeUnretainedValue()
+                else { return false }
+                return headword as String == word
+            }
+        }
+    }
+
     func entries(for term: String) -> [Entry] {
         guard !term.isEmpty else { return [] }
         let range = DCSGetTermRangeInString(reference, term as CFString, 0)
@@ -111,14 +132,16 @@ struct AppleDictionary {
         case text = 3
     }
 
-    private static let available: [String: AppleDictionary] = {
+    private static let available = installedDictionaries()
+
+    private let reference: DCSDictionary
+
+    private static func installedDictionaries() -> [String: AppleDictionary] {
         guard let list = DictionaryServicesAPI.available?()?.takeRetainedValue() else { return [:] }
         // Unlike the ordered active array, the full installed collection is a CFSet.
         let dictionaries = (list as NSSet).allObjects.compactMap { AppleDictionary($0 as! DCSDictionary) }
         return Dictionary(dictionaries.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-    }()
-
-    private let reference: DCSDictionary
+    }
 
     private static func readDictionaries(_ list: CFArray) -> [AppleDictionary] {
         withExtendedLifetime(list) {

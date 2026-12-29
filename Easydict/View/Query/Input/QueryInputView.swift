@@ -23,12 +23,28 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         addSubview(loading)
         scroll.frame = bounds
         textView.delegate = self
+        suggestions.selectionHandler = { [weak self] word in
+            guard let self else { return }
+            cancelAutoQuery()
+            textView.replaceInput(word)
+            inputChanged()
+            enterActionBlock?(word)
+        }
+        suggestions.fillHandler = { [weak self] word in
+            guard let self else { return }
+            cancelAutoQuery()
+            textView.replaceInput(word)
+            inputChanged()
+            textView.setSelectedRange(NSRange(location: word.utf16.count, length: 0))
+        }
+        suggestions.isComposing = { [weak self] in self?.textView.hasMarkedText() ?? false }
         textView.updateTextBlock = { [weak self] _ in self?.inputChanged() }
         textView.pasteTextBlock = { [weak self] text in
             guard let self else { return }
             highlightAllLinks()
             // Pasting has its own preference and cancels the typing debounce.
             cancelAutoQuery()
+            if AppConfiguration.shared.autoQueryPastedText { suggestions.hide() }
             pasteTextBlock?(text)
         }
         toolbar.audio.playAudioBlock = { [weak self] in
@@ -82,6 +98,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
             if model.inputText != textView.string, loading.isHidden,
                model.inputText.isEmpty || !textView.hasMarkedText() {
                 if model.inputText.isEmpty { cancelAutoQuery() }
+                suggestions.hide()
                 textView.replaceInput(model.inputText)
                 inputChanged()
             } else {
@@ -116,12 +133,19 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         updateBackground()
     }
 
+    func updateTextAndParagraphStyle(_ text: String) {
+        cancelAutoQuery()
+        suggestions.hide()
+        textView.updateTextAndParagraphStyle(text)
+    }
+
     func startLoadingAnimation(_ active: Bool) {
         // Typing or pasting while the first OCR segment is pending supersedes the request.
         textView.placeholder = active ? "" : placeholderText
         loading.startLoading(active)
         if active {
             cancelAutoQuery()
+            suggestions.hide()
             scroll.resetPreview()
             textView.replaceInput("")
             refreshPresentation()
@@ -175,11 +199,18 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     }
 
     func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if NSApp.currentEvent?.modifierFlags.contains(.shift) != true, suggestions.handleCommand(selector) {
+            if selector == #selector(NSResponder.moveUp(_:)) || selector == #selector(NSResponder.moveDown(_:)) {
+                cancelAutoQuery()
+            }
+            return true
+        }
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             guard !view.hasMarkedText(),
                   NSApp.currentEvent?.modifierFlags.contains(.shift) != true else { return false }
             cancelAutoQuery()
+            suggestions.hide()
             enterActionBlock?(textView.string)
         case #selector(NSResponder.cancelOperation(_:)):
             QueryWindowManager.shared.closeWindowOrExitScreenshot()
@@ -195,15 +226,26 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         queryModel?.needDetectLanguage = true
         inputChanged()
         cancelAutoQuery()
+        if textView.hasMarkedText() { suggestions.hide() }
+        suggestions.textDidChange(textView.string)
         guard AppConfiguration.shared.autoQueryWhenTextChanged else { return }
         pendingQuery = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
             guard let self, !textView.hasMarkedText(), !textView.string.trim().isEmpty else { return }
+            suggestions.hide()
             enterActionBlock?(textView.string)
         }
     }
 
+    func textViewDidChangeSelection(_ notification: Notification) {
+        // Starting IME composition can change the selection without firing textDidChange.
+        if textView.hasMarkedText(), suggestions.isVisible {
+            suggestions.hide()
+        }
+    }
+
     func textDidEndEditing(_ notification: Notification) {
+        suggestions.hide()
         cancelAutoQuery()
     }
 
@@ -214,6 +256,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     private let scroll = QueryTextScrollView(frame: .zero)
     private let toolbar = QueryInputToolbar(frame: .zero)
     private let loading = LoadingDotsView(frame: .zero)
+    private lazy var suggestions = WordSuggestionController(anchorView: self)
     private var pendingQuery: Task<(), Never>?
     private var markdownObserver: Defaults.Observation?
 
