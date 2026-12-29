@@ -128,9 +128,12 @@ class PRContent:
     media_incomplete: bool = False
     manual_verification: str = ""
     historical_prs: tuple[tuple[str, str], ...] = ()
+    body_override: str | None = None
 
     @property
     def needs_media(self) -> bool:
+        if self.body_override is not None:
+            return self.media_incomplete
         return self.media_incomplete or bool(self.media_files) or (self.ui_change and not self.media)
 
 
@@ -306,6 +309,12 @@ def validate_content(content: PRContent) -> None:
     title = validate_title_text(content.title)
     if content.issue_policy == "forbid" and AUTO_CLOSE_RE.search(title):
         raise SubmitPRError("PR title contains a GitHub auto-closing Issue reference")
+    if content.body_override is not None:
+        if not content.body_override.strip():
+            raise SubmitPRError("PR body must not be empty")
+        if content.issue_policy == "forbid" and AUTO_CLOSE_RE.search(content.body_override):
+            raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
+        return
     for field in ("context", "changes", "verification"):
         if not getattr(content, field).strip():
             raise SubmitPRError(f"PR {field} must not be empty")
@@ -387,8 +396,8 @@ def render_demo(content: PRContent) -> str:
 
 def render_pr_body(content: PRContent) -> str:
     validate_content(content)
-    check_verification_limit("verification", content.verification)
-    check_verification_limit("manual_verification", content.manual_verification)
+    if content.body_override is not None:
+        return content.body_override
     links = render_issue_links(content.issues, content.related_prs)
     if content.historical_prs:
         history = render_issue_links((), content.historical_prs)
@@ -416,6 +425,14 @@ def render_pr_body(content: PRContent) -> str:
 
 
 def prepare_content(args: argparse.Namespace) -> PRContent:
+    if getattr(args, "body_file", None) is not None:
+        return PRContent(
+            title=args.title, context="", changes="", verification="",
+            issues=(), ui_change=args.ui_change, draft=args.draft,
+            issue_policy=args.issue_policy,
+            media_incomplete=args.screenshots_incomplete or args.media_incomplete,
+            body_override=_read_body_file(args.body_file),
+        )
     files = tuple(args.media_files)
     expanded_files = expand_attachment_files(files)
     if len(expanded_files) > 50:
@@ -1286,7 +1303,7 @@ def validate_update_flags(args: argparse.Namespace) -> None:
     if not update_existing:
         used = [
             flag for flag, active in (
-                ("--pr", pr_num is not None), ("--body-file", body_file is not None),
+                ("--pr", pr_num is not None),
                 ("--allow-media-change", allow_media), ("--allow-stale-references", allow_stale),
                 ("--expected-base-sha", getattr(args, "expected_base_sha", None) is not None),
                 ("--expected-pr-updated-at", getattr(args, "expected_pr_updated_at", None) is not None),
@@ -1297,6 +1314,23 @@ def validate_update_flags(args: argparse.Namespace) -> None:
         ]
         if used:
             raise SubmitPRError(f"{', '.join(used)} require --update-existing")
+        if body_file is not None:
+            if not getattr(args, "title", None):
+                raise SubmitPRError("the following arguments are required when creating a PR with --body-file: --title")
+            conflicts = [
+                flag for flag, active in (
+                    ("--context", args.context is not None), ("--changes", args.changes is not None),
+                    ("--verification", args.verification is not None),
+                    ("--manual-verification", args.manual_verification is not None),
+                    ("--historical-pr", bool(args.historical_pr)),
+                    ("--issue", bool(args.issue)), ("--related-pr", bool(args.related_pr)),
+                    ("--screenshot/--video/--compare", bool(args.media)),
+                    ("--screenshot-file/--video-file/--compare-file", bool(args.media_files)),
+                ) if active
+            ]
+            if conflicts:
+                raise SubmitPRError(f"{', '.join(conflicts)} cannot be combined with --body-file")
+            return
         missing = [f"--{k}" for k in ("title", "context", "changes", "verification") if not getattr(args, k, None)]
         if missing:
             raise SubmitPRError(f"the following arguments are required when creating a PR: {', '.join(missing)}")
@@ -1430,12 +1464,6 @@ def apply_pr_body_updates(remote_body: str, args: argparse.Namespace) -> str:
         new_body = _preserve_media(remote_body, new_body)
     if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(new_body):
         raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
-    previous = parse_pr_body(remote_body).by_key()
-    for section in parse_pr_body(new_body).sections:
-        if section.key in ("verification", "manual_verification"):
-            old = previous.get(section.key)
-            if old is None or old.content != section.content:
-                check_verification_limit(section.key, section.content)
     return new_body
 
 
@@ -1809,12 +1837,6 @@ def list_items(text: str) -> list[str]:
     ]
 
 
-def check_verification_limit(key: str, text: str) -> None:
-    count = len(list_items(text))
-    if count > 5:
-        raise SubmitPRError(f"{key}: {count} items (maximum 5). Condense the results and rerun plan.")
-
-
 def quality_warnings(body: str, ui_change: bool) -> list[str]:
     """Flag visible writing patterns without rewriting prose or deciding coverage."""
     sections = parse_pr_body(body).by_key()
@@ -2171,7 +2193,7 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
         "pr_number": pr.get("number"), "pr_url": pr.get("url"),
         "pr_verification": verification,
         "needs_media": content.media_incomplete or bool(warning) or (bool(files) and pr_action == "reused")
-                       or (content.ui_change and not content.media and not files),
+                       or (content.body_override is None and content.ui_change and not content.media and not files),
     }
     if warning:
         result["attachment_warning"] = warning

@@ -22,12 +22,18 @@ class CommitMessageValidatorTests(unittest.TestCase):
         co = "Co-authored-by: Alice <123+alice@users.noreply.github.com>"
         validator.validate_message(f"{ZH}\n\n{refs}\n\n{SEP}\n\n{EN}\n\n{refs}\n\n{co}\n", "bilingual")
         validator.validate_message("feat(api)!: drop v1\n\ncontext: A.\n\nchange: B.\n\nimpact: C.\n\nBREAKING CHANGE: Dropped.\n", "english")
+        validator.validate_message("docs(readme): fix typo\n", "english")
+        validator.validate_message(f"docs(readme): 修复拼写错误\n\n{SEP}\n\ndocs(readme): fix typo\n", "bilingual")
+        validator.validate_message("refactor(cli): simplify parser\n\nRemove redundant branch.\n", "english")
+        validator.validate_message("refactor(cli): simplify parser\n\nNote: keeps legacy flag.\n\nAPI: unchanged.\n", "english")
 
         for mode, msg in (
             ("english", EN.replace("fix(agent):", "badtype(agent):")),
             ("english", EN.replace("validation", "validation.")),
             ("english", EN.replace("change: B.", "result: B.")),
             ("english", f"{EN}\n\nFixes #12\n"),
+            ("english", f"{EN}\n\nCloses: #12\n"),
+            ("english", f"{EN}\n\nSigned-off-by: A <a@b.com>\n"),
             ("english", f"{EN}\n\nCo-authored-by: A <a@b.com>\nCo-authored-by: B <a@b.com>\n"),
             ("bilingual", f"{ZH}\n\n---\n\n{EN}\n"),
             ("bilingual", f"{ZH.replace('fix(', 'feat(')}\n\n{SEP}\n\n{EN}\n"),
