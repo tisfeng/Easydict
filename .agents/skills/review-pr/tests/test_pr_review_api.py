@@ -24,6 +24,7 @@ def make_pr(*, head: str = "head-1", base_oid: str = "base-1", threads: list[dic
         "id": "PR_1", "number": 42, "url": "https://github.com/o/r/pull/42", "title": "fix: test", "body": body,
         "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "updatedAt": "2026-12-07T00:00:00Z",
         "author": {"login": "alice"}, "baseRefName": "main", "baseRefOid": base_oid, "headRefName": "fix/t", "headRefOid": head,
+        "baseRef": {"prefix": "refs/heads/", "name": "main", "target": {"oid": base_oid}},
         "isCrossRepository": False, "headRepository": {"name": "r", "nameWithOwner": "o/r"}, "headRepositoryOwner": {"login": "o"},
         "files": {"nodes": [{"path": "a.py", "additions": 1, "deletions": 0, "changeType": "MODIFIED"}], "pageInfo": {"hasNextPage": files_next, "endCursor": "f1" if files_next else None}},
         "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": head, "message": "fix", "messageHeadline": "fix"}}], "pageInfo": NO_NEXT},
@@ -152,6 +153,31 @@ class PRReviewAPITests(unittest.TestCase):
         def null_page(q: str, **v: object) -> dict:
             return make_pr(checks_next=True) if "closingIssuesReferences" in q else {"repository": {"pullRequest": {"headRefOid": "head-1", "headRollup": {"nodes": [{"commit": {"oid": "head-1", "statusCheckRollup": None}}]}}}}
         with patch.object(api, "graphql", side_effect=null_page), self.assertRaisesRegex(api.ReviewAPIError, "Incomplete statusCheckRollup"):
+            api.collect_snapshot("o/r", 42, [], [])
+
+    def test_refresh_tracks_branch_even_when_pr_metadata_lags(self) -> None:
+        def collect_data(tip: str, name: str = "main") -> dict:
+            data = make_pr()
+            pr = data["repository"]["pullRequest"]
+            pr["baseRefName"] = pr["baseRef"]["name"] = name
+            pr["baseRef"]["target"]["oid"] = tip
+            return data
+
+        with patch.object(api, "graphql", return_value=collect_data("base-2")):
+            initial = api.collect_snapshot("o/r", 42, [], [])
+        self.assertEqual((initial["baseRefOid"], initial["prBaseRefOid"], initial["pr"]["baseRefOid"]),
+                         ("base-2", "base-1", "base-1"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            path.write_text(json.dumps(initial))
+            for tip, name, changed in [("base-2", "main", []), ("base-3", "main", ["base"]), ("base-2", "dev", ["base", "pr"])]:
+                with patch.object(api, "graphql", return_value=collect_data(tip, name)):
+                    result = api.refresh_snapshot(api.argparse.Namespace(snapshot=str(path)))
+                self.assertEqual(result["changed_fields"], changed)
+                self.assertEqual(result["baseRefOid"], tip)
+        missing = make_pr()
+        missing["repository"]["pullRequest"]["baseRef"] = None
+        with patch.object(api, "graphql", return_value=missing), self.assertRaisesRegex(api.ReviewAPIError, "live base"):
             api.collect_snapshot("o/r", 42, [], [])
 
     def test_refresh_snapshot_drift_and_partial_args_guard(self) -> None:
