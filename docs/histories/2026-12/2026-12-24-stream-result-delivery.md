@@ -1,6 +1,6 @@
 ## 2026-12-24 | 任务：统一流式翻译结果投递
 
-- **Links:** None
+- **Links:** [12-24 增量投递](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-24-stream-result-delivery.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
