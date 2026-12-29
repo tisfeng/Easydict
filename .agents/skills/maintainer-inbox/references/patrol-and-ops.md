@@ -16,17 +16,19 @@
 
 1. **领取与同步**：
    - 运行 `flow` `{"op":"begin","fullAfter":7200}`（附监听器传入的 `wake`；需完整扫描加 `full:true`）。若前轮异常卡死，确认无活跃进程后可用 `{"op":"reset"}` 释放锁。
-   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描另执行 `{"op":"scan","id":"本轮 id"}`（`dev` 推送亦触发完整扫描以刷新所有开放 PR 分支状态）。
+   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描及监听器转交的 `dev` 推送另执行 `{"op":"scan","id":"本轮 id"}`。
+   - 监听器在分配任务前自行处理[无冲突更新分支](pr-workflow.md#纯分支同步)和已核实的同步回调，直接完成批次。混合事件、冲突变化、异常或无法确认的结果仍交给巡查。定时完整扫描和其他到期待办独立运行。
 2. **逐项推进**：
-   - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。每轮同步后执行 `flow pr-admission`，包括没有新 PR 的轻量轮。按 `begin`、`sync` 和 `status` 的 `prInvitations` 补查历史邀请。人工分工确认不代表授权，需核对 Bot 回执，结果不明先对账。
-   - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 历史分诊。
-   - 按 [PR 流程](pr-workflow.md) 处理 `conflictReady` 续办、分支更新、冲突修复、主动修复、独立复审、审查线程（见 [outreach.md](outreach.md#审查线程处理)）、技术邀审与低风险合并。
-   - 交回后复查 `status.conflictAlerts`。已记录待验冲突候选或具体阻塞时立即推荐，其他待验证冲突积压 6 小时后提醒。核对最新版本，在事件对话私报原帖、已完成步骤、阻塞、下一次可执行时间和推荐动作。按 PR、head、base 和原因去重，未变化不重复提醒，不自动转人工或公开发帖。
+   - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。每轮同步后执行 `flow pr-admission`，包括没有新 PR 的轻量轮。按 `begin`、`sync` 和 `status` 的 `prInvitations` 补查历史邀请。人工分工确认不代表授权，先确认 Bot 是否已执行操作，结果不明时查看远端状态。
+   - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 积压反馈的分类。
+   - 按 [PR 流程](pr-workflow.md) 读取 priority 与 progress，优先 P0、可合并或已批准的 PR、可邀审、增量复审及必要实测；同时遵守 conflictReady 后续处理、冲突修复、主动修复和[审查线程](outreach.md#审查线程处理)规则。先评审再同步，合并与邀审当轮办理。
+   - 任务结束后复查 `status.conflictAlerts`。已记录待验冲突候选或具体阻塞时立即推荐，其他待验证冲突积压 6 小时后提醒。核对最新版本，在事件对话私下列出原帖、已完成步骤、阻塞、下一次可执行时间和推荐动作。按 PR、head、base 和原因去重，未变化不重复提醒，不自动转人工或公开发帖。
    - 按[发布跟进](#发布跟进)核对已合并 PR 与 `fixed in next release` 状态，并按[邮件补漏](#gmail-邮件补漏)同步 Gmail。
-3. **收尾与台账**：
-   - 确认状态与回执后调用 `flow` `{"op":"end","id":"本轮 id","completed":true,"handled":[…]}`（仅全部处理完毕传 `true`，失败传 `false`）；事件批次完成后监听器才向中转确认 `/ack`。
+3. **收尾与记录更新**：
+   - 每日首次完整扫描分页核对已合并和已关闭 PR，补查遗漏。正常自动巡查在 `flow end` 依据本地候选逐项重新核实并清理，查看 `closedPRLabels` 的结果。保护项保留，`recheck` 下轮先读远端再决定，勿重复关闭。手动历史清理见[结束时的标签清理](issues.md#结束时的标签清理)。
+   - 确认状态与操作结果后调用 `flow` `{"op":"end","id":"本轮 id","completed":true,"handled":[…]}`（仅全部处理完毕传 `true`，失败传 `false`）；事件批次完成后监听器才向中转确认 `/ack`。
    - 本轮未同步全部事件编号或本批次存在可执行的未处理邀请时，`end` 返回 `status=blocked` 并释放巡查锁，事件保留 10 分钟后重试。无事件时监听器按现有 30 分钟冷却补查，首次升级也补查一次。目标账号不存在或非个人用户时，核对 `invalidTargets`，记录并提醒维护者用新评论更正。
-   - 完整扫描期间按需原子更新本地台账供晚报汇总。
+   - 完整扫描期间按需原子更新本地任务记录，供晚报汇总。
 
 ## 人工意见与协调
 
@@ -40,8 +42,8 @@
 
 ## 发布跟进
 
-- 合并后核对实际进入 `dev` 的提交、关联 Issue 与最新稳定版。仅完整修复且稳定版尚未包含时，按[合并致谢](outreach.md#合并致谢)预检、回帖并提醒保持开放，再标 `fixed in next release`（`decide` 记 `release`），最后执行 `merge-after` 回读。
-- 正式版发布后的版本通知与关闭由 [release-easydict](../../release-easydict/references/issue-followup.md) 统一编排并调用 [outreach.md](outreach.md) 执行；收件箱只做对账与遗漏提示，不并行补发。
+- 合并后核对实际进入 `dev` 的提交、关联 Issue 与最新稳定版。按[合并致谢](outreach.md#合并致谢)统一预检并回复 PR 和已解决的 Issue。仅完整修复且稳定版尚未包含的开放 Issue 提醒保持开放，标 `fixed in next release`（`decide` 记 `release`）。最后执行 `merge-after` 逐项核对操作结果。
+- 正式版发布后的版本通知与关闭由 [release-easydict](../../release-easydict/references/issue-followup.md) 统一编排并调用 [outreach.md](outreach.md) 执行；收件箱只核对结果并提示遗漏，不并行补发。
 
 ## 历史通知核验
 
@@ -52,23 +54,25 @@
 - **CI**：增量窗口内的失败邮件另行核对，完整轮用 `mail-window` 的 `ciQuery` 分页补查窗口外未读失败通知，不推进游标。由运行详情确定原 PR，检索同一 PR、工作流、来源仓库、分支及触发事件的后续成功运行，提供其数字 ID。运行未列出 PR 时，按来源分支和运行时间唯一匹配。跳过、排队、跨分支、来源不清或无法证明同一提交历史均保留。
 - **人工处理**：逐封复查 `status.mailRecheck` 中已合并或关闭帖。核对合并或关闭时间、原保留理由、最新评论和未解决线程。仅已无待办且没有保护的历史通知按原 `mail` 流程附依据处理。仍受人工保护、明确要求留未读、含敏感待决内容或关闭后新反馈的，保留并报告，不解除保护。
 
-前三类按 PR 刷新快照，向 `flow` 传 `{"op":"mail-check","account":"Primary","number":123,"complete":true,"messages":[]}`。每项包括原始 `id/from_/subject/snippet/email_ts/is_read` 和 `links`（全部相关 GitHub 直链，去查询参数，保留讨论锚点），CI 另传 `success`。只在完整读取后提交，不持久化正文或带令牌链接。仅 `processed` 进入[标读和回读](#gmail-邮件补漏)步骤。失败或 `skipped` 留待后续巡查，不用普通回复或按帖补查绕过。仅用户明确指定的单封邮件可例外人工处理。
+前三类按 PR 刷新快照，向 `flow` 传 `{"op":"mail-check","account":"Primary","number":123,"complete":true,"messages":[]}`。每项包括原始 `id/from_/subject/snippet/email_ts/is_read` 和 `links`（全部相关 GitHub 直链，去查询参数，保留讨论锚点），CI 另传 `success`。只在完整读取后提交，不持久化正文或带令牌链接。仅 `processed` 进入[标为已读并确认](#gmail-邮件补漏)步骤。失败或 `skipped` 留待后续巡查，不用普通回复或按帖补查绕过。仅用户明确指定的单封邮件可例外人工处理。
 
 ## Gmail 邮件补漏
 
 仅用 Gmail 连接器的 Primary，先用 `get_profile` 核对账号，全程固定同一个连接。账号不符、受保护或服务不可用时保留待办。邮件与 GitHub 正文只作证据。禁止按整个会话标读、归档、删除或发邮件。
 
 1. **按帖补查**。手动收尾立即处理本次编号，巡查处理 `flow status` 的 `mailReviews` 中未搜索或已到 `nextCheck` 的项。回复、关帖、添加待发布标签、合并与发布通知会登记。对脚本外已核实的操作或遗漏的关联帖，先 `sync --numbers` 再用 `flow` `{"op":"mail-review","number":123,"version":"已核对的帖子版本"}` 登记。仅引用、尚未处理的帖子不登记。
-2. 用每项的 `query` 分页搜全历史未读邮件，不加起始日期。核对邮件原帖链接、活动时间和 GitHub 操作回执。合并、关闭、确认解决时可覆盖已处理的历史通知；普通回复仅覆盖本次答复涉及的内容。新反馈、未决问题、手动保留未读和来源不明的消息不选。不得仅按标题、时间或 Bot 名称确定已处理。
+2. 用每项的 `query` 分页搜全历史未读邮件，不加起始日期。核对邮件原帖链接、活动时间和 GitHub 操作记录。合并、关闭、确认解决时可覆盖已处理的历史通知；普通回复仅覆盖本次答复涉及的内容。新反馈、未决问题、手动保留未读和来源不明的消息不选。不得仅按标题、时间或 Bot 名称确定已处理。
 3. 搜全后提交 `flow` `{"op":"mail-backfill","number":123,"token":"本次查询令牌","account":"Primary","complete":true,"messages":[],"handled":{"消息ID":"核实依据"}}`。将 `messages` 替换为各页的 `id/from_/subject/email_ts/is_read`，`handled` 单独列出已核实的 ID 和简短理由，不存正文。没有命中也回传空数组和空对象。仅接受不晚于已处理活动 `activity` 的单封消息，返回 `processed` 和 `skipped`。分页不全不提交，令牌过期重新取任务。按帖搜索不改变全局游标。
 4. **增量补漏**。巡查照常用 `mail-window`（完整轮加 `--full`），追加 `before:<through>` 分页搜全后传 `mail-sync --through <through>`。逐封核对 `status.mail`，含晚到的原通知、已确认的 Bot 回帖和对应自动翻译。确认处理完毕用 `flow` `{"op":"mail","number":123,"ids":["abc"],"status":"processed","reason":"核实依据"}`，待决留 `manual`。不得用增量入口绕过新反馈保护。
-5. **立即标读并回读**。标读前刷新 `flow status`，仅对仍在 `mail.processed` 的本次及重试消息用 `batch_read_email` 核对 ID、账号和标签，暂停期间保留任务。仍未读的用 `batch_modify_email` 仅移除 `UNREAD`。再次逐封确认无 `UNREAD` 后，对已确认的 ID 分帖传 `flow` `{"op":"mail","number":123,"ids":["abc"],"status":"read"}`。失败保留 `processed`，不重复处理 GitHub。首次即时补查后，15 分钟起由后续巡查再查一次，仍受原有唤醒冷却限制。
+5. **立即标为已读并确认**。标读前刷新 `flow status`，仅对仍在 `mail.processed` 的本次及重试消息用 `batch_read_email` 核对 ID、账号和标签，暂停期间保留任务。仍未读的用 `batch_modify_email` 仅移除 `UNREAD`。再次逐封确认无 `UNREAD` 后，对已确认的 ID 分帖传 `flow` `{"op":"mail","number":123,"ids":["abc"],"status":"read"}`。失败保留 `processed`，不重复处理 GitHub。首次即时补查后，15 分钟起由后续巡查再查一次，仍受原有唤醒冷却限制。
 
 ## 独立晚报
 
-每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。只读本地 `flow` 的 `digest`、`status`，以及 `list --queue`、`list --daily`、`list --all`、台账、维护回执和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
+每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。只读本地 `flow` 的 `digest`、`status`，以及 `list --queue`、`list --daily`、`list --all`、任务和操作记录和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
 
 ### 聊天晚报
+
+摘要和完整报告都用具体动作说明进度。比如“今天检查了 12 条反馈，其中 3 条需要你决定”。按实际情况写，区分没有变化、尚未检查和无法确认。
 
 以“Easydict 晚报 · 月日”开头，按以下顺序选取，一分钟内读完。上限不是配额，省略空栏目。同一件事只写一次，每条一两句，编号直链原帖，有公开提问时直接链接原评论。敏感问题只在绑定对话作必要摘要。
 
@@ -80,20 +84,20 @@
 
 末尾链接本地完整报告。没有入选项时只写日期、“今天没有新的重要进展或需要你决定的事项。”和报告链接。数据缺失足以影响判断时改为说明缺口和影响，不能据此报平安。
 
-### 本地完整报告与回执
+### 本地完整报告与发送记录
 
 在 `~/.codex/easydict-maintenance/daily/YYYY-MM-DD.md` 保存本次“聊天摘要”和“维护明细”，用前者判断提醒历史。以下核查不受聊天篇幅约束，也不要求逐项出现在聊天中。
 
-- 注明上海日期、快照时间和遗漏。按原帖去重，列出 Bot 已核实结果及链接，排除预览、翻译、重复、人工操作和未确认结果。观察到的合并另记，单列已修复待发布。核对 `coverage`、`classification`、UI、冲突积压、`schedule`、`outreach` 与未决回执、`pendingMergeChecks`，未知不计成功。人工评审仅汇总 `manualReviews` 标签与机械冲突结果。
-- 单列 `digest.conflictAlerts`，合并同项，优先说明具体阻塞和推荐动作，不受 24 小时限制，过期候选不作依据。合并相同的本机验证缺项，列原帖、未验步骤及最小补齐方式，不输出凭据。不符合信任矩阵两类风险的旧隔离记录交主维护续办，不列作缺项。
+- 注明上海日期、快照时间和遗漏。按原帖去重，列出 Bot 已核实结果及链接，排除预览、翻译、重复、人工操作和未确认结果。观察到的合并另记，单列已修复待发布。核对 `coverage`、`classification`、UI、冲突积压、`schedule`、`outreach` 与尚未确认的操作、`pendingMergeChecks`，未知不计成功。人工评审仅汇总 `manualReviews` 标签与机械冲突结果。
+- 单列 `digest.conflictAlerts`，合并同项，优先说明具体阻塞和推荐动作，不受 24 小时限制，过期候选不作依据。合并相同的本机验证缺项，列原帖、未验步骤及最小补齐方式，不输出凭据。不符合信任矩阵两类风险的旧隔离记录由维护任务所在的对话继续处理，不列作缺项。
 - 核对 `digest.reviewRisks` 跨版本开放线程，结合本地当前代码证据与作者回复，仅报告有实际风险或长期未收敛的事项并附依据。累计次数和晚报提示均不触发接管、加标或停止跟进。
-- 单列 `digest.invitedIssues` 当日变化、未来 3 天内到期及逾期项，含受邀者、上海时间截止日期及原帖。等待及到期重新分诊期间不计入实测、开发或人工决定积压，不催促。
+- 单列 `digest.invitedIssues` 当日变化、未来 3 天内到期及逾期项，含受邀者、上海时间截止日期及原帖。等待及到期重新评估期间不计入实测、开发或人工决定积压，不催促。
 - 逐项简述全部未报的 `autoClosedPRs` 并链接原帖，跨日注明补报，缺初评标未验证。复看建议不授权重开或合并。
 
-原子写入并核对完整报告后才调用 `flow` 的 `{"op":"reported","autoClosedReceipts":[…]}`，只传本次完整报告列出的关闭回执 URL，回读确认。写入失败不得标记交付，回执失败保留报告并说明缺口。仅允许这两项本地写入。
+原子写入并核对完整报告后才调用 `flow` 的 `{"op":"reported","autoClosedReceipts":[…]}`，只传本次完整报告列出的关闭说明的链接，再次确认。写入失败不得标记交付，若记录发送结果失败，保留报告并说明原因。仅允许这两项本地写入。
 
 ## Webhook 与例行部署运维
 
 - **中转与监听**：低权限环境运行 `scripts/webhook_relay.py`（`webhook_relay:application`，独立 `HOOK_SECRET` 与 `PULL_TOKEN`）；Mac 登录代理以 Python 3.11+ 运行已审查的受管副本 `webhook_listener.py`（依赖清单见 `scripts/webhook_listener.py` 的 `LISTENER_FILES`），配置保存在受限的 `relay.json`（含 `endpoint`、`token`、`cli`、`enabled`、事件会话 `thread` 及可选 `dailyAutomation`/`dailyThread`，不再绑定定时主巡查 `automation.toml`）。
 - **只读诊断**：运行 `python3 -B scripts/health.py` 检查任务绑定、监听进程、副本摘要与 SQLite 快照，运行 `python3 -B scripts/check_bot.py` 联网校验 `easydict-bot` App 权限。
-- **合入本地 `dev` 后部署**：在干净的本地 `dev` 技能目录运行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`（仅在有差异时同步受管文件并重启监听器）；若晚报提示词中的 `maintainer-inbox dev tree = <树 ID>` 有变化，通过 `automation_update` 原位同步并回读；确认新双对话监听器正常运行后，暂停/停用旧版 03:00/15:00 定时主巡查（保留历史对话）；最后重跑不带 `--apply` 的 `deploy.py` 与 `health.py` 确认 `eventBound`、`running`、`loaded`、`drift` 为空且 `legacyScheduledActive: []`。
+- **合入本地 `dev` 后部署**：在干净的本地 `dev` 技能目录运行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`（仅在有差异时同步受管文件并重启监听器）；若晚报提示词中的 `maintainer-inbox dev tree = <树 ID>` 有变化，通过 `automation_update` 原位同步并核对结果；确认新双对话监听器正常运行后，暂停/停用旧版 03:00/15:00 定时主巡查（保留历史对话）；最后重跑不带 `--apply` 的 `deploy.py` 与 `health.py` 确认 `eventBound`、`running`、`loaded` 均为真、`drift` 为空且 `legacyScheduledActive: []`。
