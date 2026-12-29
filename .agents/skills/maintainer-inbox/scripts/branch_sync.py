@@ -150,10 +150,11 @@ def sync_progress(db, item):
     if not origin:
         return None
     wait = core.kv_get(db, f"waiting:{n}") or {}
+    if wait.get("state") == "shown" or wait.get("stage") == "manual":
+        # A maintainer can reconfirm the same wait after the branch has synced.
+        return "check_handoff" if wait.get("signal") in (origin["signal"], core.pr_signal(item)) else None
     if wait and wait.get("signal") != origin["signal"]:
         return None
-    if wait.get("state") == "shown" or wait.get("stage") == "manual":
-        return "check_handoff"
     task = core.kv_get(db, f"task:{n}") or {}
     evidence = core.review_evidence(db, n)
     if (task.get("result") == "pass" and task.get("step") == "finish"

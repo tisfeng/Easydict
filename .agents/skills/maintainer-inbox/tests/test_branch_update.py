@@ -54,6 +54,9 @@ class BranchUpdateTests(unittest.TestCase):
             api.assert_any_call(f"repos/{inbox.REPO}/pulls/1/update-branch",
                                 {"expected_head_sha": self.head}, method="PUT")
         self.assertEqual(workflow.next_action(self.db, merged), ("check_handoff", "maintainer"))
+        inbox.kv_put(self.db, "invitation:1", dict(status="done", head=self.head))
+        inbox.kv_put(self.db, "waiting:1", dict(state="shown", signal=inbox.pr_signal(merged)))
+        self.assertEqual(workflow.next_action(self.db, merged), ("check_handoff", "maintainer"))
         self.assertFalse(branch_sync.candidate(self.db, dict(merged, maintainerCanModify=False), merged))
         for changed in (dict(merged, headRefOid="4" * 40), dict(merged, body="edited"),
                         dict(merged, comments=[dict(body="new feedback", author=dict(login="alice"))]),
