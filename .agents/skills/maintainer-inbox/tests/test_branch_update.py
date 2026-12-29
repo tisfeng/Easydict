@@ -62,9 +62,17 @@ class BranchUpdateTests(unittest.TestCase):
         self.db.execute("UPDATE items SET pending_manual=1")
         self.assertEqual(branch_update.eligibility(self.db, row), "not_ready")
         self.db.execute("UPDATE items SET pending_manual=0")
+        row.pop("labels")
+        inbox._upsert_item(self.db, dict(self.pr, labels=[dict(name="P0")]))
+        inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(head=self.new, verifiedAt=inbox.now_iso()))
+        self.assertEqual(branch_update.cooldown_until(self.db, row), 0)
         for tip, parent in [(self.head, self.new), (self.new, self.base)]:
             inbox.kv_put(self.db, f"verifiedBranch:1:{tip}", dict(head=parent, verifiedAt=inbox.now_iso()))
-        self.assertEqual(branch_update.eligibility(self.db, row), "sync_limit")
+        report = workflow.branch_report(self.db, [row])
+        self.assertEqual(report["progress"][1], dict(action="cooldown", owner="bot",
+                                                     until=branch_update.cooldown_until(self.db, row)))
+        with patch.object(branch_update.time, "time", return_value=branch_update.time.time() + 86401):
+            self.assertEqual(branch_update.eligibility(self.db, row), "eligible")
 
     def test_repeated_environment_blocker_waits_for_change(self):
         req = dict(op="ui-defer", number=1, version=self.req["version"], reason="required",
@@ -92,7 +100,9 @@ class BranchUpdateTests(unittest.TestCase):
 
     def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
         inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
-        report = workflow.branch_report(self.db, [self.pr])
+        row = dict(self.pr)
+        row.pop("labels")
+        report = workflow.branch_report(self.db, [row])
         self.assertEqual(report["branches"], {"cooldown": [1]})
         self.assertEqual(report["progress"][1]["action"], "cooldown")
         deadline = report["progress"][1]["until"]

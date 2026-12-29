@@ -1,8 +1,52 @@
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import pr_review
+
+
+class BaseSync(unittest.TestCase):
+    def test_only_exact_automatic_merges_reuse_review(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                return subprocess.check_output(["git", "-C", folder, "-c", "user.name=Test",
+                    "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", *args]).decode().strip()
+
+            def commit(text):
+                Path(folder, "shared").write_text(text)
+                git("add", "shared")
+                git("commit", "-qm", "change")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            source = "one\ntwo\nthree\nfour\nfive\n"
+            base = commit(source)
+            for i in range(14):
+                head = commit(source + f"feature {i}\n")
+            git("checkout", "-q", "--detach", base)
+            first = commit("prefix\n" + source)
+            second = commit("another\nprefix\n" + source)
+            git("checkout", "-q", "--detach", head)
+            git("merge", "-q", "--no-edit", first)
+            parent = git("rev-parse", "HEAD")
+            git("merge", "-q", "--no-edit", second)
+            clean = git("rev-parse", "HEAD")
+            # Same parents, but the merge silently discards the base update.
+            edited = git("commit-tree", parent + "^{tree}", "-p", parent, "-p", second, "-m", "edited")
+            author = commit("another\nprefix\n" + source + "feature \n")
+            with patch.dict("os.environ", GIT_DIR=str(Path(folder, ".git")), GIT_WORK_TREE=folder):
+                self.assertEqual(pr_review.incremental(head, base, clean, second), "impact_review")
+                for change in (edited, author, "0" * 40):
+                    self.assertFalse(pr_review.incremental(head, base, change, second))
+                self.assertFalse(pr_review.incremental(head, base, clean, first))
+                self.assertFalse(pr_review.many_commits(parent, first, 15))
+                self.assertFalse(pr_review.many_commits(clean, second, 16))
+                self.assertTrue(pr_review.many_commits(clean, second, 17))
+                self.assertTrue(pr_review.many_commits(edited, second, 16))
+                self.assertTrue(pr_review.many_commits(author, second, 17))
 
 
 class ReviewDecision(unittest.TestCase):

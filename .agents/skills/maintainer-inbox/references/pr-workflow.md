@@ -38,8 +38,10 @@
 
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
-  - 自动维护仅在已进入合并阶段、其余条件满足且确需同步时处理 `BEHIND`。等作者、CI、必要验证、人工或邀审时保留原分支。真冲突、明确要求的手动同步走各自入口。非 P0 同步冷却 2 小时，连续 24 小时内已同步两次的同一补丁遇到第三次转 `sync_limit`，用 manual 等待维护者选择合并窗口，不再短轮询。结果不明用 `check-branch` 对账。
-  - 记录 PR 返回的 base 与 dev 实际 tip。仅 tip 前进时先审影响，不清空旧证据。可信脚本在拥有完整对象的仓库运行 `python3 -B "$DEV/.agents/skills/maintainer-inbox/scripts/pr_review.py" OLD_HEAD OLD_BASE HEAD BASE`。仅同一 head 或沿第一父链合入 dev 且完整补丁相同才允许增量判断。`incremental` 核对指南/维护改动与场景无关即可复用；`impact_review` 逐项检查基线差异、调用链、依赖、权限、构建和 CI，仅重测受影响场景；`review`、缺对象、冲突改写或影响不明重新审验。记录 `reuse` 的原 head/base、原始结果、差异、影响依据与本次新增验证，不冒充新实测。新版本由原独立对话确认后重新 finish、核线程、CI、授权、署名和 gate。
+  - 自动维护仅在已进入合并阶段、其余条件满足且确需同步时处理 `BEHIND`。等作者、CI、必要验证、人工或邀审时保留原分支。真冲突、明确要求的手动同步走各自入口。非 P0 同步冷却 2 小时，同一补丁连续两次同步后，第三次由 Bot 等到前两次中较早一次满 24 小时再自动重查。不得因此转人工或短轮询。结果不明用 `check-branch` 对账。
+  - **区分作者改动与基线更新**。只按 PR 自身改动的行为、范围、风险判断复杂度。纯同步不计入作者提交数、改动量、返工或复杂度，不扣分、不升级人工、不重复邀审。保留原评分和场景证据，实际权限、安全、产品决策等独立门禁仍有效。
+  - **核对来源**。记录 PR 返回的 base 和 dev 实际 tip。扫描的 recheck 查看 `compare`、`scope`。缺对象先 fetch，使用完整对象在可信工作树运行 `python3 -B "$DEV/.agents/skills/maintainer-inbox/scripts/pr_review.py" OLD_HEAD OLD_BASE HEAD BASE`。同一 head 或沿第一父链逐次合入 dev 且每次结果树与 Git 干净自动合并完全一致才可复用。文件哈希、行号随基线变化不算作者修改。作者提交、冲突改写、历史不明或仍缺对象走 `review`。
+  - **按影响复验**。`incremental` 确认指南或维护改动无关后复用。`impact_review` 核对基线差异、调用链、依赖、权限、构建与 CI，只补受影响或未验场景。仅 tip 前进时也检查实际 tip 的增量。记录 `reuse` 的原 head/base、原始结果、差异、影响依据与新增验证，不冒充新实测。由原独立对话确认后重新 finish，核对当前线程、CI、授权、署名和 gate。不得移植旧批准。
 - **待验证冲突续办**：
   - 每轮核对 `status.conflictReady`，优先可实测项，同组最早积压优先。复用 `developmentThread` 前核实绑定，不用独立复审对话开发。刷新 head 和 dev tip，重跑 `conflict-plan`，按[信任矩阵](tasks-and-verification.md#信任矩阵)重评旧限制。
   - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原派工入口。明确待人工决定或禁止自动处理的项只私报，不派工或推送。未到期或静默时不操作前台，不为同一阻塞重复派工。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
@@ -65,7 +67,7 @@
 - **独立复审**：
   - 先按[处理顺序](issues.md#处理顺序)核实需求、方案与实现，再用 `review-pr` 的 `pr_review_api.py collect` 只读取证并配合 `review` 语义审查，核对精准 `head`/`base`/diff/CI/线程。
   - 审查结果由独立对话回传，主会话通过 `flow finish` 交回（`stage` 可选 `merge` / `fix` / `ci` / `manual`），并按[审查线程处理](outreach.md#审查线程处理)回复与解决已确认修复的线程。
-  - 出现反复信号（有效修订 ≥3 轮、提交 ≥15、开放 ≥30 天有争议或连续回归）时转专项复核，给出明确收敛建议（继续、简化、拆分、重设计、维护者接手或关闭）。
+  - 出现反复信号（有效修订 ≥3 轮、有效提交 ≥15、开放 ≥30 天有争议或连续回归）时转专项复核，给出明确收敛建议（继续、简化、拆分、重设计、维护者接手或关闭）。有效修订和提交均排除已证明的纯同步。原始提交数达到阈值时先取全 base..head 对象，预检和最终门禁统一核对，历史缺失或数量不符先补取，未核实的合并仍计入。
 - **技术邀审**：
   - 当 PR 已通过独立审查、CI 全绿且本地验证完备，仅剩技术取舍或最终评审时，记录完整 `evidence` 并 `decide` 标记 `pending_manual:true`。
   - 传 `flow` `reviewers`（`focus` 至多 8 个核心路径）筛选近一年相关且具写权限的真人维护者，核实后执行 `invite`（`approved:true` + 简短中文 `question`），由 `easydict-bot` 正式 Request review 并主讨论一次 `@` 提醒。

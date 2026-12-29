@@ -394,7 +394,7 @@ def merge_readiness(db, pr, *, live=False):
             or not reviewer_invites.reviewable(pr) or not pr.get("files") or not safe_files(pr, ev)
             or "needs decision" in core.classification(pr)[0]
             or core.codex_state(db, pr) == "findings"
-            or pr["commits"].get("totalCount", 0) >= 15):
+            or pr_review.many_commits(pr["headRefOid"], pr["baseRefOid"], pr["commits"].get("totalCount", 0))):
         return "check_handoff"
     if not pr_review.candidate(pr, ev, live=live):
         return "verify_approval" if pr_review.assess(ev)["route"] == "approval" else "review"
@@ -718,6 +718,8 @@ def progress(db, branches=None, *, unknown=()):
             ev = pr_review.evidence(db, n)
             if ev.get("head") and ev.get("base"):
                 result[n]["compare"] = [ev["head"], ev["base"], item["headRefOid"], item["baseRefOid"]]
+                if branches is not None and (ev["head"], ev["base"]) != (item["headRefOid"], item["baseRefOid"]):
+                    result[n]["scope"] = pr_review.incremental(*result[n]["compare"]) or "review"
         if delivery := core.manual_progress(db, item):
             result[n]["manualProgress"] = delivery
     return result
@@ -1238,7 +1240,7 @@ def merge_gate(db, item, message):
         raise ValueError("PR files require manual review")
     info = core.api(f"repos/{core.REPO}/pulls/{n}")
     if (info["mergeable_state"] != "clean" or info["head"]["sha"] != ev["head"]
-            or info["base"]["sha"] != ev["base"] or info["commits"] >= 15):
+            or info["base"]["sha"] != ev["base"] or pr_review.many_commits(ev["head"], ev["base"], info["commits"])):
         raise ValueError("Complex, blocked or stale PR")
     checks = json.loads(subprocess.check_output([
         "gh", "pr", "checks", str(n), "-R", core.REPO, "--required", "--json", "name,state"

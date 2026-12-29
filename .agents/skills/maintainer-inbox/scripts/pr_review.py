@@ -87,10 +87,52 @@ def candidate(item, ev, *, live=False):
             and (route == "candidate" or (route == "approval" and approved(item, ev, live=live))))
 
 
+def git(*args):
+    return subprocess.check_output(["git", "--no-replace-objects", *args],
+                                   stderr=subprocess.PIPE, timeout=20)
+
+
+def sync_parent(commit, base):
+    """Prove an unedited merge from the target, not just a matching commit subject."""
+    fields = git("show", "-s", "--format=%T %P", commit).decode().split()
+    if len(fields) != 3:
+        return None
+    tree, parent, merged = fields
+    git("merge-base", "--is-ancestor", merged, base)
+    # Replay includes file modes, binary data and whitespace.
+    if git("merge-tree", "--write-tree", parent, merged).strip() == tree.encode():
+        return parent
+    return None
+
+
+def many_commits(head, base, total):
+    """Discount only verified dev merges. Incomplete local history cannot relax the gate."""
+    if total < 15:
+        return False
+    if not all(re.fullmatch("[a-f0-9]{40}", oid) for oid in (head, base)):
+        return True
+    try:
+        history = git("rev-list", "--parents", f"{base}..{head}").decode().splitlines()
+        if len(history) != total:
+            return True
+        merges = [line.split()[0] for line in history if len(line.split()) == 3]
+        if total - len(merges) >= 15:
+            return True
+        for commit in merges:
+            try:
+                if sync_parent(commit, base):
+                    total -= 1
+                    if total < 15:
+                        return False
+            except subprocess.CalledProcessError:
+                continue
+    except (subprocess.SubprocessError, OSError):
+        pass
+    return True
+
+
 def incremental(head, base, new_head, new_base):
     """Only reuse scenario observations, never authorization. Fail closed on unknown history."""
-    def git(*args):
-        return subprocess.check_output(["git", "--no-replace-objects", *args], timeout=20)
 
     if not all(re.fullmatch("[a-f0-9]{40}", s) for s in (head, base, new_head, new_base)):
         return False
@@ -98,23 +140,22 @@ def incremental(head, base, new_head, new_base):
         git("merge-base", "--is-ancestor", base, new_base)
         tip = new_head
         while tip != head:
-            parents = git("show", "-s", "--format=%P", tip).decode().split()
-            if len(parents) != 2:
+            tip = sync_parent(tip, new_base)
+            if not tip:
                 return False
-            tip, merged = parents
-            git("merge-base", "--is-ancestor", merged, new_base)
         diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none")
         old = git("merge-base", head, base).decode().strip()
         new = git("merge-base", new_head, new_base).decode().strip()
-        patch = git(*diff, "--binary", old, head)
-        if not patch or patch != git(*diff, "--binary", new, new_head):
+        affected = git(*diff, "--name-only", "-z", old, head).split(b"\0")[:-1]
+        current = git(*diff, "--name-only", "-z", new, new_head).split(b"\0")[:-1]
+        if not affected or not current:
             return False
         paths = set()
         for start, end in ((base, new_base), (old, new)):
             paths.update(git(*diff, "--name-only", "-z", start, end).split(b"\0")[:-1])
         guides = (b"docs/histories/", b".agents/skills/", b".github/pull_request_template.md")
-        affected = git(*diff, "--name-only", "-z", old, head).split(b"\0")[:-1]
-        if any(p.startswith(guides) for p in affected) or any(not p.startswith(guides) for p in paths):
+        if (current != affected or any(p.startswith(guides) for p in affected)
+                or any(not p.startswith(guides) for p in paths)):
             return "impact_review"
         return "incremental"
     except (subprocess.SubprocessError, OSError):

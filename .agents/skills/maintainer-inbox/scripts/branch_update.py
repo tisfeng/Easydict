@@ -32,7 +32,14 @@ def cooldown_until(db, pr):
             last = pending
     if not last or last.get("repair"):
         return 0
-    return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
+    # Rate-limit consecutive syncs without escalating an unchanged PR to a maintainer.
+    previous = core.kv_get(db, f"verifiedBranch:{pr['number']}:{last['head']}", {}) if last.get("head") else {}
+    window = (datetime.fromisoformat(previous["verifiedAt"]).timestamp() + 86400
+              if previous and not previous.get("repair") else 0)
+    item = core.get_item(db, pr["number"]) or pr
+    ordinary = (0 if any(v["name"] == "P0" for v in item.get("labels", []))
+                else datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200)
+    return max(window, ordinary)
 
 
 def repair_sync(db, item, base, action):
@@ -125,14 +132,7 @@ def eligibility(db, pr, *, repairing=False, operation=None):
                 return "not_ready"
         elif not repair_sync(db, item, base_tip(pr), action):
             return "not_ready"
-        last = core.kv_get(db, f"verifiedBranch:{n}:{pr['headRefOid']}", {})
-        if last.get("head") and not last.get("repair"):
-            previous = core.kv_get(db, f"verifiedBranch:{n}:{last['head']}", {})
-            if (previous and not previous.get("repair")
-                    and time.time() < datetime.fromisoformat(previous["verifiedAt"]).timestamp() + 86400):
-                return "sync_limit"
-    if (not directed and not repairing and item and not any(v["name"] == "P0" for v in item["labels"])
-            and time.time() < cooldown_until(db, pr)):
+    if not directed and not repairing and item and time.time() < cooldown_until(db, pr):
         return "cooldown"
     return "eligible"
 
