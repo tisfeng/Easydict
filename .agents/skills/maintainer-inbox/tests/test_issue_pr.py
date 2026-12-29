@@ -86,3 +86,16 @@ class IssuePRTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         inbox._upsert_item(self.db, dict(self.issue, state="CLOSED"))
         self.assertEqual(issue_pr.assignment_queue(self.db), [])
+
+    def test_legacy_refresh_requires_same_author_and_link_generation(self):
+        row = dict(issue=2, pr=11, login="alice", active=True, coverage="direct", generation=2, assignment="keep")
+        inbox.kv_put(self.db, "issuePR:2:11", row)
+        previous = dict(row, assignment="ineligible")
+        inbox.kv_put(self.db, "issuePRHistory:2:11:1", dict(previous, generation=1))
+        inbox.kv_put(self.db, "issuePRHistory:2:11:2", dict(previous, login="bob"))
+        self.assertEqual(list(issue_pr.waiting(self.db, legacy=True)), [])
+        inbox.kv_put(self.db, "issuePRHistory:2:11:2", previous)
+        self.assertEqual(list(issue_pr.waiting(self.db, legacy=True)), [row])
+        issue_pr.checkpoint(row, self.issue, "keep")
+        inbox.kv_put(self.db, "issuePR:2:11", row)
+        self.assertEqual(list(issue_pr.waiting(self.db, legacy=True)), [])

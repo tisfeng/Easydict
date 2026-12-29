@@ -149,11 +149,22 @@ def checkpoint(row, item, action):
         row.pop("assignmentComment", None)
 
 
+def legacy_wait(db, row):
+    if row.get("assignment") == "ineligible":
+        return True
+    # Older silent PR refreshes replaced the eligibility result with "keep".
+    if row.get("assignment") != "keep" or row.get("assignmentChecked"):
+        return False
+    history = kv_get(db, f"issuePRHistory:{row['issue']}:{row['pr']}:{row.get('generation')}", {})
+    return history.get("assignment") == "ineligible" and history.get("login") == row["login"]
+
+
 def waiting(db, *, legacy=False):
-    status = "ineligible" if legacy else PENDING
     for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'issuePR:*'"):
         row = json.loads(raw)
-        if not row.get("active") or row.get("assignment") != status:
+        if not row.get("active"):
+            continue
+        if not (legacy_wait(db, row) if legacy else row.get("assignment") == PENDING):
             continue
         item, pr = (core.get_item(db, row[k]) for k in ("issue", "pr"))
         if (item and pr and item["state"] == pr["state"] == "OPEN" and row["issue"] in references(pr)
