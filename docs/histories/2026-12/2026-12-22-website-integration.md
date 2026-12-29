@@ -1,7 +1,7 @@
 ## 2026-12-22 | 任务：将官网并入 Easydict
 
 - **Links:** [官网源快照](https://github.com/tisfeng/easydict-website/commit/9136a350d02a050b8d3dff754b232906d57886b3)
-- **Context:** Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3
+- **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
 
@@ -21,7 +21,3 @@
 - Astro 检查、双语构建、20 页链接及五项浏览器测试通过。
 - 验证中文、英文、手动切换、存储受限和移动端布局。
 - 验证官网、客户端与混合变动的检查范围。
-
-### 后续
-
-- 首次合入 main 后核对正式站 revision.txt 和 www 重定向，再考虑停用旧发布环境。
