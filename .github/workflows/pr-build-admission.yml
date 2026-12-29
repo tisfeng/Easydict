@@ -1,0 +1,75 @@
+name: PR build admission
+
+# Metadata only. Never check out or execute code from the pull request here.
+on:
+  pull_request_target:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions: {}
+
+env:
+  PR: ${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  allow:
+    if: >-
+      github.event.action != 'labeled' &&
+      !contains(github.event.pull_request.labels.*.name, 'PR admitted') &&
+      (!vars.PR_INVITATIONS || fromJSON(vars.PR_INVITATIONS).mode == 'open' ||
+       github.event.pull_request.number < fromJSON(vars.PR_INVITATIONS).from)
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Record policy exemption for this PR and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state=success -f context="PR policy #$PR" --silent
+
+  resume:
+    needs: allow
+    if: >-
+      !cancelled() && (needs.allow.result == 'success' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'PR admitted'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    concurrency: resume-pr-build-${{ github.event.pull_request.number }}
+    steps:
+      - name: Resume only a build that stopped at admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXEMPT: ${{ needs.allow.result == 'success' }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          title="macOS Build PR $PR @ $HEAD_SHA"
+          check_current_pr() {
+            local pr
+            pr=$(gh api "$repo/pulls/$PR")
+            jq -e --arg sha "$HEAD_SHA" '.state == "open" and .head.sha == $sha and
+              (env.EXEMPT == "true" or any(.labels[]; .name == "PR admitted"))' <<<"$pr" >/dev/null || exit 0
+          }
+          for attempt in {1..24}; do
+            check_current_pr
+            runs=$(gh api "$repo/actions/workflows/build-macos.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100")
+            id=$(jq -r --arg title "$title" '[.workflow_runs[] | select(.display_title == $title)] | max_by(.id).id // empty' <<<"$runs")
+            if [[ -n "$id" ]]; then
+              jobs=$(gh api "$repo/actions/runs/$id/jobs")
+              result=$(jq -r '.jobs[] | select(.name == "Check build scope") | .steps[]? | select(.name == "Check PR admission") | .conclusion // empty' <<<"$jobs")
+              if [[ "$result" == success ]]; then exit 0; fi
+              if [[ "$result" == failure && $(gh api "$repo/actions/runs/$id" --jq .status) == completed ]]; then
+                check_current_pr
+                gh api --method POST "$repo/actions/runs/$id/rerun" --silent
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::Could not confirm the PR build admission step"
+          exit 1
