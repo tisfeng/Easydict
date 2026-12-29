@@ -446,9 +446,16 @@ def next_action(db, pr, branch=None, *, unknown=False):
             return (state, "author" if state in ("protected", "no_permission") else "bot")
         if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
             return "refresh", "bot"
-    if wait and wait["signal"] != core.pr_signal(pr):
-        if not short and not wake and state == "shown" and branch_sync.unchanged_wait(db, pr, wait):
+    if not short or short.get("stage") == "merge":
+        progress = branch_sync.sync_progress(db, pr)
+        if progress == "check_handoff" and not short:
             return "check_handoff", "maintainer"
+        if progress == "verify_sync":
+            ci = branch_sync.ci(pr)
+            if ci != "SUCCESS":
+                return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
+            return "verify_sync", "bot"
+    if wait and wait["signal"] != core.pr_signal(pr):
         return "recheck", "bot"
     if pending := kv_get(db, f"uiPending:{n}"):
         if core.author_blocked(db, pr):
@@ -727,7 +734,7 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
-        if action == "recheck":
+        if action in ("recheck", "verify_sync"):
             ev = pr_review.evidence(db, n)
             if ev.get("head") and ev.get("base"):
                 result[n]["compare"] = [ev["head"], ev["base"], item["headRefOid"], item["baseRefOid"]]

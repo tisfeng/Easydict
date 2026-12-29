@@ -93,11 +93,9 @@ def batch(rows):
             if row["event"] != "ping":
                 numbers.add(n)
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
-    branch_events = all(row["event"] in ("pull_request", "check_suite", "push")
-                        and (row["numbers"] == [0] if row["event"] == "push" else 0 not in row["numbers"])
-                        for row in rows)
+    events = {n: sorted({row["event"] for row in rows if n in row["numbers"]}) for n in numbers}
     return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes,
-                branchEvents=branch_events)
+                events={str(n): kinds for n, kinds in events.items()})
 
 
 def allowed(config, now):
@@ -144,6 +142,8 @@ def follow_due(db, now, fallback=1800):
         if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
             continue
         record = json.loads(raw)
+        if record.get("stage") == "merge" and branch_sync.sync_progress(db, item) == "verify_sync":
+            continue  # The next independent patrol checks the new base before merging.
         next_check = record.get("nextCheck")
         if next_check is not None:
             if next_check <= now:
@@ -286,7 +286,7 @@ def dispatch(config):
             kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
         retry = kv_get(db, "syncAfter")
         if not pending and retry and now >= retry:
-            if not handle_branches(db, config, dict(numbers=[], pushes=True, branchEvents=True)):
+            if not handle_branches(db, config, dict(numbers=[], pushes=True)):
                 kv_put(db, "syncAfter", now + WAKE_RESERVATION)
                 kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
             return None

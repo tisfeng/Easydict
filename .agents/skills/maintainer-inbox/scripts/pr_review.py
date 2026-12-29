@@ -1,18 +1,13 @@
 """Pure assessment shared by triage, branch updates, invitations and final gate."""
-import json
 import re
 import subprocess
 
 import inbox as core
+from inbox import review_evidence as evidence
 
 WEIGHTS = dict(need=2, approach=3, implementation=3, verification=2)
 LOW = {"docs", "localization", "cleanup", "isolated-fix", "dependency"}
 PRODUCT = "请判断是否值得加入、是否符合产品定位，入口、默认行为与长期维护成本能否接受。请明确同意产品与实现、要求简化或暂缓。"
-
-
-def evidence(db, n):
-    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (n,)).fetchone()
-    return json.loads(row[0]) if row and row[0] else {}
 
 
 def filled(obj, *keys):
