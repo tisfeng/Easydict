@@ -1,6 +1,6 @@
 ## 2026-12-22 | 任务：分离翻译语种和界面语言
 
-- **Links:** None
+- **Links:** [12-22 翻译语种](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-22-translation-language.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
