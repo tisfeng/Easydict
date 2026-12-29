@@ -29,19 +29,19 @@ description: 起草、创建（含大改动多提交拆分）或汇报 Angular-s
 1. 记录调用目录，用 `git rev-parse --show-toplevel` 定位仓库根目录（相对路径按调用目录解析）。
 2. 读取 `HEAD`、分支、`git status --short --untracked-files=all`、最近提交、staged/unstaged raw diff 与相关 untracked 文件，区分用户已有改动与本任务候选。
 3. 写入前复验 `HEAD`、索引与候选内容；遇冲突、归属不明或非预期漂移时停止，不覆盖、清理、`git reset` 或自动 amend。
-4. 获准后只执行一次选定暂存动作，核对 staged paths 与候选完全一致（不一致时停止，不用第二次 `git add` 补救，不创建空提交）：
+4. 获准后按选定范围暂存，并在提交前核对最终 staged paths 与本任务候选完全一致（不混入用户未提交改动，不创建空提交）：
 
 | 场景 | 暂存动作 |
 | --- | --- |
 | 已有 staged 内容 | 不运行 `git add`，仅提交既有 staged 内容；超出请求范围时停止。 |
-| 显式交付、空索引、限定路径 | 一次 `git add -- <selected-paths>`。 |
-| 显式交付、空索引、未限定路径 | 未禁止暂存且非 staged-only 时，在根目录一次 `git add .`。 |
-| 宿主授权自动提交 | 一次 `git add -- <expected-commit-paths>`，禁止 `git add .`。 |
+| 显式交付、空索引、限定路径 | 执行 `git add -- <selected-paths>`。 |
+| 显式交付、空索引、未限定路径 | 未禁止暂存且非 staged-only 时，在根目录执行 `git add .`。 |
+| 宿主授权自动提交 | 执行 `git add -- <expected-commit-paths>`，禁止 `git add .`。 |
 
 **多提交拆分模式的暂存要求**
 
 - 须在**初始索引为空**时执行（已有 staged 内容或局部暂存时停止保护，不混入也不 `git reset`）。
-- **禁用 `git add .`**，改为**每批在根目录各执行一次 `git add -- <group-paths>`**（宿主自动提交下各批并集须落在 `<expected-commit-paths>` 内）。
+- **禁用 `git add .`**，改为**每批在根目录执行 `git add -- <group-paths>`**（宿主自动提交下各批并集须落在 `<expected-commit-paths>` 内）。
 
 宿主自动提交前须已具备初始 `HEAD`、初始状态、允许路径与归属证据；若初始索引非空、出现非 Agent staged 内容或验证未通过，停止交付。
 
@@ -50,7 +50,7 @@ description: 起草、创建（含大改动多提交拆分）或汇报 Angular-s
 ### 单提交模式（默认）
 
 1. 读取[提交信息契约](references/commit-message.md)起草消息，并在回复中以 `text` 代码围栏展示完整待用消息（仅预览至此结束，确认模式等待批准）。
-2. 完成唯一暂存与范围复验后，用 `validate-commit-message.py --file - --mode ...` 校验消息（候选或内容变更时重新展示）。
+2. 完成暂存与范围复验后，用 `validate-commit-message.py --file - --mode ...` 校验消息（候选或内容变更时重新展示）。
 3. 运行 `git commit -F - <<'EOF'`，随后读取以下信息：
    - `git rev-parse HEAD`
    - `git show -s --format=%B HEAD`
@@ -76,7 +76,7 @@ description: 起草、创建（含大改动多提交拆分）或汇报 Angular-s
 1. 按[提交信息契约](references/commit-message.md)展示完整拆分计划（提交顺序、每组文件清单、每组完整消息草稿；只读至此结束，确认模式等待一次批准）。
 2. 记录初始 `HEAD`，按序对第 `i` 批执行：
    1. 核对索引为空。
-   2. 单次 `git add -- <group-paths>`。
+   2. 执行 `git add -- <group-paths>`。
    3. 用 `git diff --cached --name-only --no-renames` 核对索引与该组完全一致。
    4. `validate-commit-message.py --file - --mode ...` 校验。
    5. `git commit -F - <<'EOF'`。

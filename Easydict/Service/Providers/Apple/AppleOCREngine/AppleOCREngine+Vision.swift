@@ -7,6 +7,8 @@
 //
 
 import AppKit
+import CoreML
+import os
 @preconcurrency import Vision
 
 extension AppleOCREngine {
@@ -27,11 +29,10 @@ extension AppleOCREngine {
         // Fix https://github.com/tisfeng/Easydict/pull/950#issuecomment-3222553146
         if #available(macOS 26.0, *) {
             logInfo("Using modern RecognizeTextRequest API")
-            let modernObservations = try await performModernVisionOCRWithFallback(
+            return try await performModernVisionOCRWithFallback(
                 on: cgImage,
                 language: language
             )
-            return modernObservations.toOCRTextObservations()
         } else {
             logInfo("Using legacy VNRecognizeTextRequest API")
             let legacyObservations = try await performLegacyVisionOCR(
@@ -43,30 +44,22 @@ extension AppleOCREngine {
 
     // MARK: Private
 
-    /// Shared across engine instances so timed-out Vision work cannot accumulate in this process.
-    private static let accurateRecognitionLock = NSLock()
+    /// Model initialization and the single accurate slot are shared across engines in this process.
+    private static let accurateState = OSAllocatedUnfairLock(initialState: (inFlight: false, ready: false))
 
-    /// Protected by `accurateRecognitionLock` until the underlying Vision operation exits.
-    private static var hasAccurateRecognitionInFlight = false
-
-    /// Maximum time for an accurate attempt (including slot waiting) or one fast fallback.
-    private var recognitionTimeout: TimeInterval { 5 }
-
-    /// Claims the accurate slot until the underlying Vision operation exits.
     private static func claimAccurateRecognition() -> Bool {
-        accurateRecognitionLock.lock()
-        defer { accurateRecognitionLock.unlock() }
-
-        guard !hasAccurateRecognitionInFlight else { return false }
-        hasAccurateRecognitionInFlight = true
-        return true
+        accurateState.withLock { state in
+            guard !state.inFlight else { return false }
+            state.inFlight = true
+            return true
+        }
     }
 
-    /// Releases the slot after Vision finishes, even if the caller has already timed out.
-    private static func releaseAccurateRecognition() {
-        accurateRecognitionLock.lock()
-        hasAccurateRecognitionInFlight = false
-        accurateRecognitionLock.unlock()
+    private static func preferredCPU(in devices: [MLComputeDevice]?) -> MLComputeDevice? {
+        for case let .cpu(cpu) in devices ?? [] {
+            return .cpu(cpu)
+        }
+        return nil
     }
 
     /// Checks if a given language is a valid and supported language for Vision's OCR.
@@ -74,72 +67,37 @@ extension AppleOCREngine {
         AppleLanguageMapper.shared.isSupportedOCRLanguage(language, isModernOCR: isModernOCR)
     }
 
-    /// Gives every query a bounded accurate attempt before one fast fallback. Waiting for a busy
-    /// accurate slot counts toward the deadline. The underlying operation owns the slot until it
-    /// exits, even if the caller has already timed out, so stalled Vision work cannot pile up.
     @available(macOS 26.0, *)
     private func performModernVisionOCRWithFallback(
         on cgImage: CGImage,
         language: TranslationLanguage
     ) async throws
-        -> [RecognizedTextObservation] {
-        do {
-            return try await Task.withTimeout(
-                seconds: recognitionTimeout
-            ) { [weak self] in
-                guard let self else { throw CancellationError() }
-                try Task.checkCancellation()
-                while !Self.claimAccurateRecognition() {
-                    // Suspend without blocking a thread; timeout cancels this wait.
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                defer { Self.releaseAccurateRecognition() }
-                try Task.checkCancellation()
+        -> [OCRTextObservation] {
+        // Snapshot the budget before waiting for the slot. Fast results cannot confirm accurate readiness.
+        let timeout = Self.accurateState.withLock { $0.ready ? Duration.seconds(20) : .seconds(60) }
+        logInfo("Vision OCR timeout: \(timeout)")
+        let fallback = VisionOCRFallback(fastDelay: .seconds(5), timeout: timeout)
+        return try await fallback.recognize { [self] level in
+            if level == .fast {
                 return try await performModernVisionOCR(
-                    on: cgImage,
-                    language: language,
-                    recognitionLevel: .accurate
-                )
+                    on: cgImage, language: language, recognitionLevel: .fast
+                ).toOCRTextObservations()
             }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
+
+            // Only the underlying operation can release the slot, even after cancellation.
+            while !Self.claimAccurateRecognition() {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            defer { Self.accurateState.withLock { $0.inFlight = false } }
             try Task.checkCancellation()
-            logAccurateRecognitionFallback(error: error)
-        }
-
-        do {
-            return try await Task.withTimeout(
-                seconds: recognitionTimeout
-            ) { [weak self] in
-                guard let self else { throw CancellationError() }
-                return try await performModernVisionOCR(
-                    on: cgImage,
-                    language: language,
-                    recognitionLevel: .fast
-                )
+            let observations = try await performModernVisionOCR(
+                on: cgImage, language: language, recognitionLevel: .accurate
+            ).toOCRTextObservations()
+            try Task.checkCancellation()
+            if !observations.isEmpty {
+                Self.accurateState.withLock { $0.ready = true }
             }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch is TaskTimeoutError {
-            logError(
-                "Fast Vision OCR timed out after \(recognitionTimeout) seconds"
-            )
-            throw QueryError.timeoutError
-        }
-    }
-
-    private func logAccurateRecognitionFallback(error: Error) {
-        if error is TaskTimeoutError {
-            logError(
-                "Accurate Vision OCR timed out after \(recognitionTimeout) seconds; "
-                    + "retrying with fast recognition"
-            )
-        } else {
-            logError(
-                "Accurate Vision OCR failed: \(error.localizedDescription); "
-                    + "retrying with fast recognition"
-            )
+            return observations
         }
     }
 
@@ -160,14 +118,8 @@ extension AppleOCREngine {
             recognitionLevel: recognitionLevel
         )
 
-        if observations.isEmpty, language == .auto {
-            // Fast recognition does not support Japanese. An empty fast result is final,
-            // rather than a reason to issue a second fast request with another language.
-            guard recognitionLevel == .accurate else {
-                throw QueryError.error(
-                    type: .noResult, message: I18nHelper.localizedString("ocr.empty_result")
-                )
-            }
+        if observations.isEmpty, language == .auto, recognitionLevel == .accurate {
+            try Task.checkCancellation()
             logInfo("No text recognized with auto language, retrying with Japanese.")
             return try await performSingleModernVisionOCR(
                 on: cgImage,
@@ -218,31 +170,18 @@ extension AppleOCREngine {
             )
         }
 
+        let cpu = recognitionLevel == .accurate ? Self
+            .preferredCPU(in: request.supportedComputeStageDevices[.main]) : nil
+        if let cpu { request.setComputeDevice(cpu, for: .main) }
+
         logInfo(
             "Performing modern Vision OCR with language: \(language), "
-                + "level: \(recognitionLevel), "
+                + "level: \(recognitionLevel), device: \(cpu == nil ? "automatic" : "CPU"), "
                 + "auto detect: \(request.automaticallyDetectsLanguage)"
         )
 
         do {
-            // Perform OCR using the new async API - returns [RecognizedText]
-            let recognizedTexts = try await request.perform(on: cgImage)
-
-            if recognizedTexts.isEmpty {
-                logInfo("No text recognized in the image with language: \(language)")
-
-                // For empty results, don't throw error - let caller handle retry logic
-                if language == .auto {
-                    // Return empty array, caller will handle Japanese retry
-                    return []
-                } else {
-                    // For specific language, throw error
-                    let message = I18nHelper.localizedString("ocr.empty_result")
-                    throw QueryError.error(type: .noResult, message: message)
-                }
-            }
-
-            return recognizedTexts
+            return try await request.perform(on: cgImage)
 
         } catch is CancellationError {
             throw CancellationError()
@@ -330,9 +269,6 @@ extension AppleOCREngine {
                 continuationGate.resume(returning: results)
             }
 
-            let enableAutoDetect = !hasValidOCRLanguage(language)
-            logInfo("Performing Vision with language: \(language), auto detect: \(enableAutoDetect)")
-
             // Configure Vision request
             request.recognitionLevel = .accurate
             request.recognitionLanguages = AppleLanguageMapper.shared.ocrRecognitionLanguageStrings(
@@ -340,13 +276,20 @@ extension AppleOCREngine {
             )
             // Correction is usually useful
             request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = enableAutoDetect
+            request.automaticallyDetectsLanguage = !hasValidOCRLanguage(language)
 
             let requestHandler = VNImageRequestHandler(cgImage: cgImage)
 
             // Perform request on background queue
             // Note: We use DispatchQueue instead of Task.detached to avoid potential issues
             DispatchQueue.global().async {
+                // Legacy Vision can throw while listing devices. Keep its default in that case.
+                let cpu = Self.preferredCPU(in: try? request.supportedComputeStageDevices[.main])
+                if let cpu { request.setComputeDevice(cpu, for: .main) }
+                logInfo(
+                    "Performing legacy Vision OCR with language: \(language), "
+                        + "device: \(cpu == nil ? "automatic" : "CPU"), auto detect: \(request.automaticallyDetectsLanguage)"
+                )
                 do {
                     try requestHandler.perform([request])
                 } catch {
@@ -355,6 +298,93 @@ extension AppleOCREngine {
                 }
             }
         }
+    }
+}
+
+// MARK: - VisionOCRFallback
+
+/// Vision may ignore cancellation. Stop waiting at the deadline without joining stalled requests.
+@available(macOS 26.0, *)
+struct VisionOCRFallback {
+    // MARK: Internal
+
+    let fastDelay: Duration
+    let timeout: Duration
+
+    func recognize(
+        using perform: @escaping @Sendable (RecognizeTextRequest.RecognitionLevel) async throws -> [OCRTextObservation]
+    ) async throws
+        -> [OCRTextObservation] {
+        try Task.checkCancellation()
+        let start = ContinuousClock.now
+        let deadline = start + timeout
+        let (events, sink) = AsyncStream<Event>.makeStream()
+
+        func attempt(_ level: RecognizeTextRequest.RecognitionLevel) -> Task<(), Never> {
+            Task {
+                do {
+                    try Task.checkCancellation()
+                    let observations = try await perform(level)
+                    sink.yield(.completed(observations))
+                } catch {
+                    sink.yield(.failed(level, error))
+                }
+            }
+        }
+
+        let accurate = attempt(.accurate)
+        var fast: Task<(), Never>?
+        let timer = Task {
+            try await Task.sleep(until: start + fastDelay, tolerance: .milliseconds(10), clock: .continuous)
+            sink.yield(.startFast)
+            try await Task.sleep(until: deadline, tolerance: .milliseconds(10), clock: .continuous)
+            sink.finish()
+        }
+        defer {
+            sink.finish()
+            timer.cancel()
+            accurate.cancel()
+            fast?.cancel()
+        }
+
+        var failure: Error?
+        var finished = 0
+        for await event in events {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { break }
+            switch event {
+            case .startFast:
+                break
+            case let .completed(observations):
+                if !observations.isEmpty { return observations }
+                finished += 1
+            case let .failed(level, error):
+                if error is CancellationError { throw error }
+                logError("Vision OCR \(level) failed: \(error.localizedDescription)")
+                if level == .accurate || failure == nil { failure = error }
+                finished += 1
+            }
+
+            if finished == 2 {
+                if let failure { throw failure }
+                throw QueryError.error(type: .noResult, message: I18nHelper.localizedString("ocr.empty_result"))
+            }
+            if fast == nil {
+                logInfo("Starting fast Vision OCR after \(start.duration(to: .now))")
+                fast = attempt(.fast)
+            }
+        }
+        try Task.checkCancellation()
+        logError("Vision OCR timed out after \(timeout)")
+        throw QueryError.timeoutError
+    }
+
+    // MARK: Private
+
+    private enum Event {
+        case startFast
+        case completed([OCRTextObservation])
+        case failed(RecognizeTextRequest.RecognitionLevel, Error)
     }
 }
 
