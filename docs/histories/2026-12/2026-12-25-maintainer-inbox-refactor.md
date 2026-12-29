@@ -1,22 +1,25 @@
-## 2026-12-25 | 任务：精简收件箱的事件处理和分诊
+## 2026-12-25 | 任务：区分人工接手、自动等待与禁止操作
 
-- **Links:** [Issue #771](https://github.com/tisfeng/Easydict/issues/771)、`e249c9039`
+- **Links:** [Issue #771](https://github.com/tisfeng/Easydict/issues/771)、
+  [12-19 分诊](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-19-maintainer-intake.md)、
+  [12-20 人工输入](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-20-agent-decisions.md)、
+  [12-25 写入对账](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-25-inbox-simplification.md)、
+  [12-25 手动派工](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-25-inbox-trigger-policy.md)、
+  [12-25 分诊重构](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-25-maintainer-inbox-refactor.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
 
-可信代码复现按项目指南执行，让历史待办、翻译消息和重复表单少打断单帖处理。
+自动审查达到阈值后，明确派工也曾在第一条行内回复前被阻止。与此同时，过期授权不能随新反馈继续生效。
 
 ### 关键决策与变更
 
-- 复现前先分析报告附件，再根据要运行的代码选择隔离要求。自动任务保留时段、队列和外部代码限制。
-- 投递按本次编号确认，完整轮仍须扫描。已预约任务必须绑定或取消，长期环境阻塞按日复核，新反馈或提交提前唤醒。
-- 普通反馈和明确接手共用同一份人工输入。保留人工暂停及解除凭据。手动范围只能在 manual 来源明确传递。
-- 状态与优先级生成一份差额预览。逐步回读，避免整组覆盖人工标签。中断先对账，按现状重新计算剩余操作。
-- 质量判断沿用旧台账。缺信息保留提醒期限，自动关闭未复现的旧报告复用最新正式版实测，历史 attempt 不代表关单类型。
-- PR 正文按 Markdown 识别示例，提交历史和最终消息始终按纯文本检查。合并后复扫实际内容并核对关联状态。
+- 按原文和身份识别人工输入，保留输入快照。普通讨论不自动视为接手，内容变化后重新评估。
+- 自动队列等待与明确禁止分开判断。手动授权只随可信调用传递，按入口、编号和动作核对，预览不能跨来源复用。
+- 按投递确认处理范围，完整轮仍需扫描。延迟界面验收时保留场景，不提前邀审。
+- 标签只写差量，每步回读。中断先核对现状，保留已完成的远端回执，再计算剩余动作。
 
 ### 验证
 
-- 分阶段运行项目预检与收件箱测试，覆盖事件确认、人工接手、标签写入中途保护、旧报告复核和合并后的真实 Git 历史。
-- 只读复制现有 SQLite 到内存验证分类与队列，独立目录验证监听器依赖和手动范围。未在 GitHub 制造测试事件。
+同一投稿对照手动、自动和事件来源。用内存中的台账副本核查分类，覆盖暂停、撤权、跨来源重放、部分成功和回滚。
+没有为验证在 GitHub 创建测试事件。

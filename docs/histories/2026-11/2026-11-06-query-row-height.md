@@ -1,43 +1,18 @@
-## 2026-11-06 | 任务：修复服务模型设置触发的查询行高崩溃
+## 2026-11-06 | 任务：后台 OCR 重建引发查询行高异常
 
-**Links:** None
+- **Links:** [11-06 行高异常](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-11/2026-11-06-query-row-height.md)
+- **Context:** `Codex / GPT-6 / macOS 27.0.1 / Xcode 27.2 (27B52)`
 
-### 执行上下文
+### 目标
 
-- **Agent Name:** `Codex`
-- **Model:** `GPT-6`
-- **Environment:** `macOS 27.0.1 / Xcode 27.2 (27B52)`
+粘贴服务模型名后，NSTableView 抛出第 0 行高度为零的异常。设置通知是重载触发点。
 
-### 用户请求
+### 关键决策与变更
 
-用户在服务设置中粘贴模型名称后遇到 NSTableView 第 0 行高度为 0 的异常，授权执行已讨论的局部修复方案。
-
-### 变更
-
-- 后台 OCR 重建查询模型时，在绑定控制器和协作者前初始化 `queryViewHeight` 为当前窗口的最小输入高度。
-- 输入行行高代理将有限高度限制为至少最小输入高度，非有限值直接使用最小高度。
-- 创建并归档任务计划；保留服务通知和模型同步逻辑，未新增或扩写测试。
-
-### 设计意图
-
-后台 OCR 新模型的默认高度为 0，而服务配置通知可触发后台查询控制器的表格刷新。
-初始化补齐模型状态，行高出口保证 AppKit 获取有效正值，并保留正常多行输入的较大高度。
-此缺陷与用户截图调用链吻合，但未在运行时确认截图中的实例身份。
+- 后台 OCR 重建的模型在绑定前缺少有效输入高度。初始化时先设置当前窗口的最小输入高度。
+- 代理出口对非有限值回退到最小高度，并限制有限值的下界。仍允许多行输入增长。
+- 后续 [Swift 迁移](../2026-12/2026-12-16-swift-migration.md) 已将后台识别移出隐藏控制器。保留此例用于排查重载时序。
 
 ### 验证
 
-- `xcodebuild test -workspace Easydict.xcworkspace -scheme Easydict -derivedDataPath "$agent_dd" -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO -only-testing:EasydictTests/ReverseTranslationTests -only-testing:EasydictTests/QueryModelCancellationTests -resultBundlePath "$result_bundle"`：Debug 构建成功，2 个 suite、15 个测试通过，0 失败；使用按 checkout 隔离的 Agent DerivedData。
-- `xcresulttool get test-results summary`：结果为 Passed，15 个测试，0 失败；结果包名为 `easydict-query-row-height-20261106.xcresult`。
-- `git diff --check`：通过。
-- review 技能审查：无有效 finding；核对了初始化顺序、窗口最小高度、多行输入及未改动的结果行分支，构建前后生产文件内容一致。
-- 构建记录了 App Intents 元数据跳过、既有桥接头弃用警告；测试宿主有 Ollama 本地服务不可达日志，所选离线测试通过。
-- 手动检查：确认测试宿主已退出，用户 Xcode 中暂停的原实例保留。
-
-### 受影响文件
-
-- `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.m`
-- `docs/histories/2026-11/2026-11-06-query-row-height.md`
-
-### 后续事项
-
-- 已有测试不直接覆盖行高崩溃；设置页面粘贴模型、后台 OCR 成功/失败后修改模型，以及输入/缩放视觉验收仍需手动验证。
+当时结果包显示 15 项测试通过。离线测试覆盖有限，不能据此推断所有设置操作均已实测。
