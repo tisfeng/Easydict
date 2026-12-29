@@ -29,6 +29,10 @@ class PrepareError(RuntimeError):
         self.exit_code = exit_code
 
 
+class SnapshotDrift(PrepareError):
+    """A live read disagrees with the frozen version before checkout."""
+
+
 @lru_cache(maxsize=1)
 def branch_policy() -> Any:
     path = Path(__file__).resolve().parents[2] / "git-commit" / "scripts" / "branch_name.py"
@@ -86,16 +90,19 @@ def parse_pr_ref(pr_ref: str) -> tuple[str | None, str]:
 
 
 def load_pr_metadata(repo_hint: str | None, view_ref: str, expected_head: str | None, pr_json: str | None) -> dict[str, Any]:
+    snapshot = {}
     if pr_json:
         raw = json.loads(Path(pr_json).read_text(encoding="utf-8"))
-        pr = raw.get("pr") if isinstance(raw, dict) and isinstance(raw.get("pr"), dict) else raw
+        if isinstance(raw, dict) and isinstance(raw.get("pr"), dict):
+            snapshot = raw
+        pr = snapshot.get("pr", raw)
         if not isinstance(pr, dict):
             raise PrepareError("Invalid --pr-json payload")
     else:
         cmd = [
             "gh", "pr", "view", view_ref,
             *(["--repo", repo_hint] if repo_hint else []),
-            "--json", "author,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,number,url",
+            "--json", "author,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,number,url,mergeable,mergeStateStatus",
         ]
         pr = json.loads(run(cmd).stdout)
 
@@ -106,8 +113,14 @@ def load_pr_metadata(repo_hint: str | None, view_ref: str, expected_head: str | 
     base_owner, base_repo, pr_number = m.group(1), m.group(2), int(pr["number"])
     if repo_hint and f"{base_owner}/{base_repo}".casefold() != repo_hint.casefold():
         raise PrepareError(f"PR URL repository {base_owner}/{base_repo} does not match {repo_hint}")
-    if int(view_ref) != pr_number:
+    if int(view_ref) != pr_number or int(m.group(3)) != pr_number:
         raise PrepareError(f"PR number {pr_number} does not match {view_ref}")
+    if snapshot:
+        if snapshot.get("repo", f"{base_owner}/{base_repo}").casefold() != f"{base_owner}/{base_repo}".casefold():
+            raise PrepareError("Snapshot repository differs from PR URL")
+        for key in ("number", "headRefOid", "baseRefName"):
+            if key in snapshot and snapshot[key] != pr[key]:
+                raise PrepareError(f"Snapshot {key} differs from PR metadata")
 
     head_owner = (pr.get("headRepositoryOwner") or {}).get("login") or ""
     head_repo = (pr.get("headRepository") or {}).get("name") or ""
@@ -117,20 +130,22 @@ def load_pr_metadata(repo_hint: str | None, view_ref: str, expected_head: str | 
     author = ((pr.get("author") or {}).get("login") or "") if isinstance(pr.get("author"), dict) else ""
     if not all([head_owner, head_repo, head_branch, head_oid, base_branch]):
         raise PrepareError("Incomplete PR metadata (fork may be unavailable)")
-    if expected_head and head_oid != expected_head:
-        raise PrepareError(f"PR head {head_oid} differs from expected {expected_head}; recollect snapshot")
-
     validate = branch_policy()["validate_literal"]
     try:
         validate(head_branch)
         validate(base_branch)
     except ValueError as err:
         raise PrepareError(str(err)) from err
+    if expected_head and head_oid != expected_head:
+        error = PrepareError if pr_json else SnapshotDrift
+        raise error(f"PR head {head_oid} differs from expected {expected_head}; recollect snapshot")
 
     return {
         "base_owner": base_owner, "base_repo": base_repo, "base_branch": base_branch,
         "head_owner": head_owner, "head_repo": head_repo, "head_branch": head_branch,
         "head_oid": head_oid, "pr_number": pr_number, "pr_url": url, "pr_author": author,
+        "base_tip": snapshot.get("baseRefOid"),
+        "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
     }
 
 
@@ -289,6 +304,9 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
     repo_dir = Path(git_out(Path.cwd(), "rev-parse", "--show-toplevel"))
     repo_hint, view_ref = parse_pr_ref(args.pr_ref)
     meta = load_pr_metadata(repo_hint, view_ref, args.expected_head, args.pr_json)
+    expected_base = args.expected_base_sha or meta["base_tip"]
+    if meta["base_tip"] and expected_base != meta["base_tip"]:
+        raise PrepareError("Expected base differs from snapshot; recollect before preparation")
 
     head_owner, head_repo = meta["head_owner"], meta["head_repo"]
     head_branch, head_oid = meta["head_branch"], meta["head_oid"]
@@ -356,11 +374,12 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
     # Validate frozen head, frozen base, and unique merge-base before mutating any checkout.
     fetched_head = git_out(repo_dir, "rev-parse", head_remote_ref)
     if fetched_head != head_oid:
-        raise PrepareError(f"PR head moved from '{head_oid}' to '{fetched_head}'. Rerun preparation.")
+        raise SnapshotDrift(f"PR head moved from '{head_oid}' to '{fetched_head}'. Recollect snapshot.")
     base_oid = git_out(repo_dir, "rev-parse", base_remote_ref)
-    if args.expected_base_sha and base_oid != args.expected_base_sha:
-        raise PrepareError(f"PR base moved from '{args.expected_base_sha}' to '{base_oid}'. Recollect snapshot.")
+    if expected_base and base_oid != expected_base:
+        raise SnapshotDrift(f"PR base moved from '{expected_base}' to '{base_oid}'. Recollect snapshot.")
     frozen_merge_base = merge_base_oid(repo_dir, base_oid, head_oid)
+    behind_base = int(git_out(repo_dir, "rev-list", "--count", f"{head_oid}..{base_oid}"))
 
     if checkout_mode == "worktree":
         target_dir, selected_branch, selection_reason = prepare_worktree_checkout(
@@ -468,7 +487,15 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
             merge_latest_base(target_dir, selected_branch, base_oid, pr_number, pr_url, base_upstream, is_worktree=False)
 
     checkout_head = git_out(target_dir, "rev-parse", "HEAD")
-    final_info = branch_info(target_dir, selected_branch) or {"upstream": ""}
+    final_info = branch_info(target_dir, selected_branch)
+    if not final_info or current_branch(target_dir) != selected_branch or not is_clean(target_dir):
+        raise PrepareError("Prepared checkout changed or is dirty; inspect before continuing")
+    if mode == "prepare":
+        if (final_info["remoteref"] != f"refs/heads/{head_branch}"
+                or not same_github_repo_url(remotes.get(final_info["remote"], ""), head_owner, head_repo)):
+            raise PrepareError("Prepared checkout no longer tracks the PR branch")
+        if checkout_head != head_oid and (review_mode != "git_objects" or not is_ancestor(target_dir, head_oid, checkout_head)):
+            raise PrepareError("Prepared checkout no longer matches PR head")
     ahead, behind = [int(x) for x in git_out(target_dir, "rev-list", "--left-right", "--count", f"{checkout_head}...{head_oid}").split()]
     if mode == "merge":
         review_mode = "integration"
@@ -482,6 +509,9 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         "base_sha": base_oid,
         "base_branch": base_branch,
         "merge_base_sha": frozen_merge_base,
+        "behind_base": behind_base,
+        "mergeable": meta["mergeable"],
+        "merge_state": meta["merge_state"],
         "checkout": {
             "path": str(target_dir.resolve()),
             "branch": selected_branch,
@@ -518,12 +548,15 @@ def main() -> int:
             print(json.dumps(receipt, ensure_ascii=False))
         else:
             print(f"Prepared PR #{receipt['number']} on {receipt['checkout']['branch']} ({receipt['checkout']['path']})")
+            print(f"PR head behind base by {receipt['behind_base']} commits; "
+                  f"mergeable={receipt['mergeable']}, mergeStateStatus={receipt['merge_state']}")
         return 0
     except (PrepareError, OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         exit_code = err.exit_code if isinstance(err, PrepareError) else 1
         print(f"error: {err}", file=sys.stderr)
         if args.json:
-            print(json.dumps({"schema_version": 3, "status": "failed", "exit_code": exit_code, "error": str(err)}, ensure_ascii=False))
+            print(json.dumps({"schema_version": 3, "status": "failed", "exit_code": exit_code,
+                              "snapshot_drift": isinstance(err, SnapshotDrift), "error": str(err)}, ensure_ascii=False))
         return exit_code
 
 

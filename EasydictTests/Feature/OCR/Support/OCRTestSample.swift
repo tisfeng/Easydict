@@ -7,10 +7,7 @@
 //
 
 @testable import Easydict
-import Foundation
-import Testing
 
-/// Keep test inputs independent of the recorded output so a missing snapshot fails the case.
 enum OCRTestSample: String, CaseIterable, Sendable {
     // MARK: - English Text Cases
 
@@ -115,13 +112,6 @@ enum OCRTestSample: String, CaseIterable, Sendable {
 
     // MARK: Internal
 
-    struct Snapshot: Decodable, Sendable {
-        let visionLines: [String]
-        let mergedLines: [String]
-
-        var mergedText: String { mergedLines.joined(separator: "\n") }
-    }
-
     var imageName: String { rawValue }
 
     /// Mixed scripts and Japanese use automatic detection. Classical Chinese has its own merging rules.
@@ -129,20 +119,5 @@ enum OCRTestSample: String, CaseIterable, Sendable {
         if imageName.hasPrefix("ocr-en-") { return .english }
         if imageName.hasPrefix("ocr-zh-classical-") { return .classicalChinese }
         return .auto
-    }
-
-    func snapshot() throws -> Snapshot {
-        let snapshots = try Self.snapshots.get()
-        return try #require(snapshots[imageName], "Missing OCR snapshot for \(imageName)")
-    }
-
-    // MARK: Private
-
-    private final class BundleLocator {}
-
-    private static let snapshots = Result {
-        let bundle = Bundle(for: BundleLocator.self)
-        let url = try #require(bundle.url(forResource: "OCRTextSnapshots", withExtension: "json"))
-        return try JSONDecoder().decode([String: Snapshot].self, from: Data(contentsOf: url))
     }
 }
