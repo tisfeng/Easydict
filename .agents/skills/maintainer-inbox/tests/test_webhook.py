@@ -140,6 +140,20 @@ with sqlite3.connect(":memory:") as db:
         self.assertTrue(gmail_due(db, now))
         self.assertTrue(due(db, now))
 
+    def test_closed_mail_review_wakes_once_due_but_respects_hold(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox._upsert_item(db, make_item(55, kind="pullRequest", state="MERGED"))
+        review = inbox.queue_mail_review(db, 55, "merged")
+        self.assertFalse(gmail_due(db, review["nextCheck"] - 1))
+        self.assertTrue(gmail_due(db, review["nextCheck"]))
+        inbox.kv_put(db, "direction:55", {"action": "human-hold"})
+        self.assertFalse(gmail_due(db, review["nextCheck"]))
+        inbox.kv_put(db, "direction:55", {})
+        inbox.kv_put(db, "manualHold:55", True)
+        self.assertFalse(gmail_due(db, review["nextCheck"]))
+
     def test_signed_delivery_replay_and_filter(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
