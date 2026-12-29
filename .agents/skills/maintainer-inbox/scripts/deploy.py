@@ -23,7 +23,7 @@ def git(*args):
 
 
 def trusted_tree(commit):
-    if (git("branch", "--show-current") != "dev" or git("rev-parse", "HEAD") != commit
+    if (git("rev-parse", "--verify", "refs/heads/dev") != commit or git("rev-parse", "HEAD") != commit
             or git("status", "--porcelain", "--", ".")):
         raise SystemExit("Use a clean maintainer-inbox on the reviewed local dev commit")
     return git("rev-parse", "HEAD:./")
