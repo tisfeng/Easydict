@@ -1,6 +1,6 @@
 ## 2026-12-22 | 任务：恢复巡查 GitHub 大响应读取
 
-- **Links:** None
+- **Links:** [12-22 读取恢复](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-22-inbox-read-recovery.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 未使用`
 
 ### 目标
