@@ -181,6 +181,8 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(invites.gate(self.db, pr))
         version = inbox.fingerprint(pr, True)
         evidence = dict(number=2, version=version, head="abc123", base="def456", independent_review="reviewer",
+                        scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), risk="feature", blockers=[],
+                        alternative="existing list", tradeoff="extra button", recommendation="accept",
                         reason="verified", need="revisit results", approach="use per-window history",
                         implementation="bounded list", verification="local Xcode run",
                         scenarios=[dict(input="back", expected="previous", actual="previous", status="pass")])
@@ -204,6 +206,10 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertTrue(invites.gate(self.db, pr))
         inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="acceptance"))
         self.assertEqual(flow.next_action(self.db, pr), ("reconcile", "bot"))
+        inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="review", head="previous"))
+        self.assertEqual(flow.next_action(self.db, pr), ("reconfirm", "maintainer"))
+        self.assertFalse(invites.gate(self.db, pr))
+        inbox.kv_put(self.db, "invitation:2", {})
         for change in (dict(headRefOid="new"), dict(baseRefOid="new"), dict(isDraft=True),
                        dict(reviewThreads=[dict(isResolved=False)]), dict(commits={"nodes": []}),
                        dict(reviewDecision="CHANGES_REQUESTED"), dict(labels=[dict(name="needs author")])):
@@ -286,6 +292,7 @@ class MaintenanceWorkflow(unittest.TestCase):
     def test_reviewers_only_fill_open_slots(self):
         people = [dict(login=name) for name in ("first", "second", "third")]
         self.assertEqual(invites.selection(people, set(), set(), set())[1], ["first", "second"])
+        self.assertEqual(invites.selection(people[:1], set(), set(), set())[1], ["first"])
         self.assertEqual(invites.selection(people, {"first"}, {"first"}, {"second"})[1], ["third"])
         self.assertFalse(invites.selection(people, {"first"}, {"second"}, set())[1])
         self.assertEqual(invites.selection(people, {"first"}, set(), {"first"})[1], ["second"])
@@ -774,7 +781,9 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("finish", thread="review", result="pass", stage="merge", head="abc123", base="def456")
         evidence = dict(number=1, version=self.version, head="abc123", base="def456",
                         scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
-                        independent_review="review", risk="docs", reason="checked", credits=[])
+                        independent_review="review", risk="docs", reason="checked", credits=[],
+                        scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
+                        blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
         with self.assertRaisesRegex(ValueError, "independent review"):
             inbox.record(self.db, "evidence", [dict(evidence, independent_review="other")])
             self.invoke("gate")
@@ -1109,7 +1118,9 @@ class MaintenancePolicy(unittest.TestCase):
                                stage="merge", head=pr["headRefOid"], base=pr["baseRefOid"]))
         ev = dict(number=103, version=inbox.discussion_version(pr), head=pr["headRefOid"], base=pr["baseRefOid"],
                   scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
-                  independent_review="review", risk="docs", reason="checked", credits=[])
+                  independent_review="review", risk="docs", reason="checked", credits=[],
+                  scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
+                  blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
         inbox.record(self.db, "evidence", [ev])
         checks = [dict(name=n, state="SUCCESS") for n in ("Build (macOS)", "GitGuardian Security Checks")]
         info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha=pr["headRefOid"]),

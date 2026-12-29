@@ -38,7 +38,8 @@
 
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
-  - 自动维护中 2 小时内刚同步的非 P0 项进入 `cooldown`；结果不明用 `check-branch` 对账。更新后作废旧验收，复用原审查对话复查新 CI 与线程。
+  - 自动维护仅在已进入合并阶段、其余条件满足且确需同步时处理 `BEHIND`。等作者、CI、必要验证、人工或邀审时保留原分支。真冲突、明确要求的手动同步走各自入口。非 P0 同步冷却 2 小时，连续 24 小时内已同步两次的同一补丁遇到第三次转 `sync_limit`，用 manual 等待维护者选择合并窗口，不再短轮询。结果不明用 `check-branch` 对账。
+  - 记录 PR 返回的 base 与 dev 实际 tip。仅 tip 前进时先审影响，不清空旧证据。可信脚本在拥有完整对象的仓库运行 `python3 -B "$DEV/.agents/skills/maintainer-inbox/scripts/pr_review.py" OLD_HEAD OLD_BASE HEAD BASE`。仅同一 head 或沿第一父链合入 dev 且完整补丁相同才允许增量判断。`incremental` 核对指南/维护改动与场景无关即可复用；`impact_review` 逐项检查基线差异、调用链、依赖、权限、构建和 CI，仅重测受影响场景；`review`、缺对象、冲突改写或影响不明重新审验。记录 `reuse` 的原 head/base、原始结果、差异、影响依据与本次新增验证，不冒充新实测。新版本由原独立对话确认后重新 finish、核线程、CI、授权、署名和 gate。
 - **待验证冲突续办**：
   - 每轮核对 `status.conflictReady`，优先可实测项，同组最早积压优先。复用 `developmentThread` 前核实绑定，不用独立复审对话开发。刷新 head 和 dev tip，重跑 `conflict-plan`，按[信任矩阵](tasks-and-verification.md#信任矩阵)重评旧限制。
   - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原派工入口。明确待人工决定或禁止自动处理的项只私报，不派工或推送。未到期或静默时不操作前台，不为同一阻塞重复派工。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
@@ -52,6 +53,8 @@
 ## 3. 自动维护的小范围修复
 
 针对明确的小范围问题（编译错误、遗漏译文、简单适配、边界或布局缺陷），在获准维护范围内优先主动修复而非反复催作者：
+
+如 preview-repair 要求先同步，只有已查实的 CI 失败或待修线程才可例外。核实问题、修复范围与授权，确认无人工、作者、实测等待且 CI 未在跑，独立 PR 标为 in progress，decide 传当前 version、state=test、repairBase=实际 dev tip，reason 写清修复与同步必要性。仅在 update_for_repair 后执行更新，沿用权限、冷却和次数限制。变更后重核。无关失败及单纯落后不得走此路径。
 
 1. 在独立任务工作树基于最新 `head` 修改常规源码、测试、本地化或文档文件（`Easydict/` 或 `EasydictTests/` 下的 `.swift`/`.m`/`.h`/`.xcstrings`/`.strings`/`.md`，允许新增测试文件），保持原设计且不顺手重构。
 2. 完成验证与独立只读复审：纯逻辑/非界面改动（`uiRequired:false`）在静默时段亦可执行；涉及界面（`uiRequired:true`）须在 `normal` 时段完成实测截图并附 `uiVerification`。
@@ -68,11 +71,24 @@
   - 传 `flow` `reviewers`（`focus` 至多 8 个核心路径）筛选近一年相关且具写权限的真人维护者，核实后执行 `invite`（`approved:true` + 简短中文 `question`），由 `easydict-bot` 正式 Request review 并主讨论一次 `@` 提醒。
   - 48 小时无响应可 `remind` 一次，72 小时可 `backup` 补邀一人；不公开敏感或紧急风险，直接私下汇报维护者。
 
-## 5. 低风险合并
+### 统一评审报告
+
+所有 PR（含 Bug、新功能、文档及维护）先读原帖、关联 Issue、讨论、实际执行路径与备选方案。独立审查者逐项给证据，主会话核实后用现有 `evidence` 保存。旧记录缺项按原始材料补齐，证据不足标待查，不猜分或默认通过。
+
+- 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新派整单。
+- `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
+- `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
+- `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开合并说明、邀审或请求修改时用同一简报「价值 / 方案 / 质量 / 验证 · 核心实测与缺口 · 风险和待决问题 · 下一步」，按 Bot 回执复用，同版无变化不重复发，不公开敏感细节。
+- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私报维护者，不重复派工。
+- 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文、basis 判断依据及 implementation:true。新功能必须明确同意产品范围并记 product:true，空批准不足。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
+- `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 续办，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
+- 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私报维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留旧回执，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
+
+## 5. 自动合并
 
 仅在维护者明确持续授权的自动任务中可执行（普通 `review-pr` 不授权合并；手动合并按 [`SKILL.md`](../SKILL.md#验收与合并)）：
 
-1. **适用范围**：目标 `dev`、非草稿、单一低风险改动（事实明确的文档更正、使用指南、链接、本地化、已证无行为变化的代码整理、或带前后实测证据的小范围独立 Bug 修复）。新功能、服务、复杂交互、重构、依赖、工程/CI、权限/安全/隐私及有争议项转人工。
+1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix`（准确指南、无行为变化整理或有前后实测的独立修复）当轮推进。复杂修复与新功能须再通过上方人工门禁。涉及敏感服务、重构、依赖、工程/CI、权限、安全、隐私或争议时优先标 manual，仅人工处理。混合改动按最高风险分流。
 2. **完备前置**：独立审查通过、全部必需 CI 绿色、无未解决线程或待测项、已准备[合并说明](issues.md#标签与状态说明)与[共同署名](credits.md)、记录 `evidence`。
 3. **门禁与执行**：运行 `flow` `{"op":"gate","number":123,"version":"…","message":"最终标题与正文"}` 核验检查、安全路径、署名与防提前关单，通过后立即执行 `gh pr merge N -R tisfeng/Easydict --squash --match-head-commit HEAD_SHA`（显式传入已核验的标题与正文）。
 4. **合并后收尾**：回读 `MERGED`、目标分支包含提交及实际署名，立即执行下方 `merge-after` 与[发布跟进](patrol-and-ops.md#发布跟进)。

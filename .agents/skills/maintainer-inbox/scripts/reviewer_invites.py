@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 import time
 
 import inbox as core
+import pr_review
 
 ROOT = "repos/" + core.REPO
 
@@ -109,6 +110,9 @@ def gate(db, item, operation=None):
     if core.restriction(db, item, operation) or core.ui_blocked(db, item):
         return False
     n = item["number"]
+    prior = core.kv_get(db, f"invitation:{n}", {})
+    if prior.get("status") == "done" and prior.get("head") != item["headRefOid"]:
+        return False
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state,evidence_json FROM items WHERE number=?", (n,)).fetchone()
     commits = item.get("commits", {}).get("nodes", [])
@@ -118,6 +122,7 @@ def gate(db, item, operation=None):
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
             and waiting["signal"] == ev.get("signal") == core.pr_signal(item)
             and review.get("stage") == "manual" and accepted(item, review, ev)
+            and pr_review.assess(ev)["route"] == "approval"
             and all(isinstance(ev.get(k), str) and ev[k].strip()
                     for k in ("need", "approach", "implementation", "verification"))
             and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
@@ -138,7 +143,7 @@ def selection(candidates, requested, reviewed, removed):
     involved = requested | reviewed
     missing = max(0, 2 - len(involved))
     targets = [u for u in names if u not in involved][:missing]
-    return sorted(involved), targets if len(targets) == missing else []
+    return sorted(involved), targets if not removed or len(targets) == missing else []
 
 
 def followup_targets(prior, candidates, requested, reviewed, removed, now, *, purpose="review", responders=()):
@@ -209,16 +214,20 @@ def run(db, req, item):
         targets = prior["targets"]
     else:
         question = req.get("question", "").strip()
-        if not targets or len(involved) + len(targets) < 2 or targets != req.get("targets"):
+        if not targets or targets != req.get("targets"):
             raise ValueError("Insufficient, duplicate or changed reviewers")
         if not question:
             raise ValueError("Provide a public technical question for reviewers")
+        ev = pr_review.evidence(db, n)
+        if ev["risk"] == "feature":
+            question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
-            or info["mergeable_state"] not in ("clean", "blocked")
-            or info["head"]["sha"] != item["headRefOid"] or info["base"]["sha"] != item["baseRefOid"]
+            or info["mergeable_state"] not in ("clean", "blocked", "behind")
+            or info["head"]["sha"] != item["headRefOid"]
+            or (info["mergeable_state"] != "behind" and info["base"]["sha"] != item["baseRefOid"])
             or info.get("auto_merge") or info["draft"] or info["state"] != "open"):
         raise ValueError("PR changed or blocked")
     if not prior or op == "remind":

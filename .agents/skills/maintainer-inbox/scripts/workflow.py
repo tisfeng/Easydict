@@ -21,6 +21,7 @@ import issue_pr
 import policy
 import branch_update
 import reviewer_invites
+import pr_review
 import merge_issues
 import mail_evidence
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
@@ -282,6 +283,8 @@ def patrol(db, req):
 
 
 def verification_action(pending):
+    if pending.get("awaitChange"):
+        return "await_environment"
     return "verify" if mode() == "normal" and core.retry_due(pending) else "defer-ui"
 
 
@@ -382,6 +385,22 @@ def pending_pr_write(db, n, locked, wait, invite, backup):
                    for v in (invite, backup)))
 
 
+def merge_readiness(db, pr, *, live=False):
+    n = pr["number"]
+    ev = pr_review.evidence(db, n)
+    if not reviewer_invites.accepted(pr, kv_get(db, f"task:{n}", {}), ev):
+        return "review"
+    if (db.execute("SELECT pending_manual FROM items WHERE number=?", (n,)).fetchone()[0]
+            or not reviewer_invites.reviewable(pr) or not pr.get("files") or not safe_files(pr, ev)
+            or "needs decision" in core.classification(pr)[0]
+            or core.codex_state(db, pr) == "findings"
+            or pr["commits"].get("totalCount", 0) >= 15):
+        return "check_handoff"
+    if not pr_review.candidate(pr, ev, live=live):
+        return "verify_approval" if pr_review.assess(ev)["route"] == "approval" else "review"
+    return "merge"
+
+
 def next_action(db, pr, branch=None, *, unknown=False):
     """Route work only. No transition here grants permission to write or merge."""
     n = pr["number"]
@@ -416,17 +435,16 @@ def next_action(db, pr, branch=None, *, unknown=False):
                 or branch.get("mergeable") not in ("MERGEABLE", "CONFLICTING")):
             return "refresh", "bot"
         if branch["mergeable"] == "CONFLICTING":
-            return "conflict", "bot"
-        if branch["mergeStateStatus"] == "BEHIND":
-            return "update", "bot"
-        if branch_update.base_tip(branch) != pr["baseRefOid"]:
+            state = branch_update.eligibility(db, branch)
+            return (state, "author" if state in ("protected", "no_permission") else "bot")
+        if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
             return "refresh", "bot"
     if wait and wait["signal"] != core.pr_signal(pr):
         return "recheck", "bot"
     if pending := kv_get(db, f"uiPending:{n}"):
         if core.author_blocked(db, pr):
             return "await_author", "author"
-        return verification_action(pending), "bot"
+        return verification_action(pending), "maintainer" if pending.get("awaitChange") else "bot"
     if core.ui_labeled(pr):
         return "reconcile", "bot"
     if not wait and task.get("head") and (task["head"], task.get("base")) != (pr["headRefOid"], pr["baseRefOid"]):
@@ -446,7 +464,28 @@ def next_action(db, pr, branch=None, *, unknown=False):
     if ci != "SUCCESS":
         return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
     if short:
+        if short["stage"] == "merge":
+            action = merge_readiness(db, pr)
+            if action == "merge" and branch and branch["mergeStateStatus"] == "BEHIND":
+                return "update", "bot"
+            return action, "bot"
         return ("review" if short["stage"] == "ci" else short["stage"]), "bot"
+    ev = pr_review.evidence(db, n)
+    if (reviewer_invites.accepted(pr, task, ev) and ev.get("signal") == core.pr_signal(pr)
+            and reviewer_invites.reviewable(pr)):
+        route = pr_review.assess(ev)["route"]
+        if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev)):
+            if merge_readiness(db, pr) == "merge":
+                return "prepare_merge", "bot"
+            return "check_handoff", "maintainer"
+        if route == "approval":
+            if (invite.get("status") == "done" and invite.get("purpose", "review") == "review"
+                    and invite.get("head") != pr["headRefOid"]):
+                return "reconfirm", "maintainer"
+            if not invite and not reviewer_invites.gate(db, pr):
+                return "prepare_invite", "bot"
+        if route in ("complete_report", "improve", "reassess", "manual"):
+            return route, "maintainer" if route == "manual" else "bot"
     if state == "test" or task.get("result") == "static_pass":
         return "validate", "bot"
     if pr.get("reviewDecision") == "APPROVED":
@@ -619,6 +658,10 @@ def branch_report(db, rows):
     retry = branch_update.schedule_retry(db, groups)
     unknown = set(groups.get("unknown", []))
     actions = progress(db, rows, unknown=unknown)
+    for row in groups.get("eligible", []):
+        n = row["number"]
+        if actions.get(n, {}).get("action") in ("check_ci", "verify_threads"):
+            actions[n] = dict(action="update_for_repair", owner="bot")
     cooling = set(groups.get("cooldown", []))
     deadlines = {row["number"]: branch_update.cooldown_until(db, row)
                  for row in rows if row["number"] in cooling}
@@ -626,6 +669,11 @@ def branch_report(db, rows):
     for n, until in deadlines.items():
         if actions.get(n, {}).get("action") == "update":
             actions[n] = dict(action="cooldown", owner="bot", until=until)
+    for state, members in groups.items():
+        if state not in ("eligible", "conflict", "cooldown"):
+            for n in members:
+                if actions.get(n, {}).get("action") == "update":
+                    actions[n] = dict(action=state, owner="maintainer")
     snapshot = {}
     changes = {}
     for row in rows:
@@ -645,7 +693,17 @@ def branch_report(db, rows):
                                            version=core.discussion_version(item))
     kv_put(db, "branchSnapshot", dict(at=now_iso(), rows=snapshot))
     backlog = track_conflicts(db, snapshot, groups)
-    return dict(conflictBacklog=backlog, branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
+    return dict(conflictBacklog=backlog, branches=groups, progress=actions, branchRetry=retry,
+                priority=priority(db, actions), conflictLabelChanges=changes)
+
+
+def priority(db, actions):
+    rank = {"merge": 0, "prepare_merge": 0, "update": 0, "verify_approval": 0,
+            "assess_invite": 1, "prepare_invite": 1, "reconfirm": 1,
+            "recheck": 2, "verify_threads": 2, "verify": 3, "validate": 3}
+    return sorted(actions, key=lambda n: (
+        not any(l["name"] == "P0" for l in core.get_item(db, n)["labels"]),
+        rank.get(actions[n]["action"], 4), n))
 
 
 def progress(db, branches=None, *, unknown=()):
@@ -656,6 +714,10 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
+        if action == "recheck":
+            ev = pr_review.evidence(db, n)
+            if ev.get("head") and ev.get("base"):
+                result[n]["compare"] = [ev["head"], ev["base"], item["headRefOid"], item["baseRefOid"]]
         if delivery := core.manual_progress(db, item):
             result[n]["manualProgress"] = delivery
     return result
@@ -699,7 +761,11 @@ def status(db):
             if (item and item["state"] in ("CLOSED", "MERGED") and not core.hard_hold(db, item)
                     and not core.pause_reason(db, item) and (state == "manual" or core.manual_review(db, item))):
                 terminal.setdefault(n, []).extend(ids)
-    return dict(mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
+    actions = progress(db)
+    reports = {n: dict(pr_review.assess(ev), current=ev.get("signal") == core.pr_signal(item))
+               for n, item in open_items(db, "pullRequest") if (ev := pr_review.evidence(db, n))}
+    return dict(priority=priority(db, actions), assessments=reports,
+                mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
                 pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
@@ -707,7 +773,7 @@ def status(db):
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults=dict(entries(db, "uiResult:")),
-                manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+                manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=actions, webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 prDevelopment=dict(entries(db, "prDevelopment:")),
                 staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
@@ -1161,7 +1227,7 @@ def merge_gate(db, item, message):
     if (kv_get(db, f"follow:{n}", {}).get("stage") != "merge"
             or not reviewer_invites.accepted(item, kv_get(db, f"task:{n}", {}), ev)
             or (ev.get("head"), ev.get("base")) != (item["headRefOid"], item["baseRefOid"])
-            or ev.get("risk") not in ("docs", "localization", "cleanup", "isolated-fix")):
+            or not pr_review.candidate(item, ev)):
         raise ValueError("Current independent review and merge stage required")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
@@ -1189,6 +1255,8 @@ def merge_gate(db, item, message):
             or any(l["name"] == "needs decision" for l in live["labels"])
             or not core.version_matches(live, core.discussion_version(item))):
         raise ValueError("Live PR state or activity changed")
+    if not pr_review.candidate(live, ev, live=True):
+        raise ValueError("Current assessment and maintainer approval required")
     return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
 
 
@@ -1398,7 +1466,7 @@ def run(db, req):
             pending.update(conflictTree=req["conflictTree"], base=row["base"])
             # Recording a background candidate does not reassess foreground availability.
             if previous.get("head") == row["head"] and not core.retry_due(previous):
-                pending.update({key: previous[key] for key in ("blocker", "retryAfter") if key in previous})
+                pending.update({key: previous[key] for key in ("blocker", "retryAfter", "awaitChange") if key in previous})
         if req.get("retryAfter") is not None:
             retry = req["retryAfter"]
             if updating_pr:
@@ -1408,6 +1476,9 @@ def run(db, req):
                         or not isinstance(retry, (float, int)) or not now < retry <= now + 86400):
                     raise ValueError("Provide a current blocker and a recheck within 24 hours")
                 pending["blocker"] = blocker
+                if (op == "ui-defer" and previous.get("head") == item["headRefOid"]
+                        and previous.get("blocker") == blocker and core.retry_due(previous)):
+                    pending["awaitChange"] = True
             pending["retryAfter"] = retry
         if updating_pr and previous and previous != pending:
             kv_put(db, f"previousVerification:{n}", previous)
@@ -1427,6 +1498,12 @@ def run(db, req):
             if (not branch or branch.get("headRefOid") != item["headRefOid"]
                     or branch_update.eligibility(db, branch) != "conflict"):
                 raise ValueError("Expected a current conflict on the delivered PR")
+        if req.get("stage") == "merge":
+            core.guard(db, item, req)
+            if (next_action(db, item)[0] != "prepare_merge"
+                    or merge_readiness(db, item, live=True) != "merge"):
+                raise ValueError("Re-review required before merge")
+            return follow(db, n, "merge")
         if (req.get("stage") not in ("review", "manual", "done", "fix")
                 or {n, kv_get(db, f"task:{n}").get("issue")}.intersection(active)):
             raise ValueError("Re-review required before merge")

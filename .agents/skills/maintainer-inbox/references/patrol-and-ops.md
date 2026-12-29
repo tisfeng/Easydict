@@ -20,7 +20,7 @@
 2. **逐项推进**：
    - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。每轮同步后执行 `flow pr-admission`，包括没有新 PR 的轻量轮。按 `begin`、`sync` 和 `status` 的 `prInvitations` 补查历史邀请。人工分工确认不代表授权，需核对 Bot 回执，结果不明先对账。
    - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 历史分诊。
-   - 按 [PR 流程](pr-workflow.md) 处理 `conflictReady` 续办、分支更新、冲突修复、主动修复、独立复审、审查线程（见 [outreach.md](outreach.md#审查线程处理)）、技术邀审与低风险合并。
+   - 按 [PR 流程](pr-workflow.md) 读取 priority 与 progress，优先 P0、可合并与核批准项、可邀审、增量复审及必要实测；同时遵守 conflictReady 续办、冲突修复、主动修复和[审查线程](outreach.md#审查线程处理)规则。先评审再同步，合并与邀审当轮办理。
    - 交回后复查 `status.conflictAlerts`。已记录待验冲突候选或具体阻塞时立即推荐，其他待验证冲突积压 6 小时后提醒。核对最新版本，在事件对话私报原帖、已完成步骤、阻塞、下一次可执行时间和推荐动作。按 PR、head、base 和原因去重，未变化不重复提醒，不自动转人工或公开发帖。
    - 按[发布跟进](#发布跟进)核对已合并 PR 与 `fixed in next release` 状态，并按[邮件补漏](#gmail-邮件补漏)同步 Gmail。
 3. **收尾与台账**：

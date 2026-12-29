@@ -35,6 +35,22 @@ def cooldown_until(db, pr):
     return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
 
 
+def repair_sync(db, item, base, action):
+    """A reviewed correction needs a synchronized tree before preview-repair can run."""
+    n = item["number"]
+    decision = core.latest_decision(db, n)
+    if (decision.get("repairBase") != base or decision.get("state") != "test"
+            or decision.get("pending_manual") or decision.get("progress") == "pending"
+            or not core.version_matches(item, decision.get("version"))
+            or core.ui_blocked(db, item) or core.kv_get(db, f"task:{n}", {}).get("issue")
+            or core.classification(item)[0] != {"in progress"}
+            or core.kv_get(db, f"waiting:{n}", {}).get("signal") != core.pr_signal(item)):
+        return False
+    commits = item.get("commits", {}).get("nodes", [])
+    ci = commits and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state")
+    return action in ("check_ci", "verify_threads") and ci in ("FAILURE", "ERROR", "SUCCESS")
+
+
 def eligibility(db, pr, *, repairing=False, operation=None):
     item = core.get_item(db, pr["number"]) or pr
     if core.hard_hold(db, item):
@@ -98,6 +114,23 @@ def eligibility(db, pr, *, repairing=False, operation=None):
         return "rejected"
     if pr["mergeable"] == "CONFLICTING":
         return "conflict"
+    if not directed and not repairing:
+        # Import here because workflow uses this module for conflict routing.
+        import workflow
+        if item.get("headRefOid") != pr["headRefOid"] or not core.get_item(db, n):
+            return "not_ready"
+        action = workflow.next_action(db, item)[0]
+        if action == "merge":
+            if operation and workflow.merge_readiness(db, item, live=True) != "merge":
+                return "not_ready"
+        elif not repair_sync(db, item, base_tip(pr), action):
+            return "not_ready"
+        last = core.kv_get(db, f"verifiedBranch:{n}:{pr['headRefOid']}", {})
+        if last.get("head") and not last.get("repair"):
+            previous = core.kv_get(db, f"verifiedBranch:{n}:{last['head']}", {})
+            if (previous and not previous.get("repair")
+                    and time.time() < datetime.fromisoformat(previous["verifiedAt"]).timestamp() + 86400):
+                return "sync_limit"
     if (not directed and not repairing and item and not any(v["name"] == "P0" for v in item["labels"])
             and time.time() < cooldown_until(db, pr)):
         return "cooldown"

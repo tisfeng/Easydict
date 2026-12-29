@@ -672,7 +672,7 @@ def pause_reason(db, item, *, directed=False, manual=False):
 
 
 def retry_due(pending):
-    return pending.get("retryAfter", 0) <= time.time()
+    return not pending.get("awaitChange") and pending.get("retryAfter", 0) <= time.time()
 
 
 def awaiting_pr(db, item):
@@ -998,6 +998,7 @@ def _upsert_item(db, item, fetched=False):
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")
+            pending.pop("awaitChange", None)
             pending.pop("blocker", None)
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":

@@ -23,8 +23,16 @@ class BranchUpdateTests(unittest.TestCase):
                        mergeable="MERGEABLE", viewerCanUpdateBranch=True, isCrossRepository=False,
                        maintainerCanModify=False, autoMergeRequest=None, mergeQueueEntry=None,
                        isDraft=False, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="PENDING")))]))
+        self.pr.update(baseRefOid=self.base, files=[dict(path="README.md")],
+                       commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="SUCCESS")))]))
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.discussion_version(self.pr), approved=True)
+        inbox.kv_put(self.db, "task:1", dict(step="finish", result="pass", thread="t", head=self.head, base=self.base))
+        inbox.kv_put(self.db, "follow:1", dict(stage="merge", nextCheck=10**11))
+        inbox.record(self.db, "evidence", [dict(self.req, risk="docs", independent_review="t", reason="docs",
+            scores=dict.fromkeys(workflow.pr_review.WEIGHTS, 4), blockers=[], alternative="old text",
+            scenarios=[dict(input="link", expected="ok", actual="ok", status="pass")],
+            **dict.fromkeys(workflow.pr_review.WEIGHTS, "checked"))])
 
     def test_manual_retry_respects_active_tasks_and_fork_permissions(self):
         inbox.kv_put(self.db, "branch:1", dict(status="rejected", at=inbox.now_iso(),
@@ -41,6 +49,47 @@ class BranchUpdateTests(unittest.TestCase):
             self.assertEqual(branch_update.eligibility(self.db, self.pr), "busy")
             self.assertEqual(branch_update.eligibility(self.db, clean, repairing=True), "busy")
 
+    def test_behind_waits_for_real_blockers_and_limits_successive_syncs(self):
+        row = dict(self.pr, baseRef=dict(target=dict(oid=self.new)))
+        self.assertEqual(workflow.next_action(self.db, self.pr, row)[0], "update")
+        for key, value in (("uiPending:1", dict(reason="focus")),
+                           ("follow:1", dict(stage="review"))):
+            old = inbox.kv_get(self.db, key)
+            inbox.kv_put(self.db, key, value)
+            self.assertEqual(branch_update.eligibility(self.db, row), "not_ready")
+            self.assertNotEqual(workflow.next_action(self.db, self.pr, row)[0], "update")
+            inbox.kv_put(self.db, key, old)
+        self.db.execute("UPDATE items SET pending_manual=1")
+        self.assertEqual(branch_update.eligibility(self.db, row), "not_ready")
+        self.db.execute("UPDATE items SET pending_manual=0")
+        for tip, parent in [(self.head, self.new), (self.new, self.base)]:
+            inbox.kv_put(self.db, f"verifiedBranch:1:{tip}", dict(head=parent, verifiedAt=inbox.now_iso()))
+        self.assertEqual(branch_update.eligibility(self.db, row), "sync_limit")
+
+    def test_repeated_environment_blocker_waits_for_change(self):
+        req = dict(op="ui-defer", number=1, version=self.req["version"], reason="required",
+                   blocker="display", retryAfter=workflow.time.time() + 10)
+        workflow.run(self.db, req)
+        with patch.object(workflow.time, "time", return_value=req["retryAfter"] + 10):
+            workflow.run(self.db, dict(req, retryAfter=req["retryAfter"] + 20))
+        with patch.object(workflow.time, "time", return_value=req["retryAfter"] + 50):
+            self.assertFalse(list(inbox.verification_candidates(self.db)))
+            self.assertEqual(workflow.next_action(self.db, self.pr)[0], "await_environment")
+            inbox._upsert_item(self.db, dict(self.pr, headRefOid=self.new), fetched=True)
+            self.assertTrue(inbox.retry_due(inbox.kv_get(self.db, "uiPending:1")))
+
+    def test_confirmed_repair_can_sync_only_for_reviewed_tip(self):
+        self.pr["labels"] = [dict(name="in progress")]
+        self.pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "FAILURE"
+        inbox._upsert_item(self.db, self.pr)
+        inbox.kv_put(self.db, "follow:1", {})
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "not_ready")
+        inbox.record(self.db, "decide", [dict(number=1, state="test", reason="fix build",
+            version=inbox.discussion_version(self.pr), repairBase=self.base)])
+        self.assertEqual(workflow.branch_report(self.db, [self.pr])["progress"][1]["action"], "update_for_repair")
+        changed = dict(self.pr, baseRef=dict(target=dict(oid=self.new)))
+        self.assertEqual(branch_update.eligibility(self.db, changed), "not_ready")
+
     def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
         inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
         report = workflow.branch_report(self.db, [self.pr])
@@ -53,7 +102,7 @@ class BranchUpdateTests(unittest.TestCase):
             self.assertIn("eligible", workflow.branch_report(self.db, [self.pr])["branches"])
             self.assertFalse(listener.due(self.db, deadline))
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
-        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "not_ready")
 
     def test_credit_lookup_does_not_change_sync_cooldown(self):
         record = dict(number=1, verifiedAt=inbox.now_iso())
@@ -73,7 +122,8 @@ class BranchUpdateTests(unittest.TestCase):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
         inbox._upsert_item(self.db, other)
         planned = branch_update.plan(self.db, [self.pr, other])
-        self.assertEqual([r["number"] for r in planned["eligible"]], [1, 2])
+        self.assertEqual([r["number"] for r in planned["eligible"]], [1])
+        self.assertEqual(planned["not_ready"], [2])
         self.assertEqual(branch_update.plan(self.db, [self.pr, self.pr]), {"unknown": [1]})
 
     def test_unknown_snapshot_precedes_ui_but_not_a_hold(self):
