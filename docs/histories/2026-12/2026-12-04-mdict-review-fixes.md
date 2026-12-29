@@ -3,6 +3,8 @@
 - **Links:** [PR #1431](https://github.com/tisfeng/Easydict/pull/1431)、[简明英汉 #1423](https://github.com/tisfeng/Easydict/issues/1423)、[LDOCE6 #1424](https://github.com/tisfeng/Easydict/issues/1424)
 - **Context:** `Codex / GPT-6 / macOS 26.7.3 / Xcode 27.2`
 
+后续[资源授权和 Anki 导出](2026-12-24-mdict-rendering.md)补充了换书后的授权校验和共享页面的限制。
+
 ### 目标
 
 恢复紧凑词典的标签、外置样式和发音，同时限制词条可以读取的本地文件，保证重复查词的结果一致。
