@@ -616,7 +616,7 @@ def audit(db):
                      developmentThread=development.get("thread"))
         if not due:
             entry["uiDeferredUntil"] = verification["retryAfter"]
-        if not manual:
+        if not manual or "needs decision" in core.classification(item)[0]:
             ready.append(entry)
         # Recommend delivery blockers immediately, independently of the 24h inventory report.
         current = verification.get("head") == row["head"]
@@ -1133,14 +1133,14 @@ def task(db, req, number):
         old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
         pending = kv_get(db, f"uiPending:{number}")
-        if pending and not directed and not repair and core.verification_needs_decision(item, core.latest_decision(db, number)):
-            raise policy.Blocked("Awaiting maintainer decision")
-        if pending and not directed and not repair and not core.retry_due(pending):
+        if pending and not directed and not repair and (
+                core.verification_needs_decision(item, core.latest_decision(db, number)) or not core.retry_due(pending)):
             # Do not let a background reservation consume a UI slot or clear the retry.
             if not (developing and req.get("purpose") == "conflict"
                     and any(row["number"] == number and row["head"] == req.get("head")
                             and row["base"] == req.get("base") for row in audit(db)["conflictReady"])):
-                raise policy.Blocked("Verification retry not due")
+                raise policy.Blocked("Verification retry not due" if not core.retry_due(pending)
+                                     else "Awaiting maintainer decision")
         elif patrol_record and pending and not directed:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])

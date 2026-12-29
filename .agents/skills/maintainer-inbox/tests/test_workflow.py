@@ -126,7 +126,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
         self.item["labels"] = [dict(name="needs decision"), dict(name="P2")]
         self.seed()
-        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        self.assertEqual(flow.audit(self.db)["conflictReady"][0]["base"], "new")
         inbox.record(self.db, "decide", [dict(number=1, version=self.version, expectedState="needs decision",
                                              reason="await owner")])
         report = flow.audit(self.db)
@@ -135,7 +135,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
             with self.assertRaisesRegex(ValueError, "maintainer decision"):
                 self.invoke("reserve", role="development")
-        self.assertFalse(report["conflictReady"])
+            with self.assertRaisesRegex(ValueError, "maintainer decision"):
+                self.invoke("reserve", **request)
+            self.invoke("reserve", **(request | dict(base="new")))
+            self.invoke("cancel-reservation", role="development")
+        self.assertTrue(inbox.latest_decision(self.db, 1)["pending_manual"])
         self.assertFalse(report["verifyFirst"])
         inbox.kv_put(self.db, "manualHold:1", "protected")
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
