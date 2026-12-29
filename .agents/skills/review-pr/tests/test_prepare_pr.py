@@ -57,7 +57,8 @@ class PreparePRTests(unittest.TestCase):
 
     def _run(self, wt: Path, head_oid: str, *, head_branch: str = "feat/pr", **kw: object) -> dict:
         pj = wt.parent / f"pr-{head_branch.replace('/', '_')}.json"
-        pj.write_text(json.dumps({"pr": {
+        pj.write_text(json.dumps({"baseRefOid": kw.get("tip"), "pr": {
+            "baseRefOid": kw.get("metadata"), "mergeable": kw.get("mergeable"),
             "number": 42, "url": "https://github.com/owner/repo/pull/42", "baseRefName": "main",
             "headRefName": head_branch, "headRefOid": head_oid, "author": {"login": "contrib"},
             "headRepository": {"name": "repo", "nameWithOwner": "contrib/repo"}, "headRepositoryOwner": {"login": "contrib"},
@@ -75,6 +76,36 @@ class PreparePRTests(unittest.TestCase):
                 return prep.prepare(args)
         finally:
             os.chdir(orig_cwd)
+
+    def test_live_tip_conflict_and_drift_before_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wt, head, _ = self._seed(Path(tmp), conflict=True)
+            tip = git(wt, "rev-parse", "main")
+            common = git(wt, "rev-parse", "main^")
+            with self.assertRaisesRegex(prep.SnapshotDrift, "base moved"):
+                self._run(wt, head, tip=common)
+            with self.assertRaisesRegex(prep.SnapshotDrift, "head moved"):
+                self._run(wt, common, tip=tip)
+            saved = wt.parent / "pr-feat_pr.json"
+            with self.assertRaises(prep.PrepareError) as mismatch:
+                prep.load_pr_metadata("owner/repo", "42", head, str(saved))
+            self.assertNotIsInstance(mismatch.exception, prep.SnapshotDrift)
+            response = subprocess.CompletedProcess(["gh"], 0, stdout=json.dumps(json.loads(saved.read_text())["pr"]))
+            with patch.object(prep, "run", return_value=response), self.assertRaises(prep.SnapshotDrift):
+                prep.load_pr_metadata("owner/repo", "42", head, None)
+            self.assertEqual(git(wt, "branch", "--show-current"), "main")
+            self.assertFalse(git(wt, "branch", "--list", "feat/pr"))
+            result = self._run(wt, head, tip=tip, metadata=common, mergeable="CONFLICTING")
+            self.assertEqual((result["base_sha"], result["merge_base_sha"], result["behind_base"]), (tip, common, 1))
+            self.assertEqual(result["mergeable"], "CONFLICTING")
+            self.assertEqual(git(wt, "rev-parse", "HEAD"), head)
+            self.assertEqual(git(wt, "rev-parse", "--abbrev-ref", "@{u}"), "contrib/feat/pr")
+            git(wt, "commit", "--allow-empty", "-m", "local")
+            local = git(wt, "rev-parse", "HEAD")
+            git(wt, "push", "contrib", "main:refs/heads/feat/pr", "--force")
+            with self.assertRaisesRegex(prep.PrepareError, "diverged"):
+                self._run(wt, tip, tip=tip)
+            self.assertEqual(git(wt, "rev-parse", "HEAD"), local)
 
     def test_dirty_base_guard_git_objects_and_worktree_conflict(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

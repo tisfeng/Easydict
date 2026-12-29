@@ -37,6 +37,7 @@ COLLECT_QUERY = f"""query($owner:String!,$name:String!,$number:Int!){{
       id number url title body state isDraft mergeable mergeStateStatus updatedAt
       author {{ login }}
       baseRefName baseRefOid headRefName headRefOid isCrossRepository
+      baseRef {{ name prefix target {{ oid }} }}
       headRepository {{ name nameWithOwner }}
       headRepositoryOwner {{ login }}
       files(first:100){{ nodes {{ path additions deletions changeType }} {PAGE_INFO} }}
@@ -350,6 +351,10 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
     if not isinstance(pr, dict):
         raise ReviewAPIError(f"Pull request {repo}#{number} not found")
     head_oid = pr["headRefOid"]
+    ref = pr.pop("baseRef", None) or {}
+    base_tip = (ref.get("target") or {}).get("oid")
+    if ref.get("prefix") != "refs/heads/" or ref.get("name") != pr["baseRefName"] or not base_tip:
+        raise ReviewAPIError(f"Cannot verify live base branch {repo}:{pr['baseRefName']}")
 
     # Paginate reviewThreads and other review-critical connections only when >1 page.
     raw_threads = paginate_pr_connection(
@@ -474,7 +479,9 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
         "number": number,
         "headRefOid": head_oid,
         "baseRefName": pr["baseRefName"],
-        "baseRefOid": pr["baseRefOid"],
+        # Existing callers pass the top-level value to --expected-base-sha.
+        "baseRefOid": base_tip,
+        "prBaseRefOid": pr["baseRefOid"],
         "updatedAt": pr["updatedAt"],
         "state": pr["state"],
         "mergeStateStatus": pr["mergeStateStatus"],
@@ -503,6 +510,7 @@ def refresh_snapshot(args: argparse.Namespace) -> dict[str, Any]:
     issue_comments = list(getattr(args, "issue_comments", None) or [])
 
     snapshot_path = getattr(args, "snapshot", None)
+    expected_branch = None
     if snapshot_path:
         base_snap = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
         if not isinstance(base_snap, dict) or not isinstance(base_snap.get("fingerprints"), dict):
@@ -511,6 +519,7 @@ def refresh_snapshot(args: argparse.Namespace) -> dict[str, Any]:
         pr_num = pr_num if pr_num is not None else base_snap.get("number")
         expected_head = expected_head or base_snap.get("headRefOid")
         expected_base_sha = expected_base_sha or base_snap.get("baseRefOid")
+        expected_branch = base_snap.get("baseRefName")
         snap_fps = base_snap["fingerprints"]
         for sec in expected:
             expected[sec] = expected[sec] or snap_fps.get(sec)
@@ -527,7 +536,7 @@ def refresh_snapshot(args: argparse.Namespace) -> dict[str, Any]:
     if snap["headRefOid"] != expected_head:
         changed.append("head")
     if expected_base_sha:
-        if snap["baseRefOid"] != expected_base_sha:
+        if snap["baseRefOid"] != expected_base_sha or (expected_branch and snap["baseRefName"] != expected_branch):
             changed.append("base")
     else:
         unchecked.append("base")
@@ -543,7 +552,7 @@ def refresh_snapshot(args: argparse.Namespace) -> dict[str, Any]:
 
     out: dict[str, Any] = {
         key: snap[key]
-        for key in ("schema_version", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "mergeStateStatus", "inputs", "fingerprints", "summary")
+        for key in ("schema_version", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "prBaseRefOid", "updatedAt", "state", "mergeStateStatus", "inputs", "fingerprints", "summary")
     }
     out.update(
         mode="refresh",
@@ -708,7 +717,7 @@ def emit_output(payload: Any, out_file: str | None) -> None:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         compact = {
             k: payload[k]
-            for k in ("schema_version", "mode", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "fingerprints", "summary", "unchanged", "full_check", "changed_fields", "unchecked_fields")
+            for k in ("schema_version", "mode", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "prBaseRefOid", "updatedAt", "state", "fingerprints", "summary", "unchanged", "full_check", "changed_fields", "unchecked_fields")
             if k in payload
         }
         compact["out_file"] = str(path.resolve())
