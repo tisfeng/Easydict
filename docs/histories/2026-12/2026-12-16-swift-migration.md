@@ -1,21 +1,22 @@
-## 2026-12-16 | 任务：将 Easydict 的 Objective-C 代码迁至 Swift 并重构查询窗口
+## 2026-12-16 | 任务：迁移 Swift 时保留查询、存储与窗口行为
 
-- **Links:** `5cb5f567d..7fd39c98b`、`d6e4b00a5`
+- **Links:** [09-17 路径迁移](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-09/2026-09-17-app-path-management.md)、
+  [09-27 启动和退出](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-09/2026-09-27-swift-app-lifecycle.md)、
+  [12-16 Swift 迁移](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-16-swift-migration.md)、
+  [12-17 工程入口](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-17-xcode-project-entry.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.2 (27B52)`
 
 ### 目标
 
-保留原有 AppKit 窗口、快捷键、查询流程和持久化数据，将应用与测试迁至 Swift，分离查询控制器和词条视图承担的职责。
+移除 Objective-C 桥接与 CocoaPods，保持已有数据、窗口状态、启动方式和查询结果兼容。
 
 ### 关键决策与变更
 
-- 每个窗口拥有独立的 `QuerySession`。由 `QueryPlan` 选择服务和可复用的 OCR 译文，`QueryResults` 管理请求与历史，`QueryTable` 和 `QueryWindowLayout` 处理行高与窗口增长。后台识别不再创建隐藏的控制器。
-- 服务、HTTP 接口和生词本共用 `DictionaryEntry`。词条内容和展示规则独立于视图，`ResultRowState` 持有折叠、朗读和预览状态，`DictionaryDocument` 隔离旧页面的取文、链接和高度回调。
-- 有道按指定语言对查询，汇总词典和网络翻译结果后再检查请求是否有效。任一路成功即可保留对应内容。
-- 保留旧语言标识和存储键，兼容两种历史语言编码。迷你与固定窗口分别恢复位置，右键查词按来源屏幕的可见区域定位。
-- 接入 Apple Swift Argument Parser，保留 GUI 启动参数。外部查询 URL 只处理文本，阻止嵌套执行应用内配置命令。
-- 移除桥接头、旧解析器、MJExtension 和 CocoaPods。保留工作区及 SwiftPM 锁文件。升级时仅残留空的 Pods 目录不再触发旧锁文件检查。
-- 输入框自绘占位文字会影响 AppKit 默认选择的文本布局引擎。显式使用 TextKit 2，避免中文切换到英文后沿用苹方导致提前换行。
+- 启动与退出订阅不依赖视图重建，退出时同步刷新生词本。按 Bundle ID 隔离本地数据，迁移边界见[路径管理](../../design-docs/app-path-management.md)。
+- 每个窗口拥有独立查询会话。计划选择服务及可复用的 OCR 译文，结果层管理请求和历史。后台识别不再创建隐藏控制器。
+- 服务、HTTP 接口与生词本共用词条模型。网页文档隔离旧页面的取文、链接和测高回调，行状态保存折叠、朗读与预览状态。
+- 保留存储键和两种历史语言编码。外部查询 URL 仅接收文本，避免执行嵌套配置命令。输入框显式使用 TextKit 2，防止跨语言切换后错误换行。
+- 迁移次日移除顶层工作区，改用 Easydict.xcodeproj。工程内嵌工作区继续管理锁文件，应用资源使用同一份清单，BuildTools 独立。
 
 ### 验证
 
@@ -30,13 +31,13 @@
 
 - 排除上述图片和超时两个套件后，其余 190 项通过，含流式 OCR。发布脚本 16 项测试和全范围预检通过。保留原 OCR 预期和超时阈值。
 
-### 复核与 OCR 基准更新
+#### OCR 基准与格式优化对照
 
 - 保留 71 张原图，每张图用同一次识别的 `raw` 原始行和 `mergedText` 检查两个阶段。拼接完成后 `texts` 已被覆盖，无法用它还原 Vision 的输出。
 - 按关闭、开启、关闭格式优化的顺序各采集一轮。三轮均走精确识别和智能拼接，1,586 行原始文本一致。两轮关闭时结果一致，开启后 38 张图的最终文本有变，包含时间与千位分隔符误加空格。
 - 更新基准时在测试进程临时关闭格式优化，图片用例串行执行。全量串行运行通过 197 项。
 
-### 窗口回归修复与格式优化移除
+#### 首次查询与窗口回收
 
 - 窗口的首次 OCR 可早于主队列投递语言偏好。查询会话先同步读取源语言和目标语言，保留请求中途改语言的取消校验。固定英语冷启动，首次剪贴板识别从空白恢复为 503 个字符。
 - 词典网页只上报变化的高度。卡片折叠时收到首次有效测高也要结束加载，仅展开时滚动。新增 WebKit 用例在修复前能复现加载未结束和反译失败，修复后通过。
