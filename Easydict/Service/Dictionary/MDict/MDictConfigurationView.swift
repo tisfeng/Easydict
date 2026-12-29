@@ -59,6 +59,13 @@ struct MDictConfigurationView: View {
                 }
                 .buttonStyle(.borderless)
             }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                guard let bounds = proxy.bounds(of: .scrollView) else { return .zero }
+                let origin = proxy.frame(in: .global).origin
+                return bounds.offsetBy(dx: origin.x, dy: origin.y)
+            } action: {
+                viewport = $0
+            }
         } footer: {
             if manager.records.isEmpty {
                 Text("service.mdict.hint.no_dictionaries")
@@ -114,6 +121,7 @@ struct MDictConfigurationView: View {
     ]
 
     @ObservedObject private var manager = MDictManager.shared
+    @State private var viewport: CGRect = .zero
     @State private var rowFrames: [String: CGRect] = [:]
     @GestureState private var drag: (source: String, startFrame: CGRect, value: DragGesture.Value)?
     @State private var isImporting = false
@@ -138,7 +146,8 @@ struct MDictConfigurationView: View {
     }
 
     private func proposedMove(from id: String, at point: CGPoint) -> Move? {
-        guard let source = rowFrames[id],
+        guard viewport.contains(point),
+              let source = rowFrames[id],
               let target = rowFrames.min(by: { abs($0.value.midY - point.y) < abs($1.value.midY - point.y) }),
               target.key != id,
               target.value.insetBy(dx: 0, dy: -target.value.height / 2).contains(point) else { return nil }
