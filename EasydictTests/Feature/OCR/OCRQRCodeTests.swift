@@ -39,7 +39,12 @@ struct OCRQRCodeTests {
             image: try makeOCRImage(text: visibleText, qrPayloads: [payload]),
             language: .english
         )
-        #expect(result.mergedText.contains(visibleText) && result.texts.last == payload)
+        let observations = try #require(result.raw as? [OCRTextObservation])
+        let recognized = try #require(observations.first?.firstText)
+        #expect(!recognized.isEmpty)
+        #expect(result.mergedText.contains(recognized))
+        #expect(result.mergedText.hasSuffix(payload))
+        #expect(result.texts.last == payload)
     }
 
     @Test("OCR keeps multiple QR payloads and removes duplicates")
@@ -55,11 +60,14 @@ struct OCRQRCodeTests {
 
     @Test("OCR without QR codes preserves the recognized text")
     func testOCRWithoutQRCode() async throws {
-        let sample = OCRTestSample.enText1
-        let image = try NSImage.loadTestImage(named: sample.imageName)
-        let result = try await ocrEngine.recognizeText(image: image, language: .english)
-        let expected = try sample.snapshot()
-        #expect(result.mergedText == expected.mergedText)
+        let result = try await ocrEngine.recognizeText(
+            image: try makeOCRImage(text: "Hello", qrPayloads: []),
+            language: .english
+        )
+        let observations = try #require(result.raw as? [OCRTextObservation])
+        let recognized = try #require(observations.first?.firstText)
+        #expect(!recognized.isEmpty)
+        #expect(result.mergedText == recognized)
     }
 
     // MARK: Private

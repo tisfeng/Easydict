@@ -1,6 +1,6 @@
 # OCR Test Images
 
-These images are used exclusively for OCR-related unit tests in the test bundle.
+These images are used exclusively for OCR tests in the test bundle.
 They are not part of the app's runtime assets.
 
 Naming convention:
@@ -8,20 +8,29 @@ Naming convention:
 - Descriptors indicate scenario (e.g., text, poetry, paper, number).
 - Numeric suffixes are test sample identifiers.
 
-## Vision and smart merging
+## Live Vision integration
 
-The test bundle includes one entry per PNG in [OCRTextSnapshots.json](../OCRTextSnapshots.json).
-The current baseline was captured on macOS 27.2.1 with Xcode 27.2 using the accurate Vision request.
-The system language order was `zh-Hans-CN`, `en-CN`. The app preferred Simplified Chinese and
-English in that order. Both preferences influence the order of the languages passed to Vision.
-Each entry records two outputs from one call to `AppleOCREngine.recognizeText`.
+`OCRImageTests.recognize` runs each sample through the app with its configured language.
+Missing inputs, recognition errors and blank raw or merged text fail the test. Requests run
+serially to limit contention for the accurate Vision slot. System versions, compute devices
+and language preferences can all affect the recognized text.
 
-- `visionLines` contains the first candidate of each original observation in Vision order.
-- `mergedLines` contains the final text split on line feeds, including empty lines between paragraphs.
+## Recognition quality
 
-Smart merging uses the same language and layout rules as the app. The image cases run serially
-to avoid contending for the accurate Vision slot.
+`OCRImageTests.reportCharacterErrorRate` runs the subset with image transcriptions in
+[OCRReferenceTexts.json](../OCRReferenceTexts.json). Check new transcriptions against the
+original PNG in reading order. Preserve visible typos and punctuation. Never regenerate
+references from Vision output.
 
-When refreshing the baseline, use the sample's language and compare repeated runs on the same OS.
-Check the image and any changed raw lines before accepting edits to the merged text. The recorded
-outputs describe actual recognition, including errors, and are not manually corrected transcriptions.
+Look for `Vision CER` in the test log. The report joins the first candidates in observation
+order before smart merging, applies Unicode NFKC and ignores whitespace on both sides.
+Each inserted, deleted or substituted character counts once. The total divides all edits by
+all reference characters. A missing decimal point counts as an error. Scores are diagnostic
+and have no pass threshold. Compare runs with the same samples and record the OS, device
+selection, recognition level and language preferences.
+
+## Smart merging
+
+`OCRTextProcessorTests` replays fixed observations, geometry and language data from
+[OCRMergeCases.json](../OCRMergeCases.json) without running Vision. Expected paragraphs,
+including line breaks, must match exactly. Review changes against the merging rules.

@@ -543,6 +543,115 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("mail", ids=["x"], status="read")
         self.assertEqual(self.invoke("status")["mail"], {"new": {1:["y"]}})
 
+    def test_completed_running_notice_does_not_clear_review_gate_for_new_head(self):
+        item = make_item(1, kind="pullRequest")
+        url = item["url"] + "#issuecomment-3"
+        note = dict(url=url, author=dict(login=flow.coord.CODEX, __typename="Bot"), updatedAt="2026-12-02T00:00:00Z")
+        item["comments"] = [note]
+        msg = dict(from_='"chatgpt-codex-connector[bot]" notifications@github.com', links=[url],
+                   email_ts="2026-12-01T00:00:00Z", subject="Re: [tisfeng/Easydict] feat (PR #1)",
+                   snippet="chatgpt-codex-connector[bot] left a comment (tisfeng/Easydict#1) Codex Review Summary: 🔄 Running")
+        for status in ("running", "completed"):
+            record = json.dumps(dict(code_review=dict(commit_sha="old", status=status)))
+            note["body"] = f"<!-- codex-review-state:v1 {record} -->"
+            self.assertEqual(flow.coord.codex_summary(item), "missing")
+            self.assertEqual(bool(flow.mail_evidence.Notifications(item).check(msg)), status == "completed")
+
+    def test_ci_failure_requires_a_later_success_from_the_same_workflow_and_fork(self):
+        run = dict(name="Build", workflow_id=7, head_sha="a" * 40, head_branch="fix", head_repository=dict(id=2),
+                   event="pull_request", pull_requests=[dict(number=1)], id=11,
+                   conclusion="failure", created_at="2026-12-20T10:00:00Z")
+        pr = dict(head=dict(ref="fix", repo=dict(id=2), sha="a" * 40))
+        msg = dict(from_="tisfeng notifications@github.com", success=52305703765,
+                   subject="[tisfeng/Easydict] PR run failed: Build - fix (aaaaaaa)",
+                   links=["https://github.com/tisfeng/Easydict/actions/runs/11"])
+        success = dict(run, id=msg["success"], conclusion="success", created_at="2026-12-20T10:10:00Z")
+        for change in ({}, dict(workflow_id=8), dict(head_repository=dict(id=3)), dict(event="push"),
+                       dict(pull_requests=[dict(number=2)]), dict(conclusion="skipped"), dict(created_at=run["created_at"])):
+            with patch.object(inbox, "api", side_effect=[run, pr, success | change]):
+                self.assertEqual(bool(flow.mail_evidence.ci_recovery(1, msg)), not change)
+        # Fork runs can omit the PR association. Same-name concurrent PRs are ambiguous.
+        candidate = dict(number=1, createdAt=run["created_at"], closedAt=None, headRepository=dict(databaseId=2))
+        page = dict(pageInfo=dict(hasNextPage=False), nodes=[candidate])
+        with patch.object(inbox, "query", return_value=dict(pullRequests=page)):
+            missing = dict(run, pull_requests=[])
+            self.assertTrue(flow.mail_evidence.same_pull_request(1, missing, success))
+            page["nodes"].append(dict(candidate, number=2))
+            self.assertFalse(flow.mail_evidence.same_pull_request(1, missing, success))
+
+    def test_new_head_does_not_clear_unresolved_or_incomplete_push(self):
+        old, head = "a" * 40, "b" * 40
+        item = make_item(1, kind="pullRequest")
+        item["headRefOid"] = head
+        msg = dict(from_="Alice notifications@github.com", subject="Re: [tisfeng/Easydict] feat (PR #1)",
+                   links=["https://github.com/tisfeng/Easydict/commit/" + old], snippet="@alice pushed 1 commit. fix")
+        verifier = flow.mail_evidence.Notifications(item)
+        pr = dict(headRefOid=head, commits=dict(nodes=[dict(commit=dict(oid=sha)) for sha in (old, head)]))
+        with patch.object(inbox, "query", return_value=dict(pullRequest=pr)):
+            self.assertTrue(verifier.check(msg))
+            self.assertFalse(verifier.check(dict(msg, snippet="@alice pushed 2 commits. fix")))
+            self.assertFalse(verifier.check(dict(msg, links=[msg["links"][0].replace(old, head)])))
+            item["reviewThreads"] = [dict(isResolved=False, comments=[dict(originalCommit=dict(oid=old))])]
+            self.assertFalse(verifier.check(msg))
+
+    def test_only_fully_resolved_review_mail_is_staged_and_manual_decisions_survive(self):
+        self.item = make_item(1, kind="pullRequest")
+        url = self.item["url"] + "#discussion_r"
+        bot = dict(login="chatgpt-codex-connector", __typename="Bot")
+        self.item["reviewThreads"] = [dict(id=str(i), isResolved=i == 1, comments=[dict(url=url + str(i), author=bot)])
+                                      for i in (1, 2)]
+        self.seed()
+        msg = dict(id="resolved", from_='"chatgpt-codex-connector[bot]" notifications@github.com',
+                   subject="Re: [tisfeng/Easydict] Test (PR #1)", is_read=False, links=[url + "1"],
+                   snippet="@chatgpt-codex-connector[bot] commented on this pull request.")
+        inbox.kv_put(self.db, "gmail:manual", dict(status="manual", number=1))
+        batch = [msg, dict(msg, id="mixed", links=[url + "1", url + "2"]), dict(msg, id="manual"),
+                 dict(msg, id="unknown", links=[url + "3"]), dict(msg, id="read", is_read=True)]
+        with patch.object(inbox, "fetch", return_value=iter([self.item])):
+            result = self.invoke("mail-check", account="Primary", complete=True, messages=batch)
+        self.assertEqual(result["processed"], ["resolved"])
+        self.assertEqual(self.invoke("status")["mail"], {"manual": {1: ["manual"]}, "processed": {1: ["resolved"]}})
+        self.item.update(state="MERGED", labels=[dict(name="manual review")])
+        self.seed()
+        self.assertEqual(self.invoke("status")["mailRecheck"], {1: ["manual"]})
+        self.assertNotIn("processed", self.invoke("status")["mail"])
+
+    def test_handled_mail_is_scoped_to_reviewed_activity_and_survives_failed_marking(self):
+        inbox.kv_put(self.db, "mailThrough", 1234)
+        review = self.invoke("mail-review")
+        self.assertIn('subject:"Issue #1"', review["query"])
+        self.assertNotIn("after:", review["query"])
+        old = dict(id="old", from_='"github-actions[bot]" notifications@github.com',
+                   subject="Re: [tisfeng/Easydict] menu (Issue #1)", email_ts="2025-05-10T00:00:00Z", is_read=False)
+        rows = [old, dict(old, id="manual"), dict(old, id="unreviewed"),
+                dict(old, id="other", subject="[tisfeng/Easydict] menu (Issue #11)"),
+                dict(old, id="spoof", from_="notifications@github.com <wrong@example.org>"),
+                dict(old, id="late", email_ts="2026-12-04T00:00:01Z")]
+        inbox.mail_events(self.db, [rows[1]])
+        self.invoke("mail", ids=["manual"], status="manual", reason="decision")
+        request = dict(account="Primary", messages=rows, token=review["token"], complete=True,
+                       handled={m["id"]: "verified reply" for m in rows if m["id"] != "unreviewed"})
+        for override in (dict(account="other"), dict(complete=False), dict(token="stale")):
+            with self.assertRaises(ValueError):
+                self.invoke("mail-backfill", **(request | override))
+        self.assertEqual(self.invoke("mail-backfill", **request)["processed"], ["old"])
+        inbox.kv_put(self.db, "direction:1", {"action": "human-hold"})
+        with self.assertRaises(ValueError):
+            self.invoke("mail-backfill", **request)
+        paused = self.invoke("status")
+        self.assertFalse(paused["mailReviews"])
+        self.assertNotIn("processed", paused["mail"])
+        inbox.kv_put(self.db, "direction:1", {})
+        self.assertEqual(inbox.kv_get(self.db, "mailThrough"), 1234)
+        self.assertEqual(self.invoke("status")["mail"], {"manual": {1: ["manual"]}, "processed": {1: ["old"]}})
+        self.assertNotIn("subject", inbox.kv_get(self.db, "gmail:old"))
+        with patch.object(flow.time, "time", return_value=review["nextCheck"]):
+            self.assertFalse(self.invoke("mail-backfill", **request)["processed"])
+        self.assertFalse(self.invoke("status")["mailReviews"])
+        self.assertEqual(self.invoke("status")["mail"]["processed"], {1: ["old"]})
+        self.invoke("mail", ids=["old"], status="read")
+        self.assertEqual(self.invoke("status")["mail"], {"manual": {1: ["manual"]}})
+
     def test_empty_window_recovers_old_deliveries(self):
         rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
                      subject="[tisfeng/Easydict] test (Issue #1)") for k in "abcd"]
@@ -695,7 +804,7 @@ class MaintenanceWorkflow(unittest.TestCase):
                     self.invoke("gate")
             with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
                 self.assertEqual(self.invoke("gate")["head"], "abc123")
-                check.assert_called_once_with(self.db, 1, "def456", "abc123", message=None)
+                check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, headRefOid="new-head")])):
                 with self.assertRaisesRegex(ValueError, "activity changed"):
                     self.invoke("gate")
