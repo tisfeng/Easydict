@@ -16,11 +16,11 @@
 
 - `contribution` 指向实际采纳的 Issue、PR、讨论评论、Review 或行内评论的原文 URL，按该条内容的作者署名。脚本通过 `GET /users/{login}` 核实数字 ID 与公开用户名，生成 `Name <ID+login@users.noreply.github.com>`（无公开姓名用 `login`）。确认无共同作者时传 `credits: []`。
 - 在完整提交正文后空一行，逐行写入 `Co-authored-by: <author>`（署名间不留空行），在 PR 正文写明来源与采用内容（不写邮箱）。
-- 手动提交/合并前调用 `flow` `check-credits` 附候选 `message` 校验；自动合并与分支修复/冲突推送将 `credits` 和 `members` 传入 `evidence`、`gate`、`preview-conflict` 或 `preview-repair`。squash 时通过 `--subject` 与 `--body-file` 保留致谢、引用与全部署名。
+- 手动提交前用 `check-credits` 校验候选消息。合并时用目标 PR 编号作为 `number`，`prepare-credits` 和 `check-credits` 会按该 PR 当前 head 保留已核实账号。手动合并必须把准备好的 `credits` 和 `members` 传入 [`merge-before`](pr-workflow.md#防止提前关单)，单独检查过消息或在评论中致谢不能替代该步骤。自动合并从 `evidence` 读取名单；分支修复和冲突推送沿用 `preview-repair`、`preview-conflict`。
 
 ## 推送与合并后
 
-每次推送、更新 PR 或合并后，确认目标分支已包含该提交，并对承载共同署名的远端提交运行 `flow` `verify-credits`（传入完整 40 位 `commit` SHA 及提交前保存的 `credits` 数组；squash 传 `dev` 上实际落地的提交 SHA）。
+每次推送后确认目标分支包含该提交。合并时 `merge-after` 用合并前保存的名单核验落地提交；其他推送或更新 PR 时，对承载署名的远端提交运行 `flow` `verify-credits`，传完整 40 位 `commit` SHA 和提交前保存的 `credits` 数组。
 
 - 脚本通过 GitHub GraphQL 校验 `Commit.message`、trailer 与 `authors` 中的 `user.login` / `user.databaseId`，回传提交链接与已验证账号及 ID（不输出私人邮箱）。
 - 原分支修复与冲突推送自动执行校验；若推送成功但署名查询未完成（回执 `credit-unverified` 或 `status.creditPending`），用 `check-branch` 或 `verify-credits` 重查对应 SHA。遗漏或错配时记入台账并私下汇报维护者，不擅自改写已发布历史。
