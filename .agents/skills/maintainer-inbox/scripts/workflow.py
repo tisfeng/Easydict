@@ -505,6 +505,8 @@ def next_action(db, pr, branch=None, *, unknown=False):
                 return "prepare_merge", "bot"
             return "check_handoff", "maintainer"
         if route == "approval":
+            if pr_review.owner_review(pr):
+                return "verify_approval", "bot"
             if (invite.get("status") == "done" and invite.get("purpose", "review") == "review"
                     and invite.get("head") != pr["headRefOid"]):
                 return "reconfirm", "maintainer"
@@ -514,7 +516,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
             return route, "maintainer" if route == "manual" else "bot"
     if state == "test" or task.get("result") == "static_pass":
         return "validate", "bot"
-    if pr.get("reviewDecision") == "APPROVED":
+    if pr_review.owner_review(pr) or pr.get("reviewDecision") == "APPROVED":
         return "verify_approval", "bot"
     if invite.get("status") == "done":
         if invite.get("purpose", "review") != "review":
@@ -729,9 +731,35 @@ def priority(db, actions):
     rank = {"merge": 0, "prepare_merge": 0, "update": 0, "verify_approval": 0,
             "assess_invite": 1, "prepare_invite": 1, "reconfirm": 1,
             "recheck": 2, "verify_threads": 2, "verify": 3, "validate": 3}
-    return sorted(actions, key=lambda n: (
-        not any(l["name"] == "P0" for l in core.get_item(db, n)["labels"]),
-        rank.get(actions[n]["action"], 4), n))
+
+    def order(n):
+        item = core.get_item(db, n)
+        return (not core.owner_first(db, item), not any(l["name"] == "P0" for l in item["labels"]),
+                rank.get(actions[n]["action"], 4), n)
+
+    return sorted(actions, key=order)
+
+
+def owner_priority(db):
+    # Include both issues and PRs. An acknowledgement consumes only the observed input.
+    return [n for n, item in open_items(db) if core.owner_first(db, item)]
+
+
+def owner_check(db, req):
+    current = _active_patrol(db)
+    if not current or current["id"] != req.get("id"):
+        raise ValueError("Patrol ownership changed")
+    # Read ahead without claiming or acknowledging another relay batch.
+    arrivals = current.get("arrivals", {})
+    seen = set(current.get("checked", []))
+    numbers = sorted({n for key, ns in arrivals.items() if key not in seen for n in ns})
+    missing = []
+    if numbers:
+        missing = core.sync_numbers(db, numbers)["missingMergeSnapshot"]
+        current = kv_get(db, "patrol")
+        current["checked"] = list(arrivals)
+        kv_put(db, "patrol", current)
+    return dict(synced=numbers, missingMergeSnapshot=missing, ownerPriority=owner_priority(core.Report(db)))
 
 
 def current_note(db, pr):
@@ -802,7 +830,8 @@ def status(db):
     notes = {n: note for n, item in open_items(db, "pullRequest") if (note := current_note(db, item))}
     missing = [n for n in actions if n not in notes and
                (not reports.get(n, {}).get("current") or reports[n]["route"] == "complete_report")]
-    return dict(priority=priority(db, actions), assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
+    return dict(priority=priority(db, actions), ownerPriority=owner_priority(db),
+                assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
@@ -1394,6 +1423,8 @@ def run(db, req):
         return result
     if op == "status":
         return status(db)
+    if op == "owner-check":
+        return owner_check(db, req)
     if op == "closed-pr-labels":
         if not manual_trigger():
             raise policy.Blocked("Manual history cleanup only")

@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -17,6 +19,17 @@ class CoordinationTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
+
+    def test_owner_event_reaches_front_of_full_relay_page(self):
+        with relay.connect(":memory:") as db:
+            db.executemany("INSERT INTO queue VALUES (?, 'issues', '[1]', 1, 0)", [(n,) for n in range(100)])
+            db.executemany("INSERT INTO timing VALUES (?, 'edited', 0)", [(n,) for n in range(100)])
+            data = dict(repository=dict(full_name=inbox.REPO, id=566323731), action="submitted",
+                        sender=dict(login="tisfeng"), pull_request=dict(number=2))
+            raw = json.dumps(data).encode()
+            signature = "sha256=" + hmac.new(b"test", raw, hashlib.sha256).hexdigest()
+            relay.deliver(db, "pull_request_review", "00000000-0000-0000-0000-000000000002", raw, signature, b"test")
+            self.assertEqual(relay.schedule(db, int(time.time()))["ready"][0]["numbers"], [2])
 
     def test_relay_independent_deadlines_and_cap(self):
         with relay.connect(":memory:") as db:
@@ -93,6 +106,40 @@ class CoordinationTests(unittest.TestCase):
                                               triageEvidence="reviewed logs", version=inbox.summary(self.db, 8)["version"])])
         self.assertEqual(workflow.audit(self.db)["backlogBatch"], [2, 3, 4, 5, 6])
         self.assertEqual(workflow.digest(self.db)["outcomes"]["triaged"], [8])
+
+    def test_owner_feedback_precedes_p0_until_acknowledged(self):
+        owner = dict(login="tisfeng", __typename="User")
+        review = dict(author=owner, url="review", updatedAt="1", body="LGTM",
+                      state="APPROVED", commit=dict(oid="abc123"))
+        pr = dict(make_item(3, kind="pullRequest"), reviews=[review])
+        issue = make_item(2, comments=[dict(author=owner, url="comment", body="check", updatedAt="1")])
+        for item in (dict(make_item(1, kind="pullRequest"), labels=[dict(name="P0")]), issue, pr):
+            inbox._upsert_item(self.db, item, True)
+        actions = {1: dict(action="merge"), 3: dict(action="await-codex")}
+        self.assertEqual(workflow.priority(self.db, actions), [3, 1])
+        self.assertEqual(workflow.owner_priority(self.db), [2, 3])
+        workflow.run(self.db, dict(op="direction", action="ack", number=3, version=inbox.discussion_version(pr)))
+        self.assertEqual(workflow.priority(self.db, actions), [1, 3])
+        pr["reviewThreads"] = [dict(isResolved=False, comments=[dict(author=owner, url="line", updatedAt="2")])]
+        inbox._upsert_item(self.db, pr, True)
+        inbox.kv_put(self.db, "manualHold:2", "paused")
+        self.assertEqual(workflow.owner_priority(self.db), [3])
+
+    def test_new_review_during_patrol_does_not_consume_next_batch(self):
+        claimed = "00000000-0000-0000-0000-000000000001"
+        new = "00000000-0000-0000-0000-000000000002"
+        inbox.kv_put(self.db, "patrol", dict(id="active", deliveries=[claimed], numbers=[1], started=time.time()))
+        rows = [dict(id=claimed, event="issues", numbers=[1]), dict(id=new, event="pull_request_review", numbers=[2])]
+        listener.note_arrivals(self.db, rows)
+        req = dict(op="owner-check", id="active")
+        with patch.object(inbox, "sync_numbers", return_value=dict(missingMergeSnapshot=[])) as sync:
+            with self.assertRaisesRegex(ValueError, "ownership"):
+                workflow.run(self.db, dict(req, id="old"))
+            self.assertEqual(workflow.run(self.db, req)["synced"], [2])
+            listener.note_arrivals(self.db, rows)
+            self.assertEqual(workflow.run(self.db, req)["synced"], [])
+            sync.assert_called_once_with(self.db, [2])
+        self.assertEqual(inbox.kv_get(self.db, "patrol")["deliveries"], [claimed])
 
     def test_owner_edit_and_removal_require_reassessment(self):
         issue = make_item(3, comments=[dict(author={"login":"tisfeng", "__typename":"User"},

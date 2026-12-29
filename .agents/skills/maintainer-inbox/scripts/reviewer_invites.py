@@ -108,7 +108,7 @@ def accepted(item, review, evidence):
 
 
 def gate(db, item, operation=None):
-    if core.restriction(db, item, operation) or core.ui_blocked(db, item):
+    if core.restriction(db, item, operation) or core.ui_blocked(db, item) or pr_review.owner_review(item):
         return False
     n = item["number"]
     prior = core.kv_get(db, f"invitation:{n}", {})

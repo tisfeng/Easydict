@@ -40,6 +40,8 @@ MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对�
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
+           "同步后、每完成一项和结束前执行 flow owner-check（传本轮 id），先处理 ownerPriority，再处理 P0 和其他事项。"
+           "核实 tisfeng 对当前提交的正式批准后默认产品与实现均通过，不再邀审或重复确认，保留其他门禁。"
            "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并确认结果。"
            "flow end 会静默复查待指派的任务。检查 assignments 的结果，资格不足时不催促、不重发通知。"
            "逐一处理 prInvitations，确认邀请结果后重新读取队列，更新交接标签，按规则清理实测队列，直到没有可执行项。"
@@ -328,6 +330,18 @@ def acknowledge(config, ids):
         raise ValueError("Unconfirmed batch")
 
 
+def note_arrivals(db, rows):
+    if not patrol_active(db) or not rows:
+        return
+    event = batch(rows)
+    current = kv_get(db, "patrol")
+    claimed = set(current.get("deliveries", []))
+    arrivals = {key: row["numbers"] for key, row in zip(event["ids"], rows)
+                if key not in claimed and row["event"] not in ("ping", "check_suite", "push")}
+    if arrivals != current.get("arrivals", {}):
+        kv_put(db, "patrol", dict(current, arrivals=arrivals))
+
+
 def tick(config):
     if not enabled(config):
         time.sleep(30)
@@ -357,6 +371,10 @@ def tick(config):
             time.sleep(5)
     else:
         rows = response  # older relay during rollback
+    if rows:
+        with locked() as db:
+            if enabled(config):
+                note_arrivals(db, rows)
     if pending and (pending.get("batched") or time.time() < pending["after"]):
         time.sleep(5)
         return

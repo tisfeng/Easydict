@@ -54,12 +54,14 @@ description: 查询、分类和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 看收件箱
 
+先处理 `flow status` 的 `ownerPriority`。tisfeng 在 Issue 或 PR 的新发言、回复和评审优先于 P0，不改产品优先级标签。自动巡查按[逐项推进](references/patrol-and-ops.md#自动维护流程)在任务之间复查新增意见。已核实的当前版本正式批准默认同时认可产品和实现，不重复确认。
+
 1. **查询与同步**：
    - 离线查询：`search <编号|关键词>`、`list --queue`（或 `--states` / `--all` / `--daily`）、`show 123 456`、`history [编号]`。
    - 同步快照：`sync`（首次或全量加 `--full`）；局部刷新与写操作前后用 `sync --numbers 123 456`。
 2. **预处理与展示**：
    - 先按 [Issue 流程](references/issues.md) 核查候选，用 `group` 合并明确关联/重复项。
-   - 按影响排序（P0 优先，其次证据充分与等待时长），展示最多 **3 个**独立问题：第 1 项详细展开，第 2、3 项用一行简报 + 待批草稿。
+   - 先列未处理的 tisfeng 意见，再看 P0、证据和等待时长，展示最多 **3 个**独立问题：第 1 项详细展开，第 2、3 项用一行简报 + 待批草稿。
    - 决策卡格式：`问题与影响 · 入选理由 · 证据链接 · 待决问题`，给互斥选项（**A 推荐** / B / C）与批量回复示例（如 `123A 456B`），用 `decide` 记 `shown`。
 3. **预览与执行**：
    - `preview` 支持 `comment`、`label`、`unlabel`、`close`、`intake`、`title`、`quality-warn`、`quality-close`、`quality-reopen`、`quality-tag`（`flow` 的 `labels` 亦返回预览 token）。
@@ -89,7 +91,7 @@ PR 准入、关联变化、关闭、重开和合并后，按[关联进展](refer
 2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，不因 dev 有新提交就从头审查整个 PR。
    - 获准公开评审时用[表格评审评论](references/pr-workflow.md#表格评审评论)生成正文，邀审与普通评审共用模板。只读任务仅在本地渲染。
 3. **合并与防提前关单**：
-   - 自动合并须满足[合并条件](references/pr-workflow.md#5-自动合并)且全部必需检查通过。新功能另需维护者明确同意产品与实现。
+   - 自动合并须满足[合并条件](references/pr-workflow.md#5-自动合并)且全部必需检查通过。新功能按[批准规则](references/pr-workflow.md#统一评审报告)核实产品与实现决定。
    - 手动合并须获明确批准。维护者已同意当前版本，审查、本地编译和必要验证通过，且仅 GitHub 的 Build (macOS) 仍在排队或运行时，直接本地合并并推送，不为等待该构建额外同步分支。记录待完成检查及管理员权限使用。简单文档更正沿用项目例外。明确要求等待、检查失败或缺失、冲突、其他阻塞及无人值守不适用。
    - 手动合并默认先在本地合并，再推送已核验的提交。所有路径必须执行[合并前后检查](references/pr-workflow.md#防止提前关单)，把共同作者名单与实际提交一起核对。变更合并方式或提交后重新检查，禁止复用旧结果。自动合并仍走 `gate` 和 GitHub squash。合并后按[合并致谢](references/outreach.md#合并致谢)统一回复 PR 和已解决的 Issue，逐项去重并确认所有回复均已发出。
 

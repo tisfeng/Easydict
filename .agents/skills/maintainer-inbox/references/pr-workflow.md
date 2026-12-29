@@ -95,7 +95,9 @@
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
 - 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私下告知维护者，不重复分配任务。
-- 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文、basis 判断依据及 implementation:true。新功能必须明确同意产品范围并记 product:true，空批准不足。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
+- 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
+- **tisfeng 在 GitHub 正式批准当前 head** 即默认同意产品方案和实现，含空正文或仅写 LGTM。保留评审全文（空正文可省 quote），核实无未满足条件或后续反对后，`product` 和 `implementation` 默认均为 true。不再邀审、追问或等待产品决定。即使还在等 CI 或 Codex，也先记录决定，按新版本更新 evidence、decide 并撤销已解决的产品待办，保留其他阻塞。已开 GitHub 自动合并时跟踪实际结果，不重复发起合并。
+- 普通评论和其他维护者的批准仍须明确记录 `implementation:true`，新功能还须明确认可产品并记 `product:true`。普通评论不因来自 tisfeng 自动构成批准。
 - `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 继续处理，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
 - 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私下告知维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
 
@@ -122,6 +124,8 @@
 ## 防止提前关单
 
 所有合并（手动、自动与本地合并推送）均须执行轻量合并前后核验，防止提交消息或 PR 正文中的 GitHub 关闭关键词在正式版发布前提前关闭 Issue：
+
+若巡查发现 GitHub 已在收件箱流程外合并且没有合并前快照（同步结果提示 `missingMergeSnapshot`），不要补造快照或重复运行 `merge-after`。查时间线、实际提交、目标分支、署名与关联 Issue 的关闭事件，按实际覆盖范围走 `issue-pr`、致谢、标签清理和发布跟进。发现误关或缺证据时保留待办并报告，不能记为已通过合并前检查。
 
 1. **合并前（`merge-before`）**：fetch 远端目标分支与已审 head，按[贡献与署名](credits.md)核实来源。每次必须明确提交 `credits`，仅确认无人需要署名时传空数组。同一 head 重新检查时不得丢弃已核实名单。所有路径都检查标题、正文、关闭关联、最终消息及 `base..head` 全历史，发现关单指令或缺少署名就停止。
    - **本地合并**：向 `flow` 传 `{"op":"merge-before","number":123,"base":"远端目标 SHA","head":"已审 SHA","local":"实际待推送 SHA","credits":[],"members":{}}`，有贡献时替换为准备好的名单和来源版本。快进时 `local=head`，双亲合并时传父提交依次为 base、head 的合并提交。直接读取该提交的署名，不能另传消息。快进缺署名时停止，按分支策略改用可保留署名的合并方式并重验，不改写已推送历史。
