@@ -47,18 +47,25 @@ def signals(item):
     return sorted(result, key=lambda v: (v["updated"] or "", v["url"]))
 
 
+def review_record(note):
+    if not bot(note, CODEX):
+        return
+    marker = re.search(r"<!-- codex-review-state:v1 (.+?) -->", note.get("body") or "")
+    if marker:
+        try:
+            data = json.loads(marker[1])["code_review"]
+        except (ValueError, KeyError, TypeError):
+            return
+        if isinstance(data, dict):
+            return data
+
+
 def codex_summary(pr):
     notes = sorted((c for c in pr["comments"] if bot(c, CODEX)),
                    key=lambda c: c.get("updatedAt") or "", reverse=True)
     for note in notes:
-        marker = re.search(r"<!-- codex-review-state:v1 (.+?) -->", note.get("body") or "")
-        if not marker:
-            continue
-        try:
-            data = json.loads(marker[1])["code_review"]
-        except (ValueError, KeyError, TypeError):
-            continue
-        if not isinstance(data, dict) or data.get("commit_sha") != pr["headRefOid"]:
+        data = review_record(note)
+        if not data or data.get("commit_sha") != pr["headRefOid"]:
             continue
         state = data.get("status")
         if state == "completed":
