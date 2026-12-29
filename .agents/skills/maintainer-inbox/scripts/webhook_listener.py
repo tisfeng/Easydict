@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
 from webhook_relay import EVENTS
@@ -23,6 +24,7 @@ WAKE_RESERVATION = 1800
 QUEUE_TIMEOUT = 60
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
+    "branch_sync.py",
     "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
     "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
 )
@@ -89,7 +91,11 @@ def batch(rows):
             if row["event"] != "ping":
                 numbers.add(n)
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
-    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes)
+    branch_events = all(row["event"] in ("pull_request", "check_suite", "push")
+                        and (row["numbers"] == [0] if row["event"] == "push" else 0 not in row["numbers"])
+                        for row in rows)
+    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes,
+                branchEvents=branch_events)
 
 
 def allowed(config, now):
@@ -242,6 +248,15 @@ def daily_full_due(db, now):
     return now >= kv_get(db, "dailyFullRetry", 0)
 
 
+def handle_branches(db, config, event):
+    try:
+        return branch_sync.handle(db, event, lambda: enabled(config))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError,
+            http.client.HTTPException, subprocess.SubprocessError) as exc:
+        print("branch sync needs reconciliation", type(exc).__name__, flush=True)
+        return False
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config):
@@ -262,7 +277,25 @@ def dispatch(config):
             print("Event dispatch deferred: patrol already active", flush=True)
             return None
         pending = kv_get(db, "webhook")
+        # On upgrade, inherit outstanding cooldowns without writing to GitHub at startup.
+        if not db.execute("SELECT 1 FROM kv WHERE key='syncAfter'").fetchone():
+            deadlines = (branch_sync.cooldown_until(db, get_item(db, n)) for n, in db.execute(
+                "SELECT number FROM items WHERE state='OPEN' AND kind='pullRequest'"))
+            kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
+        retry = kv_get(db, "syncAfter")
+        if not pending and retry and now >= retry:
+            if not handle_branches(db, config, dict(numbers=[], pushes=True, branchEvents=True)):
+                kv_put(db, "syncAfter", now + WAKE_RESERVATION)
+                kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
+            return None
         if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
+            if handle_branches(db, config, pending):
+                kv_put(db, "webhook", dict(pending, completed=True))
+                print("branch events handled locally", pending["numbers"], flush=True)
+                return None
+            if not enabled(config):
+                return False
+            now = time.time()
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
             message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核验回执。"
@@ -343,6 +376,7 @@ def tick(config):
 
 
 def main():
+    os.environ.update(EASYDICT_MAINTENANCE="1", EASYDICT_MAINTENANCE_TRIGGER="webhook")
     os.umask(0o077)
     with (ROOT / "listener.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

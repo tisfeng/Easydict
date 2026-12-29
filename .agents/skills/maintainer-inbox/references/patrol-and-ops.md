@@ -16,7 +16,8 @@
 
 1. **领取与同步**：
    - 运行 `flow` `{"op":"begin","fullAfter":7200}`（附监听器传入的 `wake`；需完整扫描加 `full:true`）。若前轮异常卡死，确认无活跃进程后可用 `{"op":"reset"}` 释放锁。
-   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描另执行 `{"op":"scan","id":"本轮 id"}`（`dev` 推送亦触发完整扫描以刷新所有开放 PR 分支状态）。
+   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描及监听器转交的 `dev` 推送另执行 `{"op":"scan","id":"本轮 id"}`。
+   - 监听器在派工前自行处理[无冲突更新分支](pr-workflow.md#纯分支同步)和已核实的同步回调，直接完成批次。混合事件、冲突变化、异常或无法确认的结果仍交给巡查。定时完整扫描和其他到期待办独立运行。
 2. **逐项推进**：
    - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。每轮同步后执行 `flow pr-admission`，包括没有新 PR 的轻量轮。按 `begin`、`sync` 和 `status` 的 `prInvitations` 补查历史邀请。人工分工确认不代表授权，需核对 Bot 回执，结果不明先对账。
    - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 历史分诊。

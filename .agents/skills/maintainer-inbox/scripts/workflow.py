@@ -20,6 +20,7 @@ import invitation_state
 import issue_pr
 import policy
 import branch_update
+import branch_sync
 import reviewer_invites
 import pr_review
 import website_dependencies
@@ -446,6 +447,8 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
             return "refresh", "bot"
     if wait and wait["signal"] != core.pr_signal(pr):
+        if not short and not wake and state == "shown" and branch_sync.unchanged_wait(db, pr, wait):
+            return "check_handoff", "maintainer"
         return "recheck", "bot"
     if pending := kv_get(db, f"uiPending:{n}"):
         if core.author_blocked(db, pr):

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import branch_update
+import branch_sync
 import webhook_listener as listener
 import workflow
 
@@ -33,6 +34,64 @@ class BranchUpdateTests(unittest.TestCase):
             scores=dict.fromkeys(workflow.pr_review.WEIGHTS, 4), blockers=[], alternative="old text",
             scenarios=[dict(input="link", expected="ok", actual="ok", status="pass")],
             **dict.fromkeys(workflow.pr_review.WEIGHTS, "checked"))])
+
+    def test_listener_sync_preserves_wait_only_for_the_verified_merge(self):
+        self.pr.update(labels=[dict(name=inbox.ADMITTED)], isCrossRepository=True, maintainerCanModify=True)
+        inbox._upsert_item(self.db, self.pr)
+        self.db.execute("DELETE FROM kv WHERE key='follow:1'")
+        inbox.kv_put(self.db, "waiting:1", dict(signal=inbox.pr_signal(self.pr), state="shown"))
+        self.db.execute("UPDATE items SET decision_state='shown', wake=0")
+        merged = dict(self.pr, headRefOid=self.new)
+        commit = dict(parents=[dict(sha=self.head), dict(sha=self.base)], author=dict(login="tisfeng"),
+                      committer=dict(login="web-flow"), commit=dict(verification=dict(verified=True)))
+        event = listener.batch([dict(event="push", numbers=[0], id=str(listener.uuid4()))])
+        with patch.object(inbox, "open_pages", return_value=[[self.pr]]), \
+                patch.object(inbox, "query", return_value=dict(pullRequest=self.pr)), \
+                patch.object(inbox, "fetch", side_effect=[iter([self.pr]), iter([merged])]), \
+                patch.object(inbox, "api", side_effect=[dict(login="tisfeng"), {}, commit]) as api:
+            self.assertTrue(branch_sync.handle(self.db, event, lambda: True))
+            api.assert_any_call(f"repos/{inbox.REPO}/pulls/1/update-branch",
+                                {"expected_head_sha": self.head}, method="PUT")
+        self.assertEqual(workflow.next_action(self.db, merged), ("check_handoff", "maintainer"))
+        self.assertFalse(branch_sync.candidate(self.db, dict(merged, maintainerCanModify=False), merged))
+        for changed in (dict(merged, headRefOid="4" * 40), dict(merged, body="edited"),
+                        dict(merged, comments=[dict(body="new feedback", author=dict(login="alice"))]),
+                        dict(merged, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="FAILURE")))]))):
+            self.assertFalse(branch_sync.accept_echo(self.db, changed))
+            self.assertEqual(workflow.next_action(self.db, changed)[0], "recheck")
+        for kind in ("pull_request", "check_suite", "issue_comment"):
+            event = listener.batch([dict(event=kind, numbers=[1], id=str(listener.uuid4()))])
+            with patch.object(inbox, "fetch", return_value=iter([merged])), \
+                    patch.object(inbox, "api", return_value=dict(login="tisfeng")):
+                self.assertEqual(branch_sync.handle(self.db, event, lambda: True), kind != "issue_comment")
+        event = listener.batch([dict(event=kind, numbers=nums, id=str(listener.uuid4()))
+                                for kind, nums in (("push", [0]), ("check_suite", [1]))])
+        behind = dict(merged, baseRef=dict(target=dict(oid="5" * 40)))
+        with patch.object(inbox, "fetch", return_value=iter([merged])), \
+                patch.object(inbox, "open_pages", return_value=[[behind]]), \
+                patch.object(inbox, "api", return_value=dict(login="tisfeng")):
+            self.assertTrue(branch_sync.handle(self.db, event, lambda: True))
+            self.assertGreater(inbox.kv_get(self.db, "syncAfter"), branch_sync.time.time())
+
+    def test_listener_never_replays_uncertain_update_or_ignores_cooldown(self):
+        self.pr["labels"] = [dict(name=inbox.ADMITTED)]
+        inbox._upsert_item(self.db, self.pr)
+        for wait in (dict(state="author", authorBlocker="confirm", signal=inbox.pr_signal(self.pr)),
+                     dict(state="shown", progress="pending")):
+            inbox.kv_put(self.db, "waiting:1", wait)
+            self.assertFalse(branch_sync.candidate(self.db, self.pr, self.pr))
+        self.db.execute("DELETE FROM kv WHERE key='waiting:1'")
+        with patch.object(inbox, "fetch", return_value=iter([self.pr])), \
+                patch.object(inbox, "query", return_value=dict(pullRequest=self.pr)), \
+                patch.object(inbox, "api", side_effect=inbox.ApiError("timeout", status=504)) as api:
+            self.assertFalse(branch_sync.sync_one(self.db, self.pr, lambda: True))
+            self.assertEqual(inbox.kv_get(self.db, "branch:1")["status"], "pending")
+            branch_sync.sync_one(self.db, self.pr, lambda: True)
+            self.assertEqual(api.call_count, 1)
+        branch_sync.save(self.db, dict(number=1, status="updated", newHead=self.head,
+                                       head=self.new, verifiedAt=inbox.now_iso()))
+        self.assertTrue(branch_sync.sync_one(self.db, self.pr, lambda: True))
+        self.assertGreater(inbox.kv_get(self.db, "syncAfter"), branch_sync.time.time())
 
     def test_manual_retry_respects_active_tasks_and_fork_permissions(self):
         inbox.kv_put(self.db, "branch:1", dict(status="rejected", at=inbox.now_iso(),
