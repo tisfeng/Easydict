@@ -17,6 +17,7 @@ from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
 import contribution
 import pr_admission
 import invitation_state
+import issue_pr
 import policy
 import branch_update
 import reviewer_invites
@@ -239,6 +240,7 @@ def patrol(db, req):
         if os.getenv("EASYDICT_MAINTENANCE") == "1":
             kv_put(db, "prDiscovery", pr_admission.policy())
         current["prInvitations"] = pr_admission.refresh_invitations(db)
+        current["issuePRs"] = list(issue_pr.pending(db))
         kv_put(db, "patrol", current)
         return current
     if req.get("force") is True:
@@ -269,6 +271,7 @@ def patrol(db, req):
     kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
+                issuePRs=list(issue_pr.pending(db)),
                 unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
 
 
@@ -345,6 +348,8 @@ def digest(db):
     risks = {n: risk for n, item in open_items(db, "pullRequest")
              if (risk := coord.review_risk(item))}
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+                issuePRs=list(issue_pr.pending(db)),
+                issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -689,6 +694,7 @@ def status(db):
                 terminal.setdefault(n, []).extend(ids)
     return dict(mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
+                issuePRs=list(issue_pr.pending(db)),
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
@@ -1218,6 +1224,8 @@ def run(db, req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
         return pr_admission.run(db, req)
+    if op == "issue-pr":
+        return issue_pr.run(db, req)
     if op == "invitation-state":
         if not manual_trigger():
             raise policy.Blocked("Use the active patrol admission queue")

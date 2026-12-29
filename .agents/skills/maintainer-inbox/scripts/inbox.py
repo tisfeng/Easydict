@@ -184,6 +184,8 @@ def api(path, payload=None, method=None, *, bearer=None):
         gql_errs = error.get("errors")
         detail = graphql_error(gql_errs) if gql_errs else error.get("message")
         raise ApiError(detail or f"GitHub API {path} returned HTTP {status}", status=status, stdout=raw, graphql_errors=gql_errs, data=parsed)
+    if status == 204 and http_method == "GET" and "/assignees/" in req_path:
+        return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
     return parsed
@@ -1003,6 +1005,8 @@ def _upsert_item(db, item, fetched=False):
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
+        if old and old["state"] == "OPEN" and item["state"] in ("MERGED", "CLOSED"):
+            kv_put(db, f"linkTransition:{number}", item["state"])
         if (old and item["state"] == "OPEN" and any(l["name"] == CONFLICT for l in old["labels"])
                 and not any(l["name"] == CONFLICT for l in item["labels"])):
             kv_put(db, f"conflictFollowup:{number}", dict(at=now_iso(), head=item.get("headRefOid")))
