@@ -15,7 +15,10 @@ ALLOWED_TYPES = {"build", "ci", "chore", "docs", "feat", "fix", "perf", "refacto
 SEPARATOR = "-" * 70
 DIVIDER_RE = re.compile(r"-{3,}")
 HEADER_RE = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()\s]+)\))?(?P<breaking>!)?: (?P<subject>\S(?:.*\S)?)$")
-FOOTER_LIKE_RE = re.compile(r"^(?:BREAKING[ -]CHANGE|[A-Za-z][A-Za-z0-9-]*)(?::| #)")
+FOOTER_LIKE_RE = re.compile(
+    r"^(?:BREAKING[ -]CHANGE|(?:Close[sd]?|Fix(?:e[sd])?|Resolve[sd]?|Signed-off-by|Acked-by|Reviewed-by|Tested-by|Reported-by|Co-authored-by))(?::| #)",
+    re.I,
+)
 BREAKING_FOOTER_RE = re.compile(r"^BREAKING CHANGE: \S")
 BODY_LABEL_LIKE_RE = re.compile(r"^(?:context|change|impact|result):", re.I)
 ENGLISH_LABELS = ("context: ", "change: ", "impact: ")
@@ -39,7 +42,7 @@ class Header:
     breaking: bool
     has_breaking_footer: bool = False
     subject: str = field(default="", compare=False)
-    body_labels: tuple[str, str, str] = field(default=(), compare=False)
+    body_labels: tuple[str, ...] = field(default=(), compare=False)
 
 
 def normalize_message(text: str) -> str:
@@ -123,14 +126,15 @@ def validate_block(block: str, name: str, allowed_label_sets: tuple[tuple[str, s
             raise ValidationError(f"{name}: unsupported or malformed footer paragraph")
 
     body = content[:-1] if has_breaking_footer else content
-    if len(body) != 3:
-        raise ValidationError(f"{name}: expected exactly 3 body paragraphs, found {len(body)}")
-    labels = next((ls for ls in allowed_label_sets if body[0].startswith(ls[0])), None)
-    if labels is None:
-        raise ValidationError(f"{name}: body paragraph 1 must start with expected label")
-    for idx, (para, lbl) in enumerate(zip(body, labels), start=1):
-        if not para.startswith(lbl) or not para[len(lbl):] or para[len(lbl)].isspace():
-            raise ValidationError(f"{name}: body paragraph {idx} must start with {lbl!r} followed by text")
+    labels: tuple[str, ...] = ()
+    if body:
+        for para in body:
+            if BODY_LABEL_LIKE_RE.match(para):
+                if not any(para.startswith(lbl) and len(para) > len(lbl) and not para[len(lbl)].isspace() for ls in allowed_label_sets for lbl in ls):
+                    raise ValidationError(f"{name}: unsupported or malformed body label in {para[:30]!r}")
+        matched_set = next((ls for ls in allowed_label_sets if body[0].startswith(ls[0])), None)
+        if matched_set is not None:
+            labels = matched_set
 
     return Header(m.group("type"), m.group("scope"), m.group("breaking") == "!", has_breaking_footer, subject, labels)
 
