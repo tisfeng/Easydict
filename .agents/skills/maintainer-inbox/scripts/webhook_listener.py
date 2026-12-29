@@ -35,16 +35,18 @@ def listener_version(directory):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时间，所有进程及派工传 "
+MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对话和上海时间，所有进程及分配的任务都要传入 "
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
-           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并回读。"
-           "待指派由 flow end 静默复查，检查 assignments 回执；资格不足不催促、不重发通知。"
-           "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
-           "所有派工传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
-           "按 PR 流程推进 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，新增交付阻塞在本对话私报并给出建议。无待办时静默结束。")
+           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并确认结果。"
+           "flow end 会静默复查待指派的任务。检查 assignments 的结果，资格不足时不催促、不重发通知。"
+           "逐一处理 prInvitations，确认邀请结果后重新读取队列，更新交接标签，按规则清理实测队列，直到没有可执行项。"
+           "核对预览后用 approved 执行并确认结果。结果不明时先查实际状态。人工分工 ack 不能代替授权。"
+           "分配任务时传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
+           "按 PR 流程处理 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，若有新的交付阻塞，在本对话私下说明原因并给出建议。"
+           "汇报时用自然中文说明具体问题、处理结果和下一步，保留常用专业术语。无待办时静默结束。")
 
 
 def request(config, action, payload=None):
@@ -298,7 +300,7 @@ def dispatch(config):
             now = time.time()
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
-            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核验回执。"
+            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核对执行结果。"
         elif daily_full and kv_get(db, "webhookVerified"):
             message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)

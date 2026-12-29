@@ -1,36 +1,36 @@
 # PR 全流程维护
 
-单个 PR 由用户在当前对话直接发起或续办时，按[手动单个 PR](tasks-and-verification.md#手动单个-pr)留在当前工作树处理；自动维护先按[人工意见与协调](patrol-and-ops.md#人工意见与协调)跳过受保护项（仅保留冲突标记与机械冲突例外）。
+单个 PR 由用户在当前对话直接发起或继续处理时，按[手动单个 PR](tasks-and-verification.md#手动单个-pr)留在当前工作树处理；自动维护先按[人工意见与协调](patrol-and-ops.md#人工意见与协调)跳过受保护项（仅保留冲突标记与机械冲突例外）。
 
 ## 1. PR 准入（邀请制）
 
-当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在普通 PR 分诊前先运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
+当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在对普通 PR 分类前先运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
 
 - **放行渠道**：写权限账号、`allow` 白名单用户 ID、开放 Issue 上仓库所有者直接添加的 `PR invited` 标签，或有写权限的维护者指令。邀请绑定 Issue 与数字用户 ID，有效 30 天。
 - **邀请指令**：在 Issue 评论中单独一行写 `/invite`（原帖作者）或 `/invite @login`（指定用户），前后可有说明。引用、代码块和行内代码中的示例不生效。每条评论只写一条指令。说明中再次提及 `/invite` 时请用反引号包住示例，普通文本或链接里重复出现该字符串会拒绝邀请。引用后请空一行，再写邀请，避免被 Markdown 解析为引用续行。Issue 的 `/revoke`、`/revoke @login` 和 PR 的 `/accept` 仍须独占整条评论。
-- **执行协议**：对到期 `pending` 项先传 `number` 预览（`invite`/`revoke`/`admit`/`close`/`restore`），核对后传 `approved` token 执行并回读。`PR admitted` 为辅助放行标记，不自动清理。
+- **执行协议**：对到期 `pending` 项先传 `number` 预览（`invite`/`revoke`/`admit`/`close`/`restore`），核对后传 `approved` token 执行并核对结果。`PR admitted` 为辅助放行标记，不自动清理。
 - **关闭初评**：对 `assess` 列表读取正文与 diff（不运行外部代码），调用 `flow` `pr-assess` 标记 `ordinary` / `review` / `urgent`，供晚报汇总。
 
 ### 关联进展
 
 1. 准入后、结束事件前运行 `flow` `{"op":"issue-pr","id":"本轮 id"}`。手动省略 id。逐对读取 pending，核实最新 Issue、PR 描述、实际 head diff、其他方案和已有评论。准入、引用和关闭关键词都不证明解决。优先处理新建、关闭、重开、合并及移除关联，再完成邀请交接。无邀请及准入规则启用前的 PR 同样覆盖。
-2. 每对传上述 op、id 和 `issue,pr,head,coverage,evidence`。coverage 为 direct（直接处理）、partial（部分覆盖）或 reference（仅参考或解除关联），evidence 写实际改动和边界。手动纠错可传 reassess。核对预览后原请求加 approved=token 执行。读回负责人、标签、评论链接及队列。保护、交接、证据不足项保留，晚报查 issuePRs。失败先对账，禁止重复发帖。
+2. 每对传上述 op、id 和 `issue,pr,head,coverage,evidence`。coverage 为 direct（直接处理）、partial（部分覆盖）或 reference（仅参考或解除关联），evidence 写实际改动和边界。手动纠错可传 reassess。核对预览后原请求加 approved=token 执行。读回负责人、标签、评论链接及队列。保护、交接、证据不足项保留，晚报查 issuePRs。失败先核对实际结果，禁止重复发帖。
 3. 开始处理时添加 PR 作者，保留他人和手动撤销，无法指派则记入晚报。已有等价说明用 reuse 传评论 URL。否则 body 用一两句写作者、PR 直链及具体范围，草稿如实说明。不要邀请参与、催促、额外致谢或承诺。多方案合并一条说明并逐项复用。重复提交、转正式、CI 和审查静默。部分修复保留剩余工作。完整覆盖且 PR 已排实测才转移重复验证。
-4. 未合并关闭或解除关联说明结果及替代方案，仅撤回能证明由 Bot 添加且不再需要的指派。没有其他有效方案则重评。重开恢复处理。合并先走[原合并收尾](#防止提前关单)，复用其 Issue 回帖，只有核实完整修复才标待发布。仓库外部合并也须核对实际合并内容。正式发布只走[发布跟进](outreach.md#发布)，复用版本回执，部分解决不关单。合并通知和版本通知均保持简短。已结束的历史讨论不批量补发。
+4. 未合并关闭或解除关联说明结果及替代方案，仅撤回能证明由 Bot 添加且不再需要的指派。没有其他有效方案则重评。重开恢复处理。合并先走[原合并收尾](#防止提前关单)，复用其 Issue 回帖，只有核实完整修复才标待发布。仓库外部合并也须核对实际合并内容。正式发布只走[发布跟进](outreach.md#发布)，复用版本通知记录，部分解决不关单。合并通知和版本通知均保持简短。已结束的历史讨论不批量补发。
 
 ### 静默补指派
 
 - 具体 Issue 资格接口明确返回不可指派时，关联记录保存 `pending_assignment`、原因、上海日期、作者评论创建时间及同秒 ID 集合、负责人基线与最近非本 App 指派事件。普通 PR 更新保留等待。编辑、删除旧评论不回退进度。状态和晚报只读 `pendingAssignments`，不单独唤醒。
 - 人工操作优先。等待后添加、换人、移除或清空（含恢复原样）停止该关联补指派，已手动添加的作者不归 Bot。其他关联的 Bot 操作独立。普通评论不代表接管，不影响其他维护。明确手动请求可按点名范围直接调整负责人，不借自动重试覆盖人工决定。
-- 增删前取凭据后重读负责人和事件，以 `assigner` 判断操作者，无法确认按人工处理。先持久化操作意图，回读名单与目标的新 Bot 事件后确认归属。中断后只对账，证据不足保留意图，人工核实前禁止重发。撤回仅限归属仍有效且无其他有效同作者关联。
-- 首次添加时随意图保存来源 PR 及通知回执，未确认的关联仍须核对，即使此时已关闭或解除关联。重开沿用原人工决定。补指派接口失败或关联待核时分别退避 5、15、60 分钟，连续四次后等下一日完整扫描且至少间隔一小时。仅随正常维护复查，回执错误及重试时间供本地核查。
-- 自动事件同步后，`flow end` 检查 PR 作者在原 Issue 的新评论。完整扫描按上海日期每天兜底一次。回读两帖、准入、保护、作者、关联版本及现有负责人，仅补加符合资格的作者，回读确认。关闭、合并、解除关联或人工撤销后不补。其他人评论、翻译、普通编辑不触发。不得催促、改权限、重发进展或重跑标签与验证。
-- 检查 `assignments` 回执。遇保护或版本变化先重核关联，接口错误留待后续复查。仅手动迁移历史资格不足记录时用 `flow` `{"op":"issue-pr","enrollAssignments":[[Issue编号,PR编号]]}`，复核已选关联后可直接补指派，重跑跳过已迁移项。
+- 增删前取凭据后重读负责人和事件，以 `assigner` 判断操作者，无法确认按人工处理。先持久化操作意图，重新查看名单与目标的新 Bot 事件后确认归属。中断后只核对结果，证据不足保留意图，人工核实前禁止重发。撤回仅限归属仍有效且无其他有效同作者关联。
+- 首次添加时随意图保存来源 PR 及通知记录，未确认的关联仍须核对，即使此时已关闭或解除关联。重开沿用原人工决定。补指派接口失败或关联待核时分别退避 5、15、60 分钟，连续四次后等下一日完整扫描且至少间隔一小时。仅随正常维护复查，记录错误信息及重试时间供本地核查。
+- 自动事件同步后，`flow end` 检查 PR 作者在原 Issue 的新评论。完整扫描按上海日期每天兜底一次。重新查看两帖、准入、保护、作者、关联版本及现有负责人，仅补加符合资格的作者，再次确认。关闭、合并、解除关联或人工撤销后不补。其他人评论、翻译、普通编辑不触发。不得催促、改权限、重发进展或重跑标签与验证。
+- 检查 `assignments` 操作结果。遇保护或版本变化先重核关联，接口错误留待后续复查。仅手动迁移历史资格不足记录时用 `flow` `{"op":"issue-pr","enrollAssignments":[[Issue编号,PR编号]]}`，复核已选关联后可直接补指派，重跑跳过已迁移项。
 
 ### 邀请后的 Issue 交接
 
-- 复用已核验邀请回执。主状态 `awaiting PR` 表示等待贡献者提交，不授予权限，不替代 `PR invited`。权限仍由 `prGrant`、`prUsed` 和原始指令的 30 天期限决定。
-- 每次处理 `pr-admission` 后重读 `prInvitations`，包括历史记录和已准入 PR 关联的 Issue。同号后续预览出现 `plan.target` 时，核对贡献者、期限、关联与标签差量，再用同一入口传 `approved` 执行。手动对账用 `flow` 的 `{"op":"invitation-state","number":N}` 预览并传令牌确认。写入中断先刷新，按剩余差量重试，不重发邀请。交接只改主状态和移除待实测标签，保留类型、优先级、Assignee 及调查证据。
+- 复用已核验邀请记录。主状态 `awaiting PR` 表示等待贡献者提交，不授予权限，不替代 `PR invited`。权限仍由 `prGrant`、`prUsed` 和原始指令的 30 天期限决定。
+- 每次处理 `pr-admission` 后重读 `prInvitations`，包括历史记录和已准入 PR 关联的 Issue。同号后续预览出现 `plan.target` 时，核对贡献者、期限、关联与标签差量，再用同一入口传 `approved` 执行。手动核对结果用 `flow` 的 `{"op":"invitation-state","number":N}` 预览并传令牌确认。写入中断先刷新，按剩余差量重试，不重发邀请。交接只改主状态和移除待实测标签，保留类型、优先级、Assignee 及调查证据。
 - 等待期间继续接收事件、答疑、检查 PR 与到期情况，不催促，不自动重复开发、实测或另开 PR。人工直接指定的任务照常执行。遇在途任务、保护或已有不明确的关联，先核实进度，不覆盖或抢占。
 - 关联 PR 获准后切换 `in progress`，合并后沿用原有修复核实及发布流程。未合并关闭、撤销或到期后回到 `needs triage` 重新判断，不重放旧实测。仍有其他有效邀请则继续等待。贡献者明确放弃时经人工或当轮维护者代理核实，预览和执行均附 `decline`（该贡献者的原评论 URL）及 `reason`，只结束对应等待，不代发撤权指令。普通评论、翻译及推测均不能触发放弃。
 
@@ -39,18 +39,18 @@
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
   - <a id="纯分支同步"></a>监听器收到 `dev` 推送或同步冷却到期时，用本机维护者身份对已准入或维护者自己的开放非草稿 PR 执行 [Update branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch)，锁定 `expected_head_sha`。允许等待产品决定或评审时同步。须仅落后、无冲突、CI 成功、快照一致、可写且未暂停，跳过在途任务、作者修改等待和待界面验证。Agent 常规同步仍限合并阶段和已核实的修复前置步骤。非 P0 同步冷却 2 小时，同一补丁连续两次同步后，第三次由 Bot 等到前两次中较早一次满 24 小时再自动重查。不得因此转人工或短轮询。结果不明用 `check-branch` 对账。
-  - 仅在维护者调用后核实 GitHub 签名、提交者、双亲、版本与讨论内容，才静默接收同步及正常 CI 回调。保留原有人工决定待办，不为同步本身派复审。新提交、反馈、失败检查或冲突变化按常规流程处理。静默回执不能作为验证、批准或合并依据。
+  - 仅在维护者调用后核实 GitHub 签名、提交者、双亲、版本与讨论内容，才静默接收同步及正常 CI 回调。保留原有人工决定待办，不为同步本身派复审。新提交、反馈、失败检查或冲突变化按常规流程处理。后台同步记录不能作为验证、批准或合并依据。
   - **区分作者改动与基线更新**。只按 PR 自身改动的行为、范围、风险判断复杂度。纯同步不计入作者提交数、改动量、返工或复杂度，不扣分、不升级人工、不重复邀审。保留原评分和场景证据，实际权限、安全、产品决策等独立门禁仍有效。
   - **核对来源**。记录 PR 返回的 base 和 dev 实际 tip。扫描的 recheck 查看 `compare`、`scope`。缺对象先 fetch，使用完整对象在可信工作树运行 `python3 -B "$DEV/.agents/skills/maintainer-inbox/scripts/pr_review.py" OLD_HEAD OLD_BASE HEAD BASE`。同一 head 或沿第一父链逐次合入 dev 且每次结果树与 Git 干净自动合并完全一致才可复用。文件哈希、行号随基线变化不算作者修改。作者提交、冲突改写、历史不明或仍缺对象走 `review`。
   - **按影响复验**。`incremental` 确认指南或维护改动无关后复用。`impact_review` 核对基线差异、调用链、依赖、权限、构建与 CI，只补受影响或未验场景。仅 tip 前进时也检查实际 tip 的增量。记录 `reuse` 的原 head/base、原始结果、差异、影响依据与新增验证，不冒充新实测。由原独立对话确认后重新 finish，核对当前线程、CI、授权、署名和 gate。不得移植旧批准。
-- **待验证冲突续办**：
+- **继续处理待验证的冲突**：
   - 每轮核对 `status.conflictReady`，优先可实测项，同组最早积压优先。复用 `developmentThread` 前核实绑定，不用独立复审对话开发。刷新 head 和 dev tip，重跑 `conflict-plan`，按[信任矩阵](tasks-and-verification.md#信任矩阵)重评旧限制。
-  - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原派工入口。明确待人工决定或禁止自动处理的项只私报，不派工或推送。未到期或静默时不操作前台，不为同一阻塞重复派工。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
-  - 按冲突改动确定必验范围。独立于冲突的整单 UI 待办不阻塞已验证的普通合并补丁，推送后用新 head 更新待办。影响 UI 的冲突必须实测，复杂移植沿用完整门禁。已解决但尚待实测时，在 `ui-pending` 附 `conflictTree`（冻结树完整 SHA）和 `base`（dev tip），写清已验与剩余步骤。登记候选保留同一 head 未到期的前台冷却；确认原阻塞消失时先单独重评。候选记录仅供提醒，不能代替复审、推送或合并凭证。
+  - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原有的任务分配入口。明确待人工决定或禁止自动处理的项只私下说明，不分配任务或推送。未到期或静默时不操作前台，不为同一阻塞重复分配任务。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
+  - 按冲突改动确定必验范围。独立于冲突的整个 PR 的 UI 待办不阻塞已验证的普通合并补丁，推送后用新 head 更新待办。影响 UI 的冲突必须实测，复杂移植沿用完整门禁。已解决但尚待实测时，在 `ui-pending` 附 `conflictTree`（冻结树完整 SHA）和 `base`（dev tip），写清已验与剩余步骤。登记候选保留同一 head 未到期的前台冷却；确认原阻塞消失时先单独重评。候选记录仅供提醒，不能代替复审、推送或合并凭证。
 - **冲突修复（标准 Git Merge + 保护边界 + CAS 推送）**：
   - 收件箱及派发的独立开发对话拥有常设授权，可在验证与独立复审通过后普通推送至原 PR 非默认分支（含允许维护者修改的 fork）。
   - 先在独立任务工作树拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
-  - 冻结候选树（`git write-tree`），按[信任矩阵](tasks-and-verification.md#信任矩阵)先审查候选，再完成构建、测试与独立只读审查，随后传 `preview-conflict`（附 `credits`/`members`）核对变更清单，确认无误后传 `resolve-conflict`（`approved:true` 及 `riskReason`/`validation`/`independentReview`），由脚本执行带 CAS 校验的普通推送并回读远端双亲与本地收尾。
+  - 冻结候选树（`git write-tree`），按[信任矩阵](tasks-and-verification.md#信任矩阵)先审查候选，再完成构建、测试与独立只读审查，随后传 `preview-conflict`（附 `credits`/`members`）核对变更清单，确认无误后传 `resolve-conflict`（`approved:true` 及 `riskReason`/`validation`/`independentReview`），由脚本执行带 CAS 校验的普通推送并核对远端提交的两个父提交，确认本地清理完成。
   - 若需手动叠加翻译目录或复杂移植，先确认授权与原设计，在独立任务工作树验证后走同一 `preview-conflict` / `resolve-conflict` 推送路径。确需作者提供权限、环境或设计意图时，记录阻塞一次告知并转 `needs author`。
 
 ## 3. 自动维护的小范围修复
@@ -61,13 +61,13 @@
 
 1. 在独立任务工作树基于最新 `head` 修改常规源码、测试、本地化或文档文件（`Easydict/` 或 `EasydictTests/` 下的 `.swift`/`.m`/`.h`/`.xcstrings`/`.strings`/`.md`，允许新增测试文件），保持原设计且不顺手重构。
 2. 完成验证与独立只读复审：纯逻辑/非界面改动（`uiRequired:false`）在静默时段亦可执行；涉及界面（`uiRequired:true`）须在 `normal` 时段完成实测截图并附 `uiVerification`。
-3. 手动开发走[手动单个 PR](tasks-and-verification.md#手动单个-pr)，按当前改动判定 UI 影响。自动修复先交回已绑定的开发任务，再用 `git write-tree` 冻结树，运行 `preview-repair` 核对 diff，最后传 `apply-repair`（`approved:true`、`risk`、`riskReason`、`reproduction`、`build`、`validation`、`independentReview`、`uiRequired`）执行普通推送并核实远端 `head`、CI 与线程。
+3. 手动开发走[手动单个 PR](tasks-and-verification.md#手动单个-pr)，按当前改动判定 UI 影响。自动修复先结束已绑定的开发任务，再用 `git write-tree` 冻结树，运行 `preview-repair` 核对 diff，最后传 `apply-repair`（`approved:true`、`risk`、`riskReason`、`reproduction`、`build`、`validation`、`independentReview`、`uiRequired`）执行普通推送并核实远端 `head`、CI 与线程。
 
 ## 4. 独立复审与技术邀审
 
 - **独立复审**：
   - 先按[处理顺序](issues.md#处理顺序)核实需求、方案与实现，再用 `review-pr` 的 `pr_review_api.py collect` 只读取证并配合 `review` 语义审查，核对精准 `head`/`base`/diff/CI/线程。
-  - 审查结果由独立对话回传，主会话通过 `flow finish` 交回（`stage` 可选 `merge` / `fix` / `ci` / `manual`），并按[审查线程处理](outreach.md#审查线程处理)回复与解决已确认修复的线程。
+  - 审查结果由独立对话回传，主会话通过 `flow finish` 结束任务（`stage` 可选 `merge` / `fix` / `ci` / `manual`），并按[审查线程处理](outreach.md#审查线程处理)回复与解决已确认修复的线程。
   - 出现反复信号（有效修订 ≥3 轮、有效提交 ≥15、开放 ≥30 天有争议或连续回归）时转专项复核，给出明确收敛建议（继续、简化、拆分、重设计、维护者接手或关闭）。有效修订和提交均排除已证明的纯同步。原始提交数达到阈值时先取全 base..head 对象，预检和最终门禁统一核对，历史缺失或数量不符先补取，未核实的合并仍计入。
 - **技术邀审**：
   - 当 PR 已通过独立审查、CI 全绿且本地验证完备，仅剩技术取舍或最终评审时，记录完整 `evidence` 并 `decide` 标记 `pending_manual:true`。
@@ -83,21 +83,21 @@
 - 按实际行为判断。核查作用域、权限、数据去向、失败降级、结束后的状态恢复、兼容性与维护成本。有同等可靠且更简单的公开方案时优先采用。仅对有依据的具体代价或缺陷评分，无法确认影响时先补查。
 - 例如仅在截图期间改变本进程光标行为、不可用时沿用原逻辑、结束后恢复的调用可以接受。另行评估刷新开销和焦点影响。绕过用户授权、暴露隐私、破坏数据或留下系统级副作用的行为仍按安全与权限规则处理。新功能的产品批准要求不变。
 
-- 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新派整单。
+- 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新分配整个任务。
 - `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
-- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私报维护者，不重复派工。
+- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私下告知维护者，不重复分配任务。
 - 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文、basis 判断依据及 implementation:true。新功能必须明确同意产品范围并记 product:true，空批准不足。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
-- `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 续办，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
-- 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私报维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留旧回执，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
+- `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 继续处理，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
+- 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私下告知维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
 
 ### 表格评审评论
 
 1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要}`，只输出 Markdown。分数和权重沿用评审记录，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
 2. `public` 传四项短评 need、approach、implementation、verification，非空 checks 数组及 conclusion（结论、下一步，复审时说明旧问题解决情况）。每项检查写 name、status、detail。pass ✅ 通过、fail ❌ 失败、risk ⚠️ 需决策、pending ⏳ 必验待办、optional ⚪ 非阻塞缺口。只列实际相关项，超过五项自动折叠。维度无证据用 null，显示 —，不得当作通过。低分或阻塞必填 fix，说明位置、影响和建议。
-3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation 说明推荐选项和理由。技术通过仍显示待维护者批准，已有决定改走结果回执。
-4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已发布同一 head 的报告则复用，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，回读确认。
+3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation 说明推荐选项和理由。技术通过仍显示待维护者批准，已有决定时改为说明处理结果。
+4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已发布同一 head 的报告则复用，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
 
 ## 5. 自动合并
 
@@ -107,10 +107,10 @@
    - **Dependabot 官网依赖**：定期更新和告警修复按实际差异判定。仅 GitHub Bot `dependabot` 修改 `website/package-lock.json`，可同时修改同目录 `package.json` 中已有依赖的版本。直接依赖和原路径升级限稳定版补丁和次版本（0.x 仅补丁），保留版本范围前缀。缺 Git 对象先 fetch 核定版本再检查。
    - 独立审查核对发布来源、完整性、安装脚本及构建和部署影响，必填 evidence 的 `dependency_tree_review`，记录锁文件差异与兼容依据。有路径增删时追踪传递依赖新增、移除、移位及去重后实际解析的版本。缺证据先补审，新增安装脚本、来源异常、兼容性存疑或需额外安全决策时交人工。
    - 按官网指南在干净环境禁用安装脚本执行 `npm ci --ignore-scripts --no-audit`、check、build、check:links、check:smoke，不部署。独立复审通过后写 `risk: dependency`，按 candidate 推进，无需邀审或等待维护者确认。除必需检查外还须 Website CI 成功。
-   - 旧依赖记录进入 `recheck` 时，即使版本相同也核实原等待原因。仅因依赖类别待人工的，更新 evidence 和 decide，按上方 candidate 流程续办。仍有人工限制的保留原待办，在 manual 证据的 `dependency_blocker` 写明原因，避免重复复核。
+   - 旧依赖记录进入 `recheck` 时，即使版本相同也核实原等待原因。仅因依赖类别待人工的，更新 evidence 和 decide，按上方 candidate 流程继续处理。仍有人工限制的保留原待办，在 manual 证据的 `dependency_blocker` 写明原因，避免重复复核。
 2. **完备前置**：独立审查通过、全部必需 CI 绿色、无未解决线程或待测项、已准备[合并说明](issues.md#标签与状态说明)与[共同署名](credits.md)、记录 `evidence`。
 3. **门禁与执行**：运行 `flow` `{"op":"gate","number":123,"version":"…","message":"最终标题与正文"}` 核验检查、安全路径、署名与防提前关单，通过后立即执行 `gh pr merge N -R tisfeng/Easydict --squash --match-head-commit HEAD_SHA`（显式传入已核验的标题与正文）。
-4. **合并后收尾**：回读 `MERGED`、目标分支包含提交及实际署名，立即执行下方 `merge-after` 与[发布跟进](patrol-and-ops.md#发布跟进)。
+4. **合并后收尾**：确认状态为 `MERGED`、目标分支包含提交及实际署名，立即执行下方 `merge-after` 与[发布跟进](patrol-and-ops.md#发布跟进)。
 
 ## 防止提前关单
 
@@ -121,4 +121,4 @@
    - 即使署名检查失败，同一 PR 和 head 的已核实账号仍会保留。仅当贡献者明确撤回时，人工核对原文后在手动 `merge-before` 中附 `"withdrawals":{"被移除的数字 ID":"撤回依据"}`，逐一说明所有移除项。
    - **本地推送**：核对 origin 仓库、目标分支保护、最新 base/head 和待推送 SHA。仅用本次返回的完整 `refspec` 执行 `git push origin "$refspec"`，不得改用可移动的分支名。更换候选、合并方式或来源后须重验。
    - **GitHub squash**：手动明确选择该方式时，去掉 `local`，传 `"method":"squash"` 与 `message`（最终标题和全文），按上方带 head 校验的命令原样提交。自动合并由 `gate` 调用同一检查。两种方式合并后均由 `merge-after` 核验 GitHub 对每位共同作者的识别；失败保留待办，仅重试核验，不重复推送。
-2. **合并后（`merge-after`）**：拉取最新 `dev` 并传 `{"op":"merge-after","number":123}` 核实合并提交可达且原开放 Issue 未被误关（若发生误关立即停止收尾并报告）。手动和自动合并均按[合并致谢](outreach.md#合并致谢)预检并回复 PR 及已解决的关联 Issue。完整修复且尚未发布的开放 Issue 保持开放并标 `fixed in next release`。传 `{"op":"merge-after","number":123,"fixed":[456]}` 回读评论和标签，核对 `replyReceipts` 包含 PR 和各 Issue。`fixed` 只列全部待发布开放 Issue，无则传空数组，仍须核验 PR 回执。
+2. **合并后（`merge-after`）**：拉取最新 `dev` 并传 `{"op":"merge-after","number":123}` 核实合并提交可达且原开放 Issue 未被误关（若发生误关立即停止收尾并报告）。手动和自动合并均按[合并致谢](outreach.md#合并致谢)预检并回复 PR 及已解决的关联 Issue。完整修复且尚未发布的开放 Issue 保持开放并标 `fixed in next release`。传 `{"op":"merge-after","number":123,"fixed":[456]}` 再次查看评论和标签，核对 `replyReceipts` 包含 PR 和各 Issue。`fixed` 只列全部待发布开放 Issue，无则传空数组，仍须确认 PR 回复已发出。
