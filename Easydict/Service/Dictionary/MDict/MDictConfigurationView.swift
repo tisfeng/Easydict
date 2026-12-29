@@ -24,26 +24,25 @@ struct MDictConfigurationView: View {
         Section {
             ForEach(manager.records) { record in
                 let row = DictionaryRow(record: record, reorder: reorderGesture(for: record))
-                let isDragging = drag?.source == record.id
+                let rowDrag = drag?.source == record.id ? drag : nil
                 row
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         rowFrames[record.id] = $0
                     }
                     .onDisappear { rowFrames[record.id] = nil }
-                    .opacity(isDragging ? 0.4 : 1)
+                    .opacity(rowDrag == nil ? 1 : 0.4)
                     .overlay(alignment: move?.isDown == true ? .bottom : .top) {
                         if move?.target == record.id {
                             Rectangle().fill(Color.accentColor).frame(height: 2)
                         }
                     }
-                    .anchorPreference(key: ServiceRowDragPreview.self, value: .bounds) { bounds in
-                        guard isDragging, let drag else { return nil }
-                        return ServiceRowDragPreview(
-                            bounds: bounds,
-                            translation: drag.value.translation,
+                    .preference(key: ServiceRowDragPreview.self, value: rowDrag.map {
+                        ServiceRowDragPreview(
+                            startFrame: $0.startFrame,
+                            translation: $0.value.translation,
                             row: AnyView(row)
                         )
-                    }
+                    })
             }
             .onDelete { offsets in
                 manager.removeDictionary(at: offsets)
@@ -116,7 +115,7 @@ struct MDictConfigurationView: View {
 
     @ObservedObject private var manager = MDictManager.shared
     @State private var rowFrames: [String: CGRect] = [:]
-    @GestureState private var drag: (source: String, value: DragGesture.Value)?
+    @GestureState private var drag: (source: String, startFrame: CGRect, value: DragGesture.Value)?
     @State private var isImporting = false
     @State private var showError = false
     @State private var importError: String?
@@ -126,7 +125,9 @@ struct MDictConfigurationView: View {
     private func reorderGesture(for record: MDictDictionaryRecord) -> some Gesture {
         DragGesture(coordinateSpace: .global)
             .updating($drag) { value, state, _ in
-                state = (record.id, value)
+                // Scrolling changes the live drop targets, but not the origin of the drag.
+                guard let startFrame = state?.startFrame ?? rowFrames[record.id] else { return }
+                state = (record.id, startFrame, value)
             }
             .onEnded { value in
                 guard let move = proposedMove(from: record.id, at: value.location),

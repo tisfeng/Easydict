@@ -52,13 +52,14 @@ struct ServiceDetailView: View {
 struct ServiceRowDragPreview: View, PreferenceKey {
     static let defaultValue: Self? = nil
 
-    let bounds: Anchor<CGRect>
+    let startFrame: CGRect
     let translation: CGSize
     let row: AnyView
 
     var body: some View {
         GeometryReader { proxy in
-            let frame = proxy[bounds]
+            let origin = proxy.frame(in: .global).origin
+            let frame = startFrame.offsetBy(dx: -origin.x, dy: -origin.y)
             row
                 .frame(width: frame.width, height: frame.height)
                 .padding(6)
