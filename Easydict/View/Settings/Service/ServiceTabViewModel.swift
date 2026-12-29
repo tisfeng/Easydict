@@ -8,6 +8,21 @@
 
 import Combine
 import Foundation
+import Observation
+
+// MARK: - ServiceSettingsContext
+
+/// Carries the title-bar entry across settings tabs without changing selection preferences.
+@MainActor
+@Observable
+final class ServiceSettingsContext {
+    static let shared = ServiceSettingsContext()
+
+    /// A pinned panel can request mini again while Settings is still open on another selection.
+    var miniRequestID: UUID?
+
+    var openedFromMini: Bool { miniRequestID != nil }
+}
 
 // MARK: - ServiceTabSelection
 
@@ -47,27 +62,23 @@ class ServiceTabViewModel: ObservableObject {
         return selectedCount > 0 && selectedCount < serviceItems.count
     }
 
-    /// Computes which window types should appear in the service settings sidebar.
-    /// Fixed window is always available; mini appears when selected for mouse or shortcut
-    /// translation; main appears only when the main window is enabled.
     static func visibleWindowTypes(
         hideMainWindow: Bool,
         mouseWindowType: QueryWindowType,
-        shortcutWindowType: QueryWindowType
+        shortcutWindowType: QueryWindowType,
+        openedFromMini: Bool
     )
         -> [QueryWindowType] {
-        var types: [QueryWindowType] = [.fixed]
-        if mouseWindowType == .mini || shortcutWindowType == .mini {
-            types.append(.mini)
-        }
-        if !hideMainWindow {
-            types.append(.main)
-        }
-        return types
+        guard hideMainWindow else { return [.fixed, .mini, .main] }
+        return openedFromMini || mouseWindowType == .mini || shortcutWindowType == .mini ? [.fixed, .mini] : [.fixed]
     }
 
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
-    func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType]) {
+    func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType], selectMini: Bool = false) {
+        if selectMini, visibleTypes.contains(.mini) {
+            windowType = .mini
+            return
+        }
         guard !visibleTypes.contains(windowType) else { return }
         let fallback = visibleTypes.first ?? .fixed
         guard windowType != fallback else { return }

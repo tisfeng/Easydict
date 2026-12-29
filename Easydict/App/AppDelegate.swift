@@ -31,6 +31,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
+        // Activating the app can change the key window before the title bar posts openSettings.
+        NotificationCenter.default.publisher(for: NSMenu.willSendActionNotification)
+            .sink { [weak self] notification in
+                let item = notification.userInfo?["MenuItem"] as? NSMenuItem
+                self?.menuTitleBar = item?.target as? QueryTitleBar
+            }
+            .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: .openSettings)
+            .sink { [weak self] _ in
+                let source = self?.menuTitleBar?.window as? QueryWindow
+                ServiceSettingsContext.shared.miniRequestID = source?.windowType == .mini ? UUID() : nil
+            }
+            .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .sink { notification in
+                guard let window = notification.object as? NSWindow,
+                      window.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" else { return }
+                ServiceSettingsContext.shared.miniRequestID = nil
+            }
+            .store(in: &subscriptions)
         NSApp.appearance = AppConfiguration.shared.appearance.appKitAppearance
         NotificationCenter.default.publisher(for: .vocabularyNotebookWriteFailed)
             .receive(on: DispatchQueue.main)
@@ -57,14 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Private
 
+    private weak var menuTitleBar: QueryTitleBar?
     private var subscriptions = Set<AnyCancellable>()
 
     @objc
     private func handleURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
         guard let rawURL = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-              let query = QueryURL.text(from: rawURL) else { return }
+              let query = QueryURL.parse(rawURL) else { return }
         QueryWindowManager.shared.showFloating(
-            AppConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
+            query.windowType ?? AppConfiguration.shared.shortcutSelectTranslateWindowType,
+            queryText: query.text, autoQuery: true,
             actionType: .invokeQuery
         )
     }
@@ -81,16 +103,34 @@ enum QueryURL {
         return isAppScheme(String(text[..<separator.lowerBound]).removeInvisibleChar().trim())
     }
 
-    static func text(from rawURL: String) -> String? {
-        guard let separator = rawURL.range(of: "://query?text="),
+    static func parse(_ rawURL: String) -> (text: String, windowType: QueryWindowType?)? {
+        guard let separator = rawURL.range(of: "://query?"),
               isAppScheme(String(rawURL[..<separator.lowerBound])) else { return nil }
+
+        var parameters = rawURL[separator.upperBound...]
+        let windowType: QueryWindowType?
+        // Read the optional window before text so legacy links can still carry raw ampersands.
+        if parameters.hasPrefix("windowType=") {
+            let parts = parameters.dropFirst("windowType=".count)
+                .split(separator: "&", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return nil }
+            switch parts[0] {
+            case "mini": windowType = .mini
+            case "fixed": windowType = .fixed
+            default: return nil
+            }
+            parameters = parts[1]
+        } else {
+            windowType = nil
+        }
+        guard parameters.hasPrefix("text=") else { return nil }
 
         // PopClip can supply unescaped ampersands, hashes, slashes and literal percent signs.
         // Decode once, keeping encoded plus signs distinct from spaces.
-        let encoded = rawURL[separator.upperBound...].replacingOccurrences(of: "+", with: " ")
+        let encoded = parameters.dropFirst("text=".count).replacingOccurrences(of: "+", with: " ")
         let query = (encoded.removingPercentEncoding ?? encoded).removeInvisibleChar().trim()
         guard !query.isEmpty, !isAppURL(query) else { return nil }
-        return query
+        return (query, windowType)
     }
 
     // MARK: Private
