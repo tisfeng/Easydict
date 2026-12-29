@@ -1,6 +1,6 @@
 # 线程检查、回复与关闭
 
-授权规则遵循[入口的模式与授权](../SKILL.md#模式与授权)；仅在原 review thread 回复依据后 resolve conversation（不关闭 PR 或 issue）。
+授权规则遵循[入口的模式与授权](../SKILL.md#模式与授权)；仅在原 review thread 回复依据后 resolve conversation（不关闭 PR 或 issue）。非 `OPEN` PR（`apply-threads` 亦会拒绝）及快速关闭路径仅只读核查线程，不执行回复或关闭。
 
 ## 收集与统一判定表
 
@@ -21,7 +21,7 @@
 ## 回复与批量应用
 
 1. 回复使用当前请求语言，简明说明如何消除或为何不再适用，附修复提交或远程代码链接并区分已执行与未执行验证（不虚构验证或仅写“已解决”）。
-2. 按真实字段生成 JSON plan（`evidence_head` 必须等于远程 `headRefOid`，`expected_thread_fp` 取自 `collect` 线程的 `fingerprint`，`reply_body` 非空）：
+2. 在仓库外临时目录（`<task-temp>`）按真实字段生成 JSON plan（`evidence_head` 必须等于远程 `headRefOid`，`expected_thread_fp` 取自 `collect` 线程的 `fingerprint`，`reply_body` 非空）：
 
 ```json
 {

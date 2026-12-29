@@ -31,6 +31,8 @@ Bot 会说明原因并关闭未获邀请的 PR。已获邀请但漏填 Issue 时
 - **手动提交**　默认从独立任务分支向 `dev` 发起 PR，按 [PR 模板](.github/pull_request_template.md)说明改动和验证结果。
 - **使用 Agent**　先完成[提交前确认](docs/agents/submit-pr.md)，再按 [`submit-pr`](.agents/skills/submit-pr/SKILL.md) 创建或更新 PR。
 
+模板中的建议篇幅可按改动复杂度调整。未使用 Agent 时可省略 Agent 验证。仅将仍需人工确认的回归风险列为未勾选清单，写明操作和预期。
+
 提交后请跟进审查意见，修复后重新验证。合并后请保持 Issue 开放，包含改动的正式版发布后系统会自动关闭。
 
 ---
