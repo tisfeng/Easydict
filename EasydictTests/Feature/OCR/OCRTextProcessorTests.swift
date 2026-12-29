@@ -11,7 +11,6 @@ import AppKit
 import Testing
 
 /// Replay the first Vision candidate and its original geometry without recognizing the image again.
-/// Keep the expected paragraphs independent of updates to the live Vision snapshots.
 @Suite("OCR paragraph merging", .tags(.ocr, .unit))
 final class OCRTextProcessorTests {
     // MARK: Internal

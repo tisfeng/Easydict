@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
-                   hard_hold, init_db, kv_get, kv_put, pause_reason, verification_candidates)
+                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
 from webhook_relay import EVENTS
 from maintenance_time import mode, shanghai_day
 
@@ -38,6 +38,8 @@ MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时�
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
+           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并回读。"
+           "待指派由 flow end 静默复查，检查 assignments 回执；资格不足不催促、不重发通知。"
            "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
            "所有派工传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
            "按 PR 流程推进 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，新增交付阻塞在本对话私报并给出建议。无待办时静默结束。")
@@ -153,7 +155,8 @@ def follow_due(db, now, fallback=1800):
 
 def gmail_due(db, now):
     for raw, in db.execute(
-            "SELECT value FROM kv WHERE key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')"):
+            "SELECT value FROM kv WHERE key GLOB 'mailReview:*' OR "
+            "(key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))"):
         record = json.loads(raw)
         next_check = record.get("nextCheck")
         if next_check is None or next_check > now:
@@ -164,7 +167,9 @@ def gmail_due(db, now):
                 item = get_item(db, int(number))
             except (TypeError, ValueError):
                 continue
-            if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+            if mail_blocked(db, item):
+                continue
+            if record.get("status") == "new" and item.get("state") != "OPEN":
                 continue
         return True
     return False
