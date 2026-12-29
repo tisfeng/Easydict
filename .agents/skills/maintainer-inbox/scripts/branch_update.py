@@ -1,5 +1,4 @@
 """GitHub's merge-style Update branch. Never merge a PR into its base."""
-from datetime import datetime
 from pathlib import Path
 import os
 import re
@@ -12,94 +11,44 @@ import repair
 
 import inbox as core
 import policy
+from branch_sync import FIELDS, base_tip, blocked, cooldown_until, save, update
 from maintenance_time import manual_trigger
 
-FIELDS = ("number state isDraft baseRefName baseRef{target{oid}} headRefName headRefOid headRepository{nameWithOwner defaultBranchRef{name}} "
-          "mergeStateStatus mergeable isCrossRepository maintainerCanModify "
-          "viewerCanUpdateBranch autoMergeRequest{enabledAt} mergeQueueEntry{id}")
 
-
-def base_tip(pr):
-    # baseRefOid can still refer to the previous base used by the PR.
-    return ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
-
-
-def cooldown_until(db, pr):
-    last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
-    if not last:
-        pending = core.kv_get(db, f"creditPending:{pr['headRefOid']}")
-        if pending and pending["number"] == pr["number"]:
-            last = pending
-    if not last or last.get("repair"):
-        return 0
-    return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
+def repair_sync(db, item, base, action):
+    """A reviewed correction needs a synchronized tree before preview-repair can run."""
+    n = item["number"]
+    decision = core.latest_decision(db, n)
+    if (decision.get("repairBase") != base or decision.get("state") != "test"
+            or decision.get("pending_manual") or decision.get("progress") == "pending"
+            or not core.version_matches(item, decision.get("version"))
+            or core.ui_blocked(db, item) or core.kv_get(db, f"task:{n}", {}).get("issue")
+            or core.classification(item)[0] != {"in progress"}
+            or core.kv_get(db, f"waiting:{n}", {}).get("signal") != core.pr_signal(item)):
+        return False
+    commits = item.get("commits", {}).get("nodes", [])
+    ci = commits and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state")
+    return action in ("check_ci", "verify_threads") and ci in ("FAILURE", "ERROR", "SUCCESS")
 
 
 def eligibility(db, pr, *, repairing=False, operation=None):
-    item = core.get_item(db, pr["number"]) or pr
-    if core.hard_hold(db, item):
-        return "no_bot"
+    if reason := blocked(db, pr, repairing=repairing, operation=operation):
+        return reason
     directed = manual_trigger()
-    if directed and core.restriction(db, item, operation):
-        return "paused"
-    manual = not directed and core.manual_review(db, item)
-    if manual and (repairing or pr["mergeable"] != "CONFLICTING" or not core.manual_label(item)
-                   or not manual.get("labeled")):
-        return "manual_review"
-    if pr["state"] != "OPEN" or pr["baseRefName"] != "dev":
-        return "out_of_scope"
-    if pr["isDraft"] is not False:
-        return "draft"
-    if pr["autoMergeRequest"] or pr["mergeQueueEntry"]:
-        return "queued"
-    if not pr["headRefName"] or (not pr["isCrossRepository"] and pr["headRefName"] in ("main", "dev", "master")):
-        return "protected"
-    default = ((pr.get("headRepository") or {}).get("defaultBranchRef") or {}).get("name")
-    if default and default == pr["headRefName"]:
-        return "protected"
-    hold = db.execute("SELECT inflight_token,decision_state,decision_until FROM items WHERE number=?",
-                      (pr["number"],)).fetchone()
-    if hold and hold[0]:
-        policy.note(blockingRule="inflight")
-        return "paused"
-    if (hold and hold[1] == "deferred" and (not hold[2] or hold[2] > core.today())
-            and policy.automation_delay("deferred")):
-        return "paused"
-    if not base_tip(pr) or pr["mergeable"] not in ("MERGEABLE", "CONFLICTING") or pr["mergeStateStatus"] == "UNKNOWN":
-        return "unknown"
     n = pr["number"]
-    issue = core.kv_get(db, f"task:{n}", {}).get("issue")
-    # Conflict publication separately verifies ownership of its active binding.
-    if (repairing or pr["mergeable"] != "CONFLICTING") and {n, issue}.intersection(core.active_tasks(db)):
-        return "busy"
-    if repairing:
-        if pr["mergeable"] != "MERGEABLE" or pr["mergeStateStatus"] == "BEHIND":
-            return "sync_first"
-        if ((issue or core.kv_get(db, f"waiting:{n}", {}).get("progress") == "pending")
-                and policy.automation_delay("issue-task" if issue else "waiting")):
-            return "paused"
-    elif pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND":
-        return "not_behind"
-    # The native Update branch action is unavailable on an up-to-date PR.
-    # Editing its source requires base write access and explicit fork consent.
-    if (not repairing and pr["mergeable"] != "CONFLICTING" and pr["viewerCanUpdateBranch"] is not True) or (
-            pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
-        return "no_permission"
-    if not directed:
-        if pr["mergeable"] == "CONFLICTING" and not repairing:
-            if not core.conflict_allowed(db, item):
-                return "paused"
-        elif item and core.pause_reason(db, item):
-            return "paused"
-    previous = core.kv_get(db, f"branch:{pr['number']}", {})
-    if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
-            and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))
-            and policy.automation_delay("rejected")):
-        return "rejected"
-    if pr["mergeable"] == "CONFLICTING":
-        return "conflict"
-    if (not directed and not repairing and item and not any(v["name"] == "P0" for v in item["labels"])
-            and time.time() < cooldown_until(db, pr)):
+    item = core.get_item(db, n) or pr
+    if not directed and not repairing:
+        # Import here because workflow uses this module for conflict routing.
+        import workflow
+        if item.get("headRefOid") != pr["headRefOid"] or not core.get_item(db, n):
+            return "not_ready"
+        action = workflow.next_action(db, item)[0]
+        if action == "merge":
+            if operation and workflow.merge_readiness(db, item, live=True) != "merge":
+                return "not_ready"
+        elif not repair_sync(db, item, base_tip(pr), action):
+            return "not_ready"
+    if not directed and not repairing and item and time.time() < cooldown_until(db, pr):
         return "cooldown"
     return "eligible"
 
@@ -155,14 +104,6 @@ def schedule_retry(db, groups):
     retry = dict(numbers=numbers, attempt=attempt, due=now + (30, 120, 300)[attempt])
     core.kv_put(db, "branchRetry", retry)
     return retry
-
-
-def save(db, record):
-    core.kv_put(db, "branch:" + str(record["number"]), record)
-    if record["status"] == "updated":
-        core.kv_put(db, f"verifiedBranch:{record['number']}:{record['newHead']}", record)
-    db.commit()  # Persist the attempt before the PUT, including across interruption.
-    return record
 
 
 def verify(db, record):
@@ -406,7 +347,7 @@ def run(db, n, req):
         if resolving or repairing:
             conflict.publish(record)
         else:
-            core.api(f"repos/{core.REPO}/pulls/{n}/update-branch", {"expected_head_sha": head}, method="PUT")
+            update(head, n)
     except conflict.Rejected as exc:
         return save(db, dict(record, status="rejected", error=str(exc)))
     except (OSError, subprocess.SubprocessError) as exc:
