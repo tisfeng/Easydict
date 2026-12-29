@@ -238,6 +238,54 @@ class MaintenanceWorkflow(unittest.TestCase):
         inbox._upsert_item(self.db, dict(pr, state="CLOSED"))
         self.assertNotIn(2, flow.progress(self.db))
 
+    def test_checked_ui_wait_consumes_only_the_reviewed_change(self):
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        inbox.record(self.db, "decide", [dict(number=2, state="test", reason="verify",
+                                              version=inbox.discussion_version(pr))])
+        revised = dict(pr, headRefOid="new")
+        inbox._upsert_item(self.db, revised)
+        req = dict(op="ui-pending", number=2, reason="new steps", version=inbox.discussion_version(revised))
+        flow.run(self.db, req)
+        self.assertEqual(flow.next_action(self.db, revised)[0], "recheck")
+        flow.run(self.db, dict(req, checked=True))
+        flow.run(self.db, dict(req, op="ui-defer", reason="still offline"))
+        same = dict(revised, commits=dict(revised.get("commits") or {}, totalCount=25))
+        self.assertIn(flow.next_action(self.db, same)[0], ("verify", "defer-ui"))
+        for change in (dict(baseRefOid="later"), dict(comments=[dict(body="new")]),
+                       dict(commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]})):
+            self.assertEqual(flow.next_action(self.db, dict(same, **change))[0], "recheck")
+
+    def test_local_assessment_is_not_a_merge_pass_or_a_new_decision(self):
+        pr = dict(make_item(2, kind="pullRequest"), isDraft=False)
+        inbox._upsert_item(self.db, pr)
+        wait = dict(signal="older", state="shown")
+        inbox.kv_put(self.db, "waiting:2", wait)
+        prior = dict(step="finish", result="pass", head="older", base="def456", thread="reviewer")
+        inbox.kv_put(self.db, "task:2", prior)
+        inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="review"))
+        self.assertIn(2, flow.status(self.db)["assessmentBacklog"])
+        flow.run(self.db, dict(op="reserve", number=2))
+        flow.run(self.db, dict(op="bind", number=2, thread="reviewer"))
+        note = dict(need="case", approach="plan", alternative="option", implementation="path",
+                    verification="UI pending", next="test", scores=dict(need=4, approach=4, implementation=4, verification=None))
+        req = dict(op="finish", number=2, thread="reviewer", head="abc123", base="def456",
+                   version=inbox.discussion_version(pr), result="static_review", report=note)
+        for delta in (dict(version="stale"), dict(stage="merge"), dict(thread="other")):
+            with self.assertRaises(ValueError):
+                flow.run(self.db, dict(req, **delta))
+        flow.run(self.db, req)
+        self.assertEqual(inbox.kv_get(self.db, "waiting:2"), wait)
+        self.assertEqual(inbox.kv_get(self.db, "task:2"), prior)
+        self.assertNotIn(2, flow.status(self.db)["assessmentBacklog"])
+        self.assertNotEqual(flow.next_action(self.db, pr)[0], "recheck")
+        self.db.execute("DELETE FROM kv WHERE key='waiting:2'")
+        self.assertNotEqual(flow.next_action(self.db, pr)[0], "recheck")
+        self.assertFalse(invites.gate(self.db, pr))
+        inbox._upsert_item(self.db, dict(pr, reviewThreads=[dict(isResolved=False)]))
+        self.assertIn(2, flow.status(self.db)["assessmentBacklog"])
+        self.assertEqual(flow.progress(self.db)[2]["action"], "recheck")
+
     def test_static_review_keeps_validation_local(self):
         pr = make_item(2, kind="pullRequest")
         pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})

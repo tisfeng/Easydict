@@ -324,6 +324,29 @@ def pr_signal(pr):
                    [c for c in pr["comments"] + pr["reviews"] if human(c)]])
 
 
+def review_input(pr):
+    """Queue identity only. Keep the full pr_signal for approvals, invitations and merges."""
+    fields = ("id", "url", "authorAssociation", "body", "updatedAt", "state", "path")
+
+    def note(c):
+        author = c.get("author") or {}
+        return [author.get("login"), author.get("__typename"), *(c.get(k) for k in fields),
+                *((c.get(k) or {}).get("oid") for k in ("commit", "originalCommit")),
+                (c.get("replyTo") or {}).get("id")]
+
+    def notes(items):
+        return [note(c) for c in items if (c.get("author") or {}).get("__typename") != "Bot"
+                and not _is_noise_bot_comment(c)
+                and (c.get("author") or {}).get("login") not in ("easydict-bot", "easydict-bot[bot]")]
+
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    ci = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+    threads = [[t.get("id"), t["isResolved"], notes(t.get("comments", []))] for t in pr["reviewThreads"]]
+    return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("baseRefName"), pr.get("isDraft"),
+                   pr.get("title"), pr["body"], pr.get("reviewDecision"), ci, coord.codex_summary(pr),
+                   notes(pr["comments"]), notes(pr["reviews"]), threads])
+
+
 def fingerprint(item, strict=False):
     data = dict(item)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
@@ -1467,7 +1490,8 @@ def record(db, command, entries):
                 if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
                         raise ValueError("Explain why the author is required")
-                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), at=now_iso(), authorBlocker=blocker,
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), reviewed=review_input(item),
+                                                   at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
             if (kv_get(db, f"conflictFollowup:{num}") and progress in ("public", "unchanged")
                     and entry.get("expectedState") in classification(item)[0]):

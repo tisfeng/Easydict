@@ -19,6 +19,7 @@
    - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描及监听器转交的 `dev` 推送另执行 `{"op":"scan","id":"本轮 id"}`。
    - 监听器在分配任务前自行处理[无冲突更新分支](pr-workflow.md#纯分支同步)和已核实的同步回调，直接完成批次。混合事件、冲突变化、异常或无法确认的结果仍交给巡查。定时完整扫描和其他到期待办独立运行。
 2. **逐项推进**：
+   - 每日全量扫描后按[统一评审报告](pr-workflow.md#统一评审报告)核对 `flow status` 的 `assessmentBacklog`，按优先级补齐。列表仅说明缺少当前报告，仍须检查准入、保护、作者等待和在途任务，受阻时继续其余项。
    - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。每轮同步后执行 `flow pr-admission`，包括没有新 PR 的轻量轮。按 `begin`、`sync` 和 `status` 的 `prInvitations` 补查历史邀请。人工分工确认不代表授权，先确认 Bot 是否已执行操作，结果不明时查看远端状态。
    - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 积压反馈的分类。
    - 按 [PR 流程](pr-workflow.md) 读取 priority 与 progress，优先 P0、可合并或已批准的 PR、可邀审、增量复审及必要实测；同时遵守 conflictReady 后续处理、冲突修复、主动修复和[审查线程](outreach.md#审查线程处理)规则。先评审再同步，合并与邀审当轮办理。
