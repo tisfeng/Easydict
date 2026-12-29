@@ -34,6 +34,12 @@
 - **历史库存分诊**：每日完整扫描按 `backlogBatch` 推进历史 Issue，首次登记可用 `preview` `op:"intake"` 静默补齐 `needs triage` 与优先级；深入分诊后在 `decide` 记录精简核心字段（`state`、`progress`、`reason`，必要时附 `expectedState`/`until`/`explanation`）。
 - **轻量 UI 验证队列**：需要桌面实测时用 `flow` 的 `ui-pending`（兼容别名 `ui-defer`）入队，验证完毕传 `ui-done`（`outcome:"verified"|"cancelled"`），取消或解除排队可直接 `ui-clear`。
 
+## 结束时的标签清理
+
+仅对 GitHub 当前为 `MERGED` 或 `CLOSED` 的 PR 静默移除主状态、P0–P3、冲突、UI/Codex 待验、准入及邀请标签。误用于 PR 的 Issue 流程标签也移除，包括 `fixed in next release`。不改 Issue、开放 PR、内容分类、关闭原因、`manual review`、`no bot` 或未知标签，不清除准入记录。人工保护及在途操作优先，普通开放项的唯一状态约束不变。
+
+合并最终核验、普通关闭及准入关闭由脚本收尾。外部关闭和漏项由同步后的自动巡查处理。用 `flow` 的 `{"op":"closed-pr-labels"}` 分页预览历史，或加 `number` 预览一项。手动批量清理须明确授权，逐项核对 remove、keep 与保护后，传同一 op、number 和 approved（该项 token）。只按远端标签 ID 删除，先核实状态与版本再写，写后回读。遇到重开、保护或变化停止该项，结果不明先重新读取，不重发合并、关闭或回复。
+
 ## 标签与状态说明
 
 PR 仅初筛前用 `needs triage`。已开始修复、审查或测试用 `in progress`，就绪待审用 `needs review`，确有阻塞按责任方或决策状态标记。巡查核对 `classification.statusMismatch`，包括已排队验证却仍待分诊的 PR。按授权复用同帖说明或补充原因与下一步，用 `flow labels` 切换、回读后同步 `decide.expectedState`。从 `show` 或 `progress` 查 `manualProgress`，同 head 复用仍适用的结果，CI 和译文更新不要求重测；head 或基线变化核对增量，保留未完成验证。

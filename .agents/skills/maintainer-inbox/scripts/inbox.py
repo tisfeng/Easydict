@@ -1588,6 +1588,11 @@ def finish_action(db, rec):
                (action["number"], action["token"]))
     _save_action(db, rec)
     db.commit()
+    if action["op"] == "close" and rec["status"] in ("done", "already_satisfied"):
+        import closed_pr_labels
+        rec["closedPRLabels"] = closed_pr_labels.on_close(db, action["number"])
+        _save_action(db, rec)
+        db.commit()
 
 
 def explanation_urls(item):

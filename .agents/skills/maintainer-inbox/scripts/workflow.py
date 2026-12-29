@@ -24,6 +24,7 @@ import reviewer_invites
 import pr_review
 import merge_issues
 import mail_evidence
+import closed_pr_labels
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -107,6 +108,8 @@ def scan(db):
                               for c in t["comments"][1:]) for t in pending)
             result["openReviewThreads"][str(n)] = dict(open=len(pending), authorReplied=replied)
     kv_put(db, "gitThrough", end)
+    if kv_get(db, "patrol"):
+        result["closedPRHistory"] = closed_pr_labels.discover(db, shanghai_day(end))
     return result
 
 
@@ -257,10 +260,12 @@ def patrol(db, req):
     if (blocked or unsynced) and req.get("completed") is True:
         req = dict(req, completed=False)
     assignments = []
+    retired = []
     if (req.get("completed") is True and policy.trigger() in ("auto", "webhook")
             and os.getenv("EASYDICT_MAINTENANCE") == "1"
             and (not current.get("deliveries") or req.get("handled") == current["numbers"])):
         assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
+        retired = [closed_pr_labels.finish(db, n) for n in closed_pr_labels.cached(db)]
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
         kv_put(db, "lastFullDay", shanghai_day(current["started"]))
@@ -277,7 +282,7 @@ def patrol(db, req):
     kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
-                assignments=assignments,
+                assignments=assignments, closedPRLabels=retired,
                 issuePRs=list(issue_pr.pending(db)),
                 unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
 
@@ -766,7 +771,7 @@ def status(db):
     actions = progress(db)
     reports = {n: dict(pr_review.assess(ev), current=ev.get("signal") == core.pr_signal(item))
                for n, item in open_items(db, "pullRequest") if (ev := pr_review.evidence(db, n))}
-    return dict(priority=priority(db, actions), assessments=reports,
+    return dict(priority=priority(db, actions), assessments=reports, closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
                 pendingAssignments=issue_pr.assignment_queue(db),
@@ -1329,6 +1334,12 @@ def run(db, req):
         return result
     if op == "status":
         return status(db)
+    if op == "closed-pr-labels":
+        if not manual_trigger():
+            raise policy.Blocked("Manual history cleanup only")
+        if "number" not in req:
+            return closed_pr_labels.history(db)
+        return closed_pr_labels.retire(db, core._parse_positive_number(req["number"]), approved=req.get("approved"))
     if op == "verify-credits":
         pending = kv_get(db, "creditPending:" + req["commit"])
         if pending:
@@ -1354,7 +1365,10 @@ def run(db, req):
                                    credits=contribution.prepare(db, req), local=req.get("local"),
                                    message=req.get("message"), withdrawals=req.get("withdrawals"))
     if op == "merge-after":
-        return merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
+        result = merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
+        if result.get("verifiedAt") or result.get("status") == "closed-without-merge":
+            result["closedPRLabels"] = closed_pr_labels.on_close(db, n)
+        return result
     if op == "owner-takeover":
         if not manual_trigger():
             policy.note(automationOnly=True)
