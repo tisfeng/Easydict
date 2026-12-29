@@ -7,6 +7,7 @@ import time
 
 import inbox as core
 import pr_review
+import review_report
 
 ROOT = "repos/" + core.REPO
 
@@ -162,6 +163,13 @@ def followup_targets(prior, candidates, requested, reviewed, removed, now, *, pu
     return [], []
 
 
+def invitation_body(mentions, prior, current):
+    body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
+    if prior.get("report") and not review_report.published(current):
+        body += "\n\n" + prior["report"]
+    return body
+
+
 def run(db, req, item):
     n = item["number"]
     if item["kind"] != "pullRequest" or not (item.get("author") or {}).get("login"):
@@ -219,7 +227,12 @@ def run(db, req, item):
         if not question:
             raise ValueError("Provide a public technical question for reviewers")
         ev = pr_review.evidence(db, n)
-        if ev["risk"] == "feature":
+        report = None
+        if op == "invite" and not review_report.published(item):
+            if not isinstance(req.get("report"), dict):
+                raise ValueError("Preview the public review report before inviting")
+            report = review_report.current(item, ev, req["report"])
+        elif ev["risk"] == "feature":
             question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
@@ -247,7 +260,7 @@ def run(db, req, item):
             core.kv_put(db, key, prior)
             return prior
         token = core.comment_bot.installation_token(core.api, core.ROOT, "pullRequest")
-        prior = dict(targets=targets, purpose=purpose, question=question, status="pending", at=int(time.time()),
+        prior = dict(targets=targets, purpose=purpose, question=question, report=report, status="pending", at=int(time.time()),
                      head=item["headRefOid"], base=item["baseRefOid"])
         core.kv_put(db, key, prior)
         db.commit()
@@ -272,7 +285,7 @@ def run(db, req, item):
             if not gate(db, current, op):
                 raise ValueError("Recheck PR before mentioning reviewers")
             core._upsert_item(db, current)
-            body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
+            body = invitation_body(mentions, prior, current)
             action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body,
                                             version=core.fingerprint(current, True))])[0]["action"]
             prior.update(comment=action["token"], mentions=mentions)

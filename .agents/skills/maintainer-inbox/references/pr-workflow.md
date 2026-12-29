@@ -83,11 +83,18 @@
 - 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新派整单。
 - `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
-- `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开合并说明、邀审或请求修改时用同一简报「价值 / 方案 / 质量 / 验证 · 核心实测与缺口 · 风险和待决问题 · 下一步」，按 Bot 回执复用，同版无变化不重复发，不公开敏感细节。
+- `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
 - 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私报维护者，不重复派工。
 - 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文、basis 判断依据及 implementation:true。新功能必须明确同意产品范围并记 product:true，空批准不足。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
 - `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 续办，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
 - 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私报维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留旧回执，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
+
+### 表格评审评论
+
+1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要}`，只输出 Markdown。分数和权重沿用评审记录，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
+2. `public` 传四项短评 need、approach、implementation、verification，非空 checks 数组及 conclusion（结论、下一步，复审时说明旧问题解决情况）。每项检查写 name、status、detail。pass ✅ 通过、fail ❌ 失败、risk ⚠️ 需决策、pending ⏳ 必验待办、optional ⚪ 非阻塞缺口。只列实际相关项，超过五项自动折叠。维度无证据用 null，显示 —，不得当作通过。低分或阻塞必填 fix，说明位置、影响和建议。
+3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation 说明推荐选项和理由。技术通过仍显示待维护者批准，已有决定改走结果回执。
+4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已发布同一 head 的报告则复用，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，回读确认。
 
 ## 5. 自动合并
 
