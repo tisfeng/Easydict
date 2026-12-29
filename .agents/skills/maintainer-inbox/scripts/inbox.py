@@ -139,7 +139,7 @@ def _read_only(method, path, payload):
             and query.lstrip().startswith(("query", "{")) and not re.search(r"\bmutation\b", query))
 
 def _retry_response(status, parsed):
-    return status in (502, 503, 504) or (200 <= status < 300 and parsed is None)
+    return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
 def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
@@ -184,6 +184,8 @@ def api(path, payload=None, method=None, *, bearer=None):
         gql_errs = error.get("errors")
         detail = graphql_error(gql_errs) if gql_errs else error.get("message")
         raise ApiError(detail or f"GitHub API {path} returned HTTP {status}", status=status, stdout=raw, graphql_errors=gql_errs, data=parsed)
+    if status == 204 and http_method == "GET" and "/assignees/" in req_path:
+        return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
     return parsed
@@ -795,6 +797,14 @@ def guard(db, item, action, *, matched=False, operation=None):
             and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
         raise ValueError("Skip routine acknowledgements; specify public comment purpose")
 
+    if item["kind"] == "issue" and op == "comment" and action.get("purpose") == "result":
+        body = coord.without_intro(action.get("value") or "").strip()
+        for pr in re.findall(rf"https://github\.com/{REPO}/pull/([0-9]+)\b", body):
+            merge = kv_get(db, "mergeIssues:" + pr, {})
+            if (merge and not merge.get("verifiedAt") and item["url"] in merge["issues"]
+                    and (merge.get("merged") or "已合并" in body)
+                    and merge.get("replyPlan", {}).get(str(item["number"])) != digest(body)):
+                raise ValueError("Preview the exact Issue replies with merge-after first")
     added = {label} if op == "label" else set()
     if op == "labels":
         added = set(action["add"])
@@ -995,6 +1005,8 @@ def _upsert_item(db, item, fetched=False):
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
+        if old and old["state"] == "OPEN" and item["state"] in ("MERGED", "CLOSED"):
+            kv_put(db, f"linkTransition:{number}", item["state"])
         if (old and item["state"] == "OPEN" and any(l["name"] == CONFLICT for l in old["labels"])
                 and not any(l["name"] == CONFLICT for l in item["labels"])):
             kv_put(db, f"conflictFollowup:{number}", dict(at=now_iso(), head=item.get("headRefOid")))
@@ -1187,19 +1199,53 @@ def _get_mail_failure(db, number):
 def mail_window(db, full=False):
     now = int(time.time())
     overlap = 86400 if full else 300
-    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}')
+    scope = f'from:notifications@github.com subject:"{REPO}"'
+    return dict(through=now, query=f'{scope} after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}',
+                ciQuery=f'{scope} is:unread subject:"run failed"')
+
+
+def github_sender(sender):
+    return re.fullmatch(r'(?:[^<>@\r\n]+\s+)?(?:notifications@github\.com|<notifications@github\.com>)',
+                        sender.strip(), re.I)
+
+def mail_target(msg):
+    if not github_sender(msg["from_"]):
+        return None
+    match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
+                         msg["subject"].strip(), re.I | re.S)
+    if match:
+        return int(match[3]), "issue" if match[2].lower() == "issue" else "pullRequest", bool(match[1])
+
+
+def mail_blocked(db, item):
+    return (not item or item.get("state") == "GONE" or hard_hold(db, item)
+            or manual_review(db, item) or pause_reason(db, item))
+
+
+def queue_mail_review(db, number, event, *, item=None, activity=None):
+    """Queue a search, never permission to clear a whole conversation."""
+    item = item or get_item(db, number)
+    if not item or item["state"] == "GONE" or hard_hold(db, item):
+        return
+    key = f"mailReview:{number}"
+    kind = "Issue" if item["kind"] == "issue" else "PR"
+    cutoff = activity or item["updatedAt"]
+    token = digest([number, event, cutoff, time.time_ns()])
+    kv_put(db, key, dict(number=number, token=token, event=event, activity=cutoff,
+                         nextCheck=int(time.time()) + 900,
+                         query=f'is:unread from:notifications@github.com subject:"{REPO}" subject:"{kind} #{number}"'))
+    return kv_get(db, key)
+
 
 def mail_events(db, messages):
     """Keep only the item and an opaque delivery key, never email content."""
     pending = kv_get(db, "mailPending", {})
     for msg in messages:
-        sender = msg["from_"].strip()
-        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
+        target = mail_target(msg)
+        if not target:
             continue
-        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)", msg["subject"].strip(), re.I | re.S)
-        if not match:
-            continue
-        num, mid = int(match[3]), msg.get("id")
+        num, kind, reply = target
+        mid, sender = msg.get("id"), msg["from_"].strip()
         if mid:
             key = "mailSeen" + digest(mid)
             if not kv_get(db, key) and not kv_get(db, "gmail:" + mid):
@@ -1214,12 +1260,12 @@ def mail_events(db, messages):
             if re.search(r"\b(?:github-actions|issues-translate-bot)\[bot\]", sender, re.I):
                 kv_put(db, key, True)
                 continue
-        elif match[1]:
+        elif reply:
             continue
         else:
             key = f"mailCreated{num}"
         if not kv_get(db, key):
-            pending[key] = [num, "issue" if match[2].lower() == "issue" else "pullRequest"]
+            pending[key] = [num, kind]
     kv_put(db, "mailPending", pending)
     return dict(pending=len(pending))
 
@@ -1532,6 +1578,11 @@ def _save_action(db, rec):
 
 def finish_action(db, rec):
     action = rec["action"]
+    if rec["status"] == "done":
+        op = action["op"]
+        labels = [action.get("value")] if op == "label" else action.get("add", action.get("labels", []))
+        if op in ("comment", "close") or "fixed in next release" in labels:
+            queue_mail_review(db, action["number"], op, activity=rec.get("mailActivity"))
     db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?",
                (action["number"], action["token"]))
     _save_action(db, rec)
@@ -1710,7 +1761,7 @@ def preview(db, entries):
             out.append(existing)
             continue
         action["token"] = digest(dict(action, nonce=now_iso() + str(time.monotonic_ns()))) if existing else base_token
-        rec = dict(action=action, status="pending", before=fingerprint(item))
+        rec = dict(action=action, status="pending", before=fingerprint(item), mailActivity=item["updatedAt"])
         _save_action(db, rec)
         out.append(rec)
     return out

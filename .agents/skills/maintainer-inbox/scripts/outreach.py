@@ -58,7 +58,9 @@ def require_allowed(db, item, operation, decision=None):
         raise ValueError(f"{item['url']} paused: {reason}")
 
 
-def checkpoint(db, key, number, status, url=None):
+def checkpoint(db, key, number, status, url=None, *, item=None):
+    if status == "verified" and inbox.kv_get(db, "outreach:" + key, {}).get("status") != "verified":
+        inbox.queue_mail_review(db, number, "reply", item=item)
     inbox.kv_put(db, "outreach:" + key, dict(key=key, number=number, status=status,
                                             at=inbox.now_iso(), url=url))
     db.commit()
@@ -71,7 +73,7 @@ def send(db, item, body, marker):
         if inbox._sender(note) == comment_bot.SLUG and note["body"].rstrip().endswith(key):
             url = note["url"]
             cid = int(url.split("#issuecomment-")[-1])
-            checkpoint(db, key, number, "verified", url)
+            checkpoint(db, key, number, "verified", url, item=item)
             return dict(id=cid, url=url, author=comment_bot.SLUG)
     if inbox.kv_get(db, "outreach:" + key):
         raise ValueError("Missing or uncertain receipt; reconcile before retrying")
@@ -94,7 +96,7 @@ def send(db, item, body, marker):
             or result["user"]["type"] != "Bot" or result["user"]["login"] != comment_bot.SLUG + "[bot]"
             or result["body"].strip() != text.strip()):
         raise ValueError("Unverified comment. Reconcile before retrying.")
-    checkpoint(db, key, number, "verified", url)
+    checkpoint(db, key, number, "verified", url, item=item)
     return dict(id=cid, url=url, author=comment_bot.SLUG)
 
 
