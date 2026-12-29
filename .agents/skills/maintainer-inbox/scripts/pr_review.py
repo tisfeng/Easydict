@@ -48,13 +48,29 @@ def assess(ev):
     return dict(route=route, total=total)
 
 
+def owner_review(item):
+    """A review to verify, never permission to skip the evidence or the live gate."""
+    if ((item.get("author") or {}).get("login", "").casefold() == "tisfeng"
+            or item.get("reviewDecision") == "CHANGES_REQUESTED"):
+        return None
+    for review in reversed(item.get("reviews", [])):
+        actor = review.get("author") or {}
+        if (actor.get("__typename") != "User" or actor.get("login", "").casefold() != "tisfeng"
+                or review.get("state") not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")):
+            continue
+        if (review["state"] == "APPROVED" and review.get("url") and review.get("updatedAt")
+                and (review.get("commit") or {}).get("oid") == item["headRefOid"]):
+            return review
+        break
+    return None
+
+
 def approved(item, ev, *, live=False):
     """Bind an independently interpreted decision to the exact, still-visible source."""
     proof = ev.get("approval")
     if not isinstance(proof, dict) or proof.get("head") != item["headRefOid"]:
         return False
-    if (not filled(proof, "url", "basis") or proof.get("implementation") is not True
-            or (ev["risk"] == "feature" and proof.get("product") is not True)):
+    if not filled(proof, "url", "basis"):
         return False
     for source in item["reviews"] + item["comments"]:
         if source.get("url") != proof["url"]:
@@ -62,11 +78,21 @@ def approved(item, ev, *, live=False):
         author = source.get("author") or {}
         login = author.get("login", "")
         if (author.get("__typename") != "User" or not re.fullmatch(r"[\w-]+", login)
-                or login == (item.get("author") or {}).get("login")
+                or login.casefold() == (item.get("author") or {}).get("login", "").casefold()
                 or proof.get("updatedAt") != source.get("updatedAt") or not source.get("updatedAt")):
             return False
-        if not (source.get("state") == "APPROVED" and not source.get("body") and ev["risk"] == "complex-fix"):
-            if not filled(proof, "quote") or proof["quote"] not in source.get("body", ""):
+        owner = source.get("state") == "APPROVED" and login.casefold() == "tisfeng"
+        if owner:
+            quote = proof.get("quote", "")
+            if (source is not owner_review(item) or not isinstance(quote, str)
+                    or quote.strip() != (source.get("body") or "").strip()):
+                return False
+        if (proof.get("implementation", owner) is not True
+                or (ev["risk"] == "feature" and proof.get("product", owner) is not True)):
+            return False
+        if not (source.get("state") == "APPROVED" and not (source.get("body") or "").strip()
+                and (owner or ev["risk"] == "complex-fix")):
+            if not filled(proof, "quote") or proof["quote"] not in (source.get("body") or ""):
                 return False
         if "state" in source:
             if source["state"] != "APPROVED" or (source.get("commit") or {}).get("oid") != proof["head"]:

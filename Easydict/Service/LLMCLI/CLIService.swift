@@ -146,10 +146,21 @@ class CLIService: StreamService {
         type == .codexCLI ? .reasoningEffort : .cliEffort
     }
 
+    @MainActor
     static func enabledServiceTypes() -> Set<ServiceType> {
         Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
             ServiceStore.shared.enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
-        })
+        }).union(StreamSubscriptions.shared.httpCLIServiceTypes)
+    }
+
+    /// Use the published values directly: both publishers emit before their properties change.
+    @MainActor
+    static func observeHTTPServices() -> AnyCancellable {
+        HTTPTranslationAccess.shared.activeCLIServiceTypes(listening: VaporServer.shared.$listener.map { $0 != nil })
+            .sink { types in
+                StreamSubscriptions.shared.httpCLIServiceTypes = types
+                updateRuntimes()
+            }
     }
 
     @MainActor

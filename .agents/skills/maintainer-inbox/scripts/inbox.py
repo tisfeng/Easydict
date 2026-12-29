@@ -324,6 +324,29 @@ def pr_signal(pr):
                    [c for c in pr["comments"] + pr["reviews"] if human(c)]])
 
 
+def review_input(pr):
+    """Queue identity only. Keep the full pr_signal for approvals, invitations and merges."""
+    fields = ("id", "url", "authorAssociation", "body", "updatedAt", "state", "path")
+
+    def note(c):
+        author = c.get("author") or {}
+        return [author.get("login"), author.get("__typename"), *(c.get(k) for k in fields),
+                *((c.get(k) or {}).get("oid") for k in ("commit", "originalCommit")),
+                (c.get("replyTo") or {}).get("id")]
+
+    def notes(items):
+        return [note(c) for c in items if (c.get("author") or {}).get("__typename") != "Bot"
+                and not _is_noise_bot_comment(c)
+                and (c.get("author") or {}).get("login") not in ("easydict-bot", "easydict-bot[bot]")]
+
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    ci = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+    threads = [[t.get("id"), t["isResolved"], notes(t.get("comments", []))] for t in pr["reviewThreads"]]
+    return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("baseRefName"), pr.get("isDraft"),
+                   pr.get("title"), pr["body"], pr.get("reviewDecision"), ci, coord.codex_summary(pr),
+                   notes(pr["comments"]), notes(pr["reviews"]), threads])
+
+
 def fingerprint(item, strict=False):
     data = dict(item)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
@@ -644,6 +667,10 @@ def direction_context(db, item):
 @report_value
 def attention(db, item):
     return direction_context(db, item)["action"]
+
+
+def owner_first(db, item):
+    return item["state"] == "OPEN" and not protected(db, item) and attention(db, item) == "owner-review"
 
 
 def manual_pause(db, item):
@@ -1141,7 +1168,12 @@ def sync_result(db, changed, gone, targets=None, *, all_holds=False):
         pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
     import pr_admission
+    # A closing keyword may already have removed the associated issue from the open queue.
+    missing = sorted(n for n in set(changed) if kv_get(db, f"linkTransition:{n}") == "MERGED"
+                     and not kv_get(db, f"mergeIssues:{n}") and (pr := get_item(db, n))
+                     and pr["state"] == "MERGED" and not protected(db, pr))
     return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending,
+                missingMergeSnapshot=missing,
                 prInvitations=pr_admission.refresh_invitations(db))
 
 
@@ -1358,6 +1390,10 @@ def _row_to_summary(db, row, today_str):
     (num, kind, state, title, desc, _url, created_at, version, synced_at, labels_j, body_j, cmt_j,
      grp_n, grp_r, dec_s, dec_u, pending_m, wake, inflight, delta_j, ev_j, item_j) = row
     labels = json.loads(labels_j)
+    # Keep the decision history, but a merged PR no longer awaits product approval.
+    if (kind == "pullRequest" and state == "MERGED" and dec_s == "shown" and pending_m
+            and latest_decision(db, num).get("expectedState") == "needs decision"):
+        pending_m = False
     active = bool(wake or (dec_u and dec_u <= today_str) or not dec_s or inflight or pending_m)
     awaiting = state == "OPEN" and (dec_s == "release" or any(lbl.casefold() == "fixed in next release" for lbl in labels))
     ev_current = False
@@ -1403,6 +1439,8 @@ def _list_rows(db, args):
         item["chat"] = current_task(db, item["number"]).get("thread")
     if getattr(args, "daily", False) or not getattr(args, "all", False):
         items = [r for r in items if not protected(db, get_item(db, r["number"]))]
+    if not getattr(args, "daily", False):
+        items.sort(key=lambda r: not owner_first(db, get_item(db, r["number"])))
     if getattr(args, "daily", False):
         items = [r for r in items if r["kind"] != "issue" or decision_current(db, r["number"])]
         return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
@@ -1413,7 +1451,8 @@ def _list_rows(db, args):
         return [r for r in items if ({r["decision"] or "unassigned"} | ({"active"} if r["active"] else set()) | ({"inflight"} if r["inflight"] else set())) & wanted]
     if getattr(args, "all", False):
         return items
-    return [r for r in items if r["active"] or (getattr(args, "queue", False) and r["decision"] == "shown")]
+    queue = getattr(args, "queue", False)
+    return [r for r in items if r["active"] or (queue and r["state"] != "MERGED" and r["decision"] == "shown")]
 
 def _validate_entries(entries):
     if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
@@ -1467,7 +1506,8 @@ def record(db, command, entries):
                 if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
                         raise ValueError("Explain why the author is required")
-                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), at=now_iso(), authorBlocker=blocker,
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), reviewed=review_input(item),
+                                                   at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
             if (kv_get(db, f"conflictFollowup:{num}") and progress in ("public", "unchanged")
                     and entry.get("expectedState") in classification(item)[0]):
