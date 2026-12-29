@@ -149,7 +149,7 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         cacheURL: URL,
         fallbackModels: [CLIModel],
         fetcher: @escaping @Sendable () async throws -> CLIModelCatalogSnapshot,
-        isEnabled: @escaping @Sendable () -> Bool = { false }
+        isEnabled: @escaping @MainActor @Sendable () -> Bool = { false }
     ) {
         self.providerID = providerID
         self.cacheURL = cacheURL
@@ -317,7 +317,7 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
 
     private let cacheURL: URL
     private let fetcher: @Sendable () async throws -> CLIModelCatalogSnapshot
-    private let isEnabled: @Sendable () -> Bool
+    private let isEnabled: @MainActor @Sendable () -> Bool
     private var initialCacheLoadTask: Task<(), Never>?
     private let stateLock = NSLock()
     private var state: IndexedState

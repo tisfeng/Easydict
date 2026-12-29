@@ -47,7 +47,7 @@ struct StreamSettings: View {
                     textFieldTitleKey: "service.configuration.openai.endpoint.title",
                     key: service.endpointKey,
                     placeholder: service.endpointPlaceholder,
-                    showText: true
+                    isSecret: false
                 )
             }
 

@@ -36,7 +36,7 @@ class ServiceTabViewModel: ObservableObject {
 
     @Published private(set) var selectedService: QueryService?
 
-    @Published var windowType: QueryWindowType
+    @Published private(set) var windowType: QueryWindowType
 
     @Published private(set) var selectedItems: Set<ServiceTabSelection> = [
         .windowConfiguration,
@@ -69,16 +69,14 @@ class ServiceTabViewModel: ObservableObject {
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
     func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType]) {
         guard !visibleTypes.contains(windowType) else { return }
-        let fallback = visibleTypes.first ?? .fixed
-        guard windowType != fallback else { return }
-        windowType = fallback
-        handleWindowTypeChange()
+        selectWindow(visibleTypes.first ?? .fixed)
     }
 
-    /// Refresh services when the window type changes.
-    func handleWindowTypeChange() {
+    func selectWindow(_ type: QueryWindowType) {
+        guard windowType != type else { return }
+        windowType = type
+        refreshServiceNames()
         setSelection([.windowConfiguration])
-        updateServices()
     }
 
     func refreshServiceNames() {
