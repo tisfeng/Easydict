@@ -55,6 +55,13 @@ extension AppleOCREngine {
         }
     }
 
+    private static func preferredCPU(in devices: [MLComputeDevice]?) -> MLComputeDevice? {
+        for case let .cpu(cpu) in devices ?? [] {
+            return .cpu(cpu)
+        }
+        return nil
+    }
+
     /// Checks if a given language is a valid and supported language for Vision's OCR.
     private func hasValidOCRLanguage(_ language: TranslationLanguage, isModernOCR: Bool = false) -> Bool {
         AppleLanguageMapper.shared.isSupportedOCRLanguage(language, isModernOCR: isModernOCR)
@@ -163,18 +170,13 @@ extension AppleOCREngine {
             )
         }
 
-        var device = "automatic"
-        if recognitionLevel == .accurate, let devices = request.supportedComputeStageDevices[.main] {
-            for case let .cpu(cpu) in devices {
-                request.setComputeDevice(.cpu(cpu), for: .main)
-                device = "CPU"
-                break
-            }
-        }
+        let cpu = recognitionLevel == .accurate ? Self
+            .preferredCPU(in: request.supportedComputeStageDevices[.main]) : nil
+        if let cpu { request.setComputeDevice(cpu, for: .main) }
 
         logInfo(
             "Performing modern Vision OCR with language: \(language), "
-                + "level: \(recognitionLevel), device: \(device), "
+                + "level: \(recognitionLevel), device: \(cpu == nil ? "automatic" : "CPU"), "
                 + "auto detect: \(request.automaticallyDetectsLanguage)"
         )
 
@@ -267,9 +269,6 @@ extension AppleOCREngine {
                 continuationGate.resume(returning: results)
             }
 
-            let enableAutoDetect = !hasValidOCRLanguage(language)
-            logInfo("Performing Vision with language: \(language), auto detect: \(enableAutoDetect)")
-
             // Configure Vision request
             request.recognitionLevel = .accurate
             request.recognitionLanguages = AppleLanguageMapper.shared.ocrRecognitionLanguageStrings(
@@ -277,13 +276,20 @@ extension AppleOCREngine {
             )
             // Correction is usually useful
             request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = enableAutoDetect
+            request.automaticallyDetectsLanguage = !hasValidOCRLanguage(language)
 
             let requestHandler = VNImageRequestHandler(cgImage: cgImage)
 
             // Perform request on background queue
             // Note: We use DispatchQueue instead of Task.detached to avoid potential issues
             DispatchQueue.global().async {
+                // Legacy Vision can throw while listing devices. Keep its default in that case.
+                let cpu = Self.preferredCPU(in: try? request.supportedComputeStageDevices[.main])
+                if let cpu { request.setComputeDevice(cpu, for: .main) }
+                logInfo(
+                    "Performing legacy Vision OCR with language: \(language), "
+                        + "device: \(cpu == nil ? "automatic" : "CPU"), auto detect: \(request.automaticallyDetectsLanguage)"
+                )
                 do {
                     try requestHandler.perform([request])
                 } catch {
