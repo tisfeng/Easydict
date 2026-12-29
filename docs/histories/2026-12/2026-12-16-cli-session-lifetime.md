@@ -1,7 +1,9 @@
 ## 2026-12-16 | 任务：预热独立翻译会话，统一 CLI 后台运行与服务验证
 
 - **Links:** [Codex 预热方案 #1462](https://github.com/tisfeng/Easydict/pull/1462)
-- **Context:** Codex / GPT-6 / macOS 27.2.1 / Xcode 27.2
+- **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.2`
+
+另见 [Codex 首字延迟对照](2026-12-15-codex-translation-prewarm.md)。
 
 ### 目标
 
