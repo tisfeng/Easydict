@@ -76,7 +76,13 @@ def projection(db, item, now, *, decline=None):
         pr = core.get_item(db, number)
         if not pr or pr["state"] == "GONE":
             return
-        if number not in used and not kv_get(db, f"prAdmitted:{number}"):
+        link = kv_get(db, f"issuePR:{n}:{number}")
+        if pr["state"] in ("OPEN", "MERGED"):
+            if not link:
+                return  # Admission alone does not establish coverage.
+            if link["coverage"] == "reference":
+                continue
+        if number not in used and not link and not kv_get(db, f"prAdmitted:{number}"):
             return
         if pr["state"] == "MERGED":
             if not prior and not waiting and core.AWAITING_PR not in states:
@@ -98,7 +104,7 @@ def projection(db, item, now, *, decline=None):
 def changed(db, item, plan):
     n = item["number"]
     return (plan != kv_get(db, f"prHandoff:{n}") or core.classification(item)[0] != {plan["target"]}
-            or core.ui_labeled(item) or kv_get(db, f"uiPending:{n}"))
+            or (not plan["prs"] and (core.ui_labeled(item) or kv_get(db, f"uiPending:{n}"))))
 
 
 def candidates(db):
@@ -116,7 +122,7 @@ def candidates(db):
 def record(db, item, plan):
     n = item["number"]
     target = plan["target"]
-    if core.classification(item)[0] != {target} or core.ui_labeled(item):
+    if core.classification(item)[0] != {target} or (not plan["prs"] and core.ui_labeled(item)):
         raise ValueError("Invitation status not confirmed")
     # Preserve the evidence but never replay stale UI requests when a grant expires.
     previous = kv_get(db, f"uiPending:{n}")
@@ -127,7 +133,8 @@ def record(db, item, plan):
     if previous:
         entry["previousUI"] = previous
     db.execute("INSERT INTO decisions(number,entry_json) VALUES (?,?)", (n, core.encode(entry)))
-    db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
+    if not plan["prs"]:
+        db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
     db.execute("UPDATE items SET decision_state=?,decision_until=NULL,pending_manual=0,wake=? WHERE number=?",
                (entry["state"], int(target == "needs triage" or bool(plan["merged"])), n))
     if target == "needs triage":
@@ -168,9 +175,11 @@ def run(db, req):
             kv_put(db, key, dict(kv_get(db, key), invalidated=True))
             return dict(skipped=n, prInvitations=admission.refresh_invitations(db))
     delta = core.label_plan(item, dict(state=plan["target"]))
-    if core.ui_labeled(item):
+    if not plan["prs"] and core.ui_labeled(item):
         delta["remove"].append(core.UI_LABEL)
         delta["final"].remove(core.UI_LABEL)
+    if plan["prs"]:
+        core.guard(db, item, dict(delta, op="labels"))
     token = core.digest([plan, versions, delta, withdrawal, req.get("reason"), core.fingerprint(item, True)])
     if not req.get("approved"):
         return dict(plan=plan, labels=delta, token=token)
