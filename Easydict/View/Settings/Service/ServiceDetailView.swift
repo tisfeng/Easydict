@@ -21,6 +21,10 @@ struct ServiceDetailView: View {
                         AnyView(view)
                     }
                     .formStyle(.grouped)
+                    // Grouped forms paint later rows over overlays attached to an earlier row.
+                    .overlayPreferenceValue(ServiceRowDragPreview.self) { preview in
+                        preview?.allowsHitTesting(false)
+                    }
                     .id(service.serviceTypeWithUniqueIdentifier())
                 } else {
                     VStack {
@@ -41,4 +45,31 @@ struct ServiceDetailView: View {
     // MARK: Private
 
     @EnvironmentObject private var viewModel: ServiceTabViewModel
+}
+
+// MARK: - ServiceRowDragPreview
+
+struct ServiceRowDragPreview: View, PreferenceKey {
+    static let defaultValue: Self? = nil
+
+    let bounds: Anchor<CGRect>
+    let translation: CGSize
+    let row: AnyView
+
+    var body: some View {
+        GeometryReader { proxy in
+            let frame = proxy[bounds]
+            row
+                .frame(width: frame.width, height: frame.height)
+                .padding(6)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                .opacity(0.85)
+                .position(x: frame.midX + translation.width, y: frame.midY + translation.height)
+        }
+    }
+
+    static func reduce(value: inout Self?, nextValue: () -> Self?) {
+        value = nextValue() ?? value
+    }
 }
