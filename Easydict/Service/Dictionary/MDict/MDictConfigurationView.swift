@@ -20,12 +20,29 @@ struct MDictConfigurationView: View {
     // MARK: Internal
 
     var body: some View {
+        let move = drag.flatMap { proposedMove(from: $0.source, at: $0.value.location) }
         Section {
             ForEach(manager.records) { record in
-                DictionaryRow(record: record)
-            }
-            .onMove { from, to in
-                manager.moveDictionary(from: from, to: to)
+                let row = DictionaryRow(record: record, reorder: reorderGesture(for: record))
+                let rowDrag = drag?.source == record.id ? drag : nil
+                row
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        rowFrames[record.id] = $0
+                    }
+                    .onDisappear { rowFrames[record.id] = nil }
+                    .opacity(rowDrag == nil ? 1 : 0.4)
+                    .overlay(alignment: move?.isDown == true ? .bottom : .top) {
+                        if move?.target == record.id {
+                            Rectangle().fill(Color.accentColor).frame(height: 2)
+                        }
+                    }
+                    .preference(key: ServiceRowDragPreview.self, value: rowDrag.map {
+                        ServiceRowDragPreview(
+                            startFrame: $0.startFrame,
+                            translation: $0.value.translation,
+                            row: AnyView(row)
+                        )
+                    })
             }
             .onDelete { offsets in
                 manager.removeDictionary(at: offsets)
@@ -41,6 +58,13 @@ struct MDictConfigurationView: View {
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
+            }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                guard let bounds = proxy.bounds(of: .scrollView) else { return .zero }
+                let origin = proxy.frame(in: .global).origin
+                return bounds.offsetBy(dx: origin.x, dy: origin.y)
+            } action: {
+                viewport = $0
             }
         } footer: {
             if manager.records.isEmpty {
@@ -85,16 +109,50 @@ struct MDictConfigurationView: View {
 
     // MARK: Private
 
+    private struct Move {
+        let source: String
+        let target: String
+        let isDown: Bool
+    }
+
     private static let importableContentTypes = [
         UTType(filenameExtension: "mdx") ?? .data,
         UTType(filenameExtension: "mdd") ?? .data,
     ]
 
     @ObservedObject private var manager = MDictManager.shared
+    @State private var viewport: CGRect = .zero
+    @State private var rowFrames: [String: CGRect] = [:]
+    @GestureState private var drag: (source: String, startFrame: CGRect, value: DragGesture.Value)?
     @State private var isImporting = false
     @State private var showError = false
     @State private var importError: String?
     @State private var pendingGrant: (record: MDictDictionaryRecord, access: MDictResourceAccess)?
+
+    // The grouped settings Form doesn't provide List's native onMove interaction.
+    private func reorderGesture(for record: MDictDictionaryRecord) -> some Gesture {
+        DragGesture(coordinateSpace: .global)
+            .updating($drag) { value, state, _ in
+                // Scrolling changes the live drop targets, but not the origin of the drag.
+                guard let startFrame = state?.startFrame ?? rowFrames[record.id] else { return }
+                state = (record.id, startFrame, value)
+            }
+            .onEnded { value in
+                guard let move = proposedMove(from: record.id, at: value.location),
+                      let source = manager.records.firstIndex(where: { $0.id == move.source }),
+                      let target = manager.records.firstIndex(where: { $0.id == move.target }) else { return }
+                manager.moveDictionary(from: IndexSet(integer: source), to: move.isDown ? target + 1 : target)
+            }
+    }
+
+    private func proposedMove(from id: String, at point: CGPoint) -> Move? {
+        guard viewport.contains(point),
+              let source = rowFrames[id],
+              let target = rowFrames.min(by: { abs($0.value.midY - point.y) < abs($1.value.midY - point.y) }),
+              target.key != id,
+              target.value.insetBy(dx: 0, dy: -target.value.height / 2).contains(point) else { return nil }
+        return Move(source: id, target: target.key, isDown: target.value.midY > source.midY)
+    }
 
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
@@ -123,10 +181,11 @@ struct MDictConfigurationView: View {
 // MARK: - DictionaryRow
 
 /// A single row in the MDict dictionary list showing title and enable toggle.
-private struct DictionaryRow: View {
+private struct DictionaryRow<Reorder: Gesture>: View {
     // MARK: Internal
 
     let record: MDictDictionaryRecord
+    let reorder: Reorder
 
     var body: some View {
         HStack {
@@ -138,7 +197,9 @@ private struct DictionaryRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(reorder)
             resourceMenu
             Toggle(isOn: Binding(
                 get: { record.enabled },

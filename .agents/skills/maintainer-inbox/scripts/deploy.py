@@ -76,6 +76,8 @@ def install(commit):
         backup = Path(tempfile.mkdtemp(prefix="listener.before-", dir=root))
         for name in files:
             path = target / name
+            if name == "branch_sync.py" and not path.is_symlink() and not path.exists():
+                continue  # First installation of the reviewed listener dependency.
             if path.is_symlink() or not path.is_file():
                 raise SystemExit("Only update an existing regular listener file: " + name)
             (backup / name).write_bytes(path.read_bytes())
@@ -89,7 +91,10 @@ def install(commit):
                            check=True, timeout=15)
         except BaseException:
             for name in files:
-                replace(target / name, (backup / name).read_bytes())
+                if (backup / name).exists():
+                    replace(target / name, (backup / name).read_bytes())
+                else:
+                    (target / name).unlink(missing_ok=True)
             raise
 
 

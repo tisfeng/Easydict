@@ -115,6 +115,9 @@ class Screenshot {
     /// Tracks whether the crosshair cursor is currently pushed onto the cursor stack.
     private var hasPushedCrosshairCursor = false
 
+    /// Reapplies the crosshair cursor while capture is active.
+    private var cursorTimer: Timer?
+
     private func finishCapture(_ image: NSImage?, screen: NSScreen?, anchor: CGPoint) {
         guard isTakingScreenshot else { return }
         cancelPreviewScreenshotTimer()
@@ -145,17 +148,37 @@ class Screenshot {
         NSCursor.crosshair.set()
     }
 
+    /// Keeps the crosshair visible for the whole capture.
+    ///
+    /// Covering the frontmost app's window makes that app reset the cursor to the arrow at an unpredictable time.
+    /// macOS sends no notification for cursor changes, so the crosshair is set repeatedly.
+    private func startMaintainingCrosshairCursor() {
+        let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
+            self?.updateCrosshairCursor()
+        }
+        // Common modes keep the timer running while a selection is dragged.
+        RunLoop.main.add(timer, forMode: .common)
+        cursorTimer = timer
+    }
+
     private func pushCrosshairCursor() {
         guard !hasPushedCrosshairCursor else { return }
+        let canSetCursorInBackground = BackgroundCursor.setEnabled(true)
         NSCursor.crosshair.push()
         updateCrosshairCursor()
         hasPushedCrosshairCursor = true
+        if canSetCursorInBackground {
+            startMaintainingCrosshairCursor()
+        }
     }
 
     /// Pops the crosshair cursor from the cursor stack after capture finishes.
     private func popCrosshairCursor() {
         guard hasPushedCrosshairCursor else { return }
+        cursorTimer?.invalidate()
+        cursorTimer = nil
         NSCursor.pop()
+        BackgroundCursor.setEnabled(false)
         hasPushedCrosshairCursor = false
     }
 
@@ -249,6 +272,43 @@ extension Screenshot {
         } catch {
             logError("Failed to prune diagnostic screenshots: \(error)")
         }
+    }
+}
+
+// MARK: - BackgroundCursor
+
+/// Lets the app change the cursor while another app stays active.
+///
+/// The overlay never activates Easydict, and macOS ignores `NSCursor` changes from inactive apps.
+/// No public API lifts that limit. If the private symbols are missing, the cursor keeps its default behavior.
+private enum BackgroundCursor {
+    // MARK: Internal
+
+    /// Returns whether macOS accepted the change.
+    @discardableResult
+    static func setEnabled(_ enabled: Bool) -> Bool {
+        guard let mainConnection, let setProperty else { return false }
+        let connection = mainConnection()
+        let value: CFBoolean = enabled ? kCFBooleanTrue : kCFBooleanFalse
+        let result = setProperty(connection, connection, "SetsCursorInBackground" as CFString, value)
+        if result != 0 {
+            logError("Failed to update background cursor access: \(result)")
+        }
+        return result == 0
+    }
+
+    // MARK: Private
+
+    private typealias MainConnection = @convention(c) () -> Int32
+    private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+
+    private static let mainConnection: MainConnection? = resolve("CGSMainConnectionID")
+    private static let setProperty: SetProperty? = resolve("CGSSetConnectionProperty")
+
+    private static func resolve<Function>(_ symbol: String) -> Function? {
+        // RTLD_DEFAULT searches CoreGraphics, which AppKit already links.
+        guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), symbol) else { return nil }
+        return unsafeBitCast(address, to: Function.self)
     }
 }
 
