@@ -22,6 +22,7 @@ import policy
 import branch_update
 import reviewer_invites
 import pr_review
+import website_dependencies
 import merge_issues
 import mail_evidence
 import closed_pr_labels
@@ -479,6 +480,10 @@ def next_action(db, pr, branch=None, *, unknown=False):
     if (reviewer_invites.accepted(pr, task, ev) and ev.get("signal") == core.pr_signal(pr)
             and reviewer_invites.reviewable(pr)):
         route = pr_review.assess(ev)["route"]
+        # Revisit a legacy dependency handoff without clearing any manual decision.
+        if (route == "manual" and ev.get("risk") == "manual" and not ev.get("dependency_blocker")
+                and website_dependencies.in_scope(pr, {f["path"] for f in pr["files"]})):
+            return "recheck", "bot"
         if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev)):
             if merge_readiness(db, pr) == "merge":
                 return "prepare_merge", "bot"
@@ -489,7 +494,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
                 return "reconfirm", "maintainer"
             if not invite and not reviewer_invites.gate(db, pr):
                 return "prepare_invite", "bot"
-        if route in ("complete_report", "improve", "reassess", "manual"):
+        if route in ("complete_report", "improve", "reassess", "manual", "validate"):
             return route, "maintainer" if route == "manual" else "bot"
     if state == "test" or task.get("result") == "static_pass":
         return "validate", "bot"
@@ -1250,6 +1255,13 @@ def merge_gate(db, item, message):
     checks = json.loads(subprocess.check_output([
         "gh", "pr", "checks", str(n), "-R", core.REPO, "--required", "--json", "name,state"
     ], timeout=60))
+    if ev["risk"] == "dependency":
+        # Website CI is path-filtered and absent from the required checks.
+        jobs = json.loads(subprocess.check_output([
+            "gh", "pr", "checks", str(n), "-R", core.REPO, "--json", "workflow,name,state"
+        ], timeout=60))
+        if not website_dependencies.ci_passed(jobs):
+            raise ValueError("Website CI missing or incomplete")
     live = next(core.fetch("pullRequest", n))
     if (not {"GitGuardian Security Checks", "Build (macOS)"} <= {c["name"] for c in checks}
             or any(c["state"] != "SUCCESS" for c in checks)
@@ -1278,6 +1290,8 @@ def safe_path(path):
 
 def safe_files(item, evidence):
     paths = {f["path"] for f in item["files"]}
+    if evidence.get("risk") == "dependency":
+        return website_dependencies.eligible(item, paths)
     if all(map(safe_path, paths)):
         return True
     # Extra paths are allowed only alongside independently verified factual guidance.

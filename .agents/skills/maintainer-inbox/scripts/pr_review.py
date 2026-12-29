@@ -6,7 +6,7 @@ import subprocess
 import inbox as core
 
 WEIGHTS = dict(need=2, approach=3, implementation=3, verification=2)
-LOW = {"docs", "localization", "cleanup", "isolated-fix"}
+LOW = {"docs", "localization", "cleanup", "isolated-fix", "dependency"}
 PRODUCT = "请判断是否值得加入、是否符合产品定位，入口、默认行为与长期维护成本能否接受。请明确同意产品与实现、要求简化或暂缓。"
 
 
@@ -39,6 +39,8 @@ def assess(ev):
                                for s in cases)):
         route = "validate"
     elif risk in ("isolated-fix", "complex-fix") and not filled(ev, "before", "after"):
+        route = "validate"
+    elif risk == "dependency" and not filled(ev, "dependency_tree_review"):
         route = "validate"
     elif risk == "feature" and not filled(ev, "tradeoff", "recommendation"):
         route = "complete_report"

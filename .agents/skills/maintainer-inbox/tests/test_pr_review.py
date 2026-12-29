@@ -57,6 +57,14 @@ class ReviewDecision(unittest.TestCase):
                        scenarios=[dict(input="partial", expected="kept", actual="kept", status="pass")],
                        **dict.fromkeys(pr_review.WEIGHTS, "checked"))
 
+    def test_dependency_needs_lock_review_before_automatic_routing(self):
+        ev = dict(self.ev, risk="dependency")
+        self.assertEqual(pr_review.assess(ev)["route"], "validate")
+        ev["dependency_tree_review"] = "Nested types removed with old bundler, existing root binding verified"
+        self.assertEqual(pr_review.assess(ev)["route"], "candidate")
+        ev["blockers"] = ["Unverified package source"]
+        self.assertEqual(pr_review.assess(ev)["route"], "improve")
+
     def test_average_cannot_hide_blocker_or_weak_dimension(self):
         for score, route in ((3, "improve"), (2, "reassess"), (True, "complete_report"), (4, "candidate")):
             self.ev["scores"]["verification"] = score

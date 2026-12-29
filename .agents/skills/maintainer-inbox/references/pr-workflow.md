@@ -102,7 +102,11 @@
 
 仅在维护者明确持续授权的自动任务中可执行（普通 `review-pr` 不授权合并；手动合并按 [`SKILL.md`](../SKILL.md#验收与合并)）：
 
-1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix`（准确指南、无行为变化整理或有前后实测的独立修复）当轮推进。复杂修复与新功能须再通过上方人工门禁。涉及敏感服务、重构、依赖、工程/CI、权限、安全、隐私或争议时优先标 manual，仅人工处理。混合改动按最高风险分流。
+1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix/dependency` 当轮推进。复杂修复与新功能须再通过上方人工门禁。敏感服务、重构、其他依赖、工程/CI、权限、安全、隐私或争议改动交人工，混合改动按最高风险分流。
+   - **Dependabot 官网依赖**：定期更新和告警修复按实际差异判定。仅 GitHub Bot `dependabot` 修改 `website/package-lock.json`，可同时修改同目录 `package.json` 中已有依赖的版本。直接依赖和原路径升级限稳定版补丁和次版本（0.x 仅补丁），保留版本范围前缀。缺 Git 对象先 fetch 核定版本再检查。
+   - 独立审查核对发布来源、完整性、安装脚本及构建和部署影响，必填 evidence 的 `dependency_tree_review`，记录锁文件差异与兼容依据。有路径增删时追踪传递依赖新增、移除、移位及去重后实际解析的版本。缺证据先补审，新增安装脚本、来源异常、兼容性存疑或需额外安全决策时交人工。
+   - 按官网指南在干净环境禁用安装脚本执行 `npm ci --ignore-scripts --no-audit`、check、build、check:links、check:smoke，不部署。独立复审通过后写 `risk: dependency`，按 candidate 推进，无需邀审或等待维护者确认。除必需检查外还须 Website CI 成功。
+   - 旧依赖记录进入 `recheck` 时，即使版本相同也核实原等待原因。仅因依赖类别待人工的，更新 evidence 和 decide，按上方 candidate 流程续办。仍有人工限制的保留原待办，在 manual 证据的 `dependency_blocker` 写明原因，避免重复复核。
 2. **完备前置**：独立审查通过、全部必需 CI 绿色、无未解决线程或待测项、已准备[合并说明](issues.md#标签与状态说明)与[共同署名](credits.md)、记录 `evidence`。
 3. **门禁与执行**：运行 `flow` `{"op":"gate","number":123,"version":"…","message":"最终标题与正文"}` 核验检查、安全路径、署名与防提前关单，通过后立即执行 `gh pr merge N -R tisfeng/Easydict --squash --match-head-commit HEAD_SHA`（显式传入已核验的标题与正文）。
 4. **合并后收尾**：回读 `MERGED`、目标分支包含提交及实际署名，立即执行下方 `merge-after` 与[发布跟进](patrol-and-ops.md#发布跟进)。
