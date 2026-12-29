@@ -4027,6 +4027,7 @@
 		C11026122200000000000047 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CLANG_COVERAGE_MAPPING_LINKER_ARGS = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				PRODUCT_MODULE_NAME = EasydictCLI;
 				PRODUCT_NAME = "easydict-cli";
@@ -4039,6 +4040,7 @@
 		C11026122200000000000048 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CLANG_COVERAGE_MAPPING_LINKER_ARGS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_HARDENED_RUNTIME = YES;
 				PRODUCT_MODULE_NAME = EasydictCLI;
