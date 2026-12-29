@@ -1,35 +1,24 @@
-## 2026-12-24 | 任务：修复致谢分组并整理 Swift 源码
+## 2026-12-24 | 任务：Swift 源码整理中的工程引用与状态归属
 
-- **Links:** `03d24d445`（致谢文件迁移），`f1e773438`（重构前对照）
-- **Context:** Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3
+- **Links:** [12-23 依赖清理](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-23-project-cleanup.md)、
+  [12-23 源码归属](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-23-source-layout.md)、
+  [12-24 工程导航](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-24-reorganize-project-navigation.md)、
+  [12-24 状态归属](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-24-separate-feature-responsibilities.md)、
+  [12-24 分组修复](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-24-swift-source-organization.md)
+- **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.3`
 
 ### 目标
 
-恢复 Xcode 导航器与磁盘目录的一致性，按职责整理配置、划词、OCR 和服务代码，保留运行行为。
+目录调整后构建仍能成功，但 Xcode 导航可能失效。按功能整理时还要确认运行时状态没有被拆散。
 
 ### 关键决策与变更
 
-- 致谢视图移出原目录后，旧分组仍引用相对 SOURCE_ROOT 定位的 Package.resolved，因此构建成功仍可能显示红色目录。
-  将清单引用归入 App，保留 Resources 与实际路径，致谢视图归入 Settings。
-- 统一 LanguageDetector 和 AppConfiguration 等名称，保留偏好键及服务标识。相同配置订阅共用实现，
-  单独保留外观、快捷键和 HTTP 服务各自的调度方式。
-- 将按钮显隐判断交给 PopButtonController。Vision 两套请求实现共享同一扩展，保持准确识别的进程级互斥边界。
-- 分离 Bing 配置解析、语音生成和流式服务提示词。CLI 的非会话逻辑独立整理，会话状态留在原 actor 内。
+- 致谢页面移动后，旧分组仍引用相对 SOURCE_ROOT 的锁文件。将清单归入 App，保留资源路径，视图归入 Settings。分别核对磁盘、分组、编译和资源成员。
+- 偏好键按用途组织，保持原存储键和序列化格式。查询会话持有语言检测与 OCR 控制器，负责取消和过期结果检查。
+- 提取 CLI 启动与协议配置时，会话状态留在原 actor。Bing 在锁内交换请求归属，锁外取消旧请求。
+- MDict 的不同资源独立计费，超出当前查询预算的缓存命中不改变淘汰顺序。
 
 ### 验证
 
-- Xcode 定向测试 18 个套件共 77 项通过，项目警告为零。免本地配置的翻译服务验证另行通过。
-- 核对 362 个应用和 63 个测试 Swift 文件的导航器与编译归属，包内依赖清单与源码一致。
-- 重构前后各跑 71 张 OCR 图片，均有同样 9 张偏离仓库快照，逐项比对这 9 张的识别行及合并文本无差异。
-  保留原快照，未覆盖旧系统 Vision 路径。
-
-### 第二轮专项重构
-
-- 以 `e6d31c498` 为对照。CLI 协议参数、启动配置和子进程环境独立整理，预热、取消和会话归属仍由原执行器管理。
-- 划词事件按输入类型分派。按钮控制器管理鼠标节流，语言检测每轮只保留一份字符统计。
-- 查询预处理直接抛出错误。配置模型负责旧记录解码与窗口归一化。MDict 两类资源独立计费，
-  共用淘汰算法，超出单次查询预算的命中不会改变缓存顺序。
-- Bing 在锁内切换请求归属，锁外取消旧请求。Google 两种接口共用响应处理，流式结果仍按查询代次收尾。
-- 四批分别通过 20、18、39、30 项定向测试，含免配置服务验证。最终复跑 23 个套件的 96 项测试，
-  其中 71 张 OCR 图片均符合第二轮开始前的快照。项目警告为零。
-- 使用“曾经沧海难为水”核对查询窗口的中译英结果。未覆盖跨应用划词、实体 MDD 大资源和全部服务的 GUI。
+核对 362 个应用及 63 个测试 Swift 文件的导航和编译归属。一轮 71 张 OCR 对照中，前后同样 9 张偏离基准，逐项内容一致。
+后续批次最终复跑 23 个套件 96 项通过。未覆盖跨应用划词、实体 MDD 大资源和全部服务的 GUI。

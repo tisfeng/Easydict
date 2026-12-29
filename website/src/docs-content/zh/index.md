@@ -84,14 +84,15 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 
 ### 命令行工具
 
-在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」，即可在终端使用 `easydict` 或简短命令 **`edict`** 进行翻译、文件批处理、润色、OCR、朗读、历史收藏与 Anki 制卡。完整命令与参数说明见[命令行工具（CLI）](/zh/docs/cli/)。
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。
+以下命令分别在终端输出译文、识别并翻译图片。请把 `example.png` 换成你的图片路径。
 
 ```sh
-edict translate 'Hello, world!' --to zh-Hans
-edict t "hello" -s deepl -s google
-edict t -i article.txt --to zh-Hans --format json -o result.json
-edict ocr example.png --translate --to zh-Hans
+easydict translate hi --to zh-Hans
+easydict ocr example.png --translate
 ```
+
+如果短命令 `edict` 已被其他程序占用，请使用 `easydict`。更多示例见[命令行工具指南](/zh/docs/cli/)。
 
 ### URL Scheme 与 PopClip
 

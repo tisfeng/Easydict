@@ -2,7 +2,7 @@
 
 - 状态：adopted
 - 初次记录：2026-09-15
-- 最近更新：2026-09-27
+- 最近更新：2026-12-29
 
 ## 背景
 
@@ -31,9 +31,9 @@ Easydict 自主管理的持久文件统一位于：
 ├── logs/
 │   ├── app/
 │   │   ├── Default/         # CocoaLumberjack 应用日志
-│   │   ├── Crash/           # 应用捕获的崩溃日志
+│   │   ├── Crash/           # 归档的系统崩溃报告
 │   │   └── Image/           # OCR 调试图片
-│   ├── codex-cli/           # 历史 Codex CLI 调试日志（导出目录仍保留）
+│   ├── codex-cli/           # 旧版 Codex CLI 调试日志（若存在则随 logs 导出）
 │   ├── claude-code/         # Claude Code 调试日志（AGENT_CLI_DEBUG）
 │   ├── github-copilot/      # GitHub Copilot 调试日志（AGENT_CLI_DEBUG）
 │   └── antigravity-cli/     # Antigravity CLI 调试日志（AGENT_CLI_DEBUG）
@@ -43,13 +43,13 @@ Easydict 自主管理的持久文件统一位于：
     ├── codex/               # Codex CLI 模型与推理能力目录
     ├── claude-code/         # Claude Code 模型与推理能力目录
     ├── github-copilot/      # GitHub Copilot 模型与推理能力目录
-    └── antigravity-cli/     # Antigravity CLI 模型与推理能力目录
+    └── antigravity-cli-vision/ # Antigravity CLI 模型与推理能力目录
 ```
 
 正式版本使用 `com.izual.Easydict`，Debug 版本使用 `com.izual.Easydict-debug`。第三方 SDK
 自行管理的目录不属于 `AppPathManager` 的所有权范围。
 
-四套 CLI 服务（`cache/{codex,claude-code,github-copilot,antigravity-cli}/models.json`）各自保存模型 ID、别名（如适用）、
+四套 CLI 服务（`cache/{codex,claude-code,github-copilot,antigravity-cli-vision}/models.json`）各自保存模型 ID、别名（如适用）、
 支持的图片与推理能力、刷新时的 CLI 默认模型和更新时间，不包含凭据或翻译内容。应用启动约
 5 秒后以及后续每 1 小时检查一次 24 小时缓存失效期，在任一查询窗口启用对应 CLI 服务时后台刷新；
 设置页也可手动刷新。成功后原子替换，读取或刷新失败不会立即重试，已有成功目录继续供选择使用。
@@ -92,11 +92,11 @@ Easydict 自主管理文件的新写入位置。系统临时目录只用于生�
 
 ## 日志查看与导出
 
-菜单栏的“日志目录”使用 `logs/app`，只打开常规应用日志、崩溃日志和 OCR 调试文件。“导出日志”
-使用 `logs`，将 `app`、`codex-cli`、`claude-code`、`github-copilot` 和 `antigravity-cli` 一并打包，以便提供完整调试材料。
+菜单栏的“日志目录”打开 `logs/app`，其中包含应用日志、崩溃报告和 OCR 调试图片。
+“导出日志”打包整个 `logs` 目录及导出时的诊断设置摘要。两个入口都会先归档匹配的系统崩溃报告。
 
-服务调用日志会记录 command、prompt、stdout 和 stderr，可能包含用户输入、翻译原文或模型响应。
-用户导出并分享完整日志包前需要将其视为可能包含敏感内容的调试材料。
+启用 `AGENT_CLI_DEBUG` 的构建还可能记录命令、提示词、标准错误和用量。
+分享前检查截图、旧版日志及服务诊断信息，其中可能含有用户输入或模型响应。
 
 ## 取舍
 
