@@ -289,15 +289,11 @@ struct AppendModeOCRTests {
     func pendingTextDetectionInvalidatedWhenEnteringOCR() async throws {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
-        let prevOCRService = Defaults[.ocrServiceID]
         config.enableAppendMode = true
-        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
-        defer {
-            config.enableAppendMode = prevAppend
-            Defaults[.ocrServiceID] = prevOCRService
-        }
+        defer { config.enableAppendMode = prevAppend }
 
-        let session = QuerySession(windowType: .none, services: [])
+        let controlledOCR = ControlledOCRService()
+        let session = QuerySession(windowType: .none, services: [], ocrService: controlledOCR)
         session.model.userSourceLanguage = .auto
         session.model.inputText = "Hello"
 
@@ -306,6 +302,7 @@ struct AppendModeOCRTests {
             detectCompletionCalled = true
         }
         session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: false)
+        try await waitUntil { controlledOCR.started }
         await settle()
         #expect(!detectCompletionCalled)
         #expect(session.model.detectedLanguage == .auto)
