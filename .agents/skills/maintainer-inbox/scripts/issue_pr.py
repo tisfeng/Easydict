@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 import inbox as core
 import outreach
@@ -86,67 +87,164 @@ def transition(pr, old, coverage):
 PENDING = "pending_assignment"
 
 
-def last_assignment(path, login):
-    last = None
+def snapshot(users, events, login):
+    manual = 0
+    last = {}
+    for e in events:
+        if e["event"] not in ("assigned", "unassigned"):
+            continue
+        # REST actor can be the assignee even for assignments performed by our App.
+        bot = (e.get("assigner") or {}).get("login") == "easydict-bot[bot]"
+        if not bot:
+            manual = e["id"]
+        last[(e.get("assignee") or {}).get("login")] = dict(
+            id=e["id"], bot=bot, present=e["event"] == "assigned")
+    # Other verified PR authors may join or leave independently.
+    users = sorted(u for u in users if u == login or not (last.get(u, {}).get("bot") and last[u]["present"]))
+    return dict(users=users, manual=manual, last=last.get(login))
+
+
+def observe(path, login):
+    events = []
     page = 1
     while True:
         batch = core.api(f"{path}/events?per_page=100&page={page}")
-        for event in batch:
-            if (event["event"] in ("assigned", "unassigned")
-                    and (event.get("assignee") or {}).get("login") == login):
-                last = event
+        events.extend(batch)
         if len(batch) < 100:
-            return last
+            break
         page += 1
+    return snapshot([u["login"] for u in core.api(path)["assignees"]], events, login)
 
 
-def assignment(path, login, active, owned):
-    users = {u["login"] for u in core.api(path)["assignees"]}
-    if active and login not in users:
-        if owned:  # Someone removed the assignment.
+def owner_key(n, login):
+    return f"issueAssigned:{n}:{login}"
+
+
+def ownership(owner, state, login):
+    """A lost response is never permission to send the mutation again."""
+    last = state["last"]
+    present = login in state["users"]
+    if isinstance(owner, dict) and "intent" in owner:
+        before = owner["before"]
+        if state["manual"] != before["manual"] or (last and not last["bot"] and last != before["last"]):
             return "manual"
+        if not last or last == before["last"] or not last["bot"] or last["present"] != present:
+            return "uncertain"
+        if present != (owner["intent"] == "add"):
+            return "manual"
+        return "owned" if present else "removed"
+    if owner:
+        if not present or not last or not last["bot"] or not last["present"]:
+            return "manual"
+        if owner is True:  # Legacy receipt. Never undo a later manual change.
+            return "manual" if state["manual"] else "owned"
+        return "owned" if owner == state else "manual"
+    return "free"
+
+
+def decision(owner, state, login, active, baseline):
+    status = ownership(owner, state, login)
+    if status in ("manual", "uncertain"):
+        return status
+    if status == "free" and baseline is not None and baseline != state:
+        return "manual"
+    if not active:
+        return "remove" if status == "owned" else "keep"
+    if login in state["users"]:
+        return "keep"
+    last = state["last"]
+    if (baseline is not None and baseline != state) or (last and not last["bot"]):
+        return "manual"
+    return "add"
+
+
+def assignment(db, n, login, active, baseline=None):
+    path = f"{admission.ROOT}/issues/{n}"
+    state = observe(path, login)
+    owner = kv_get(db, owner_key(n, login))
+    action = decision(owner, state, login, active, baseline)
+    if action == "add":
         try:
             core.api(path + "/assignees/" + login)
         except core.ApiError as exc:
-            if exc.status == 404 and "cannot be assigned to this issue" in str(exc).lower():
-                return PENDING
-            raise
-        last = last_assignment(path, login)
-        if last and last["event"] == "unassigned" and (last.get("actor") or {}).get("login") != "easydict-bot[bot]":
-            return "manual"
-        return "add"
-    if not active and owned and login in users:
-        # Only remove an assignment whose latest event still belongs to our App.
-        last = last_assignment(path, login)
-        if last and last["event"] == "assigned" and (last.get("actor") or {}).get("login") == "easydict-bot[bot]":
-            return "remove"
-    return "keep"
+            if exc.status != 404 or "cannot be assigned to this issue" not in str(exc).lower():
+                raise
+            action = PENDING
+    return action, state, owner
 
 
-def write_assignment(db, n, login, action):
+def stage_link(db, plan):
+    # Persist the verified source and notice with the intent. An unfinished link
+    # must remain discoverable even when the PR closes or drops its reference.
+    n, p = plan["issue"], plan["pr"]
+    row = dict(plan, assignment="unconfirmed", signature=None, date=core.today())
+    kv_put(db, key(n, p), row)
+    kv_put(db, f"issuePRHistory:{n}:{p}:{plan['generation']}", row)
+
+
+def apply_assignment(db, n, login, action, state, owner, plan=None):
+    key = owner_key(n, login)
+    if action == "uncertain":
+        raise ValueError("Unconfirmed assignment mutation")
+    if action not in ("add", "remove"):
+        if isinstance(owner, dict) and "intent" in owner:
+            kv_put(db, key, state if ownership(owner, state, login) == "owned" else False)
+        return action
     path = f"{admission.ROOT}/issues/{n}"
     bot = core.comment_bot.installation_token(core.api, core.ROOT, "issue")
+    intent = dict(intent=action, before=state)
+    # Serialize manual and webhook writers even if both previewed the same version.
+    db.execute("INSERT OR IGNORE INTO kv VALUES (?,?)", (key, "null"))
+    if kv_get(db, key) != owner:
+        raise ValueError("Assignment receipt changed")
+    if observe(path, login) != state:
+        return "manual"
+    if action == "add" and plan is not None:
+        stage_link(db, plan)
+    kv_put(db, key, intent)
+    db.commit()
     core.api(path + "/assignees", {"assignees": [login]}, "POST" if action == "add" else "DELETE", bearer=bot)
-    if (login in {u["login"] for u in core.api(path)["assignees"]}) != (action == "add"):
-        raise ValueError("Recheck assignees")
-    kv_put(db, f"issueAssigned:{n}:{login}", action == "add")
+    after = observe(path, login)
+    status = ownership(intent, after, login)
+    if status == "uncertain":
+        raise ValueError("Recheck assignees and assignment event")
+    db.execute("UPDATE kv SET value=? WHERE key=? AND value=?",
+               (core.encode(after if status == "owned" else False), key, core.encode(intent)))
+    db.commit()
+    return "manual" if status == "manual" else action
 
 
-def author_comment(item, login):
-    return next((m["id"] for m in reversed(item["comments"])
-                 if (m.get("author") or {}).get("__typename") == "User"
-                 and m["author"]["login"] == login), None)
+def watermark(item, row):
+    previous = row.get("assignmentWatermark", {})
+    stamp = previous.get("at", "")
+    ids = set(previous.get("ids", []))
+    for m in item["comments"]:
+        author = m.get("author") or {}
+        if author.get("__typename") != "User" or author["login"] != row["login"]:
+            continue
+        at = m.get("createdAt", "")
+        if at > stamp:
+            stamp, ids = at, set()
+        if at == stamp:
+            ids.add(m["id"])
+    return dict(at=stamp, ids=sorted(ids))
 
 
-def checkpoint(row, item, action):
-    row["assignment"] = action
-    row["assignmentChecked"] = core.today()
+def checkpoint(row, item, action, state=None):
+    mark = watermark(item, row)
+    for k in list(row):
+        if k.startswith("assignment"):
+            del row[k]
+    row.update(assignment=action, assignmentChecked=core.today())
     if action == PENDING:
-        row["assignmentReason"] = "GitHub 404: User cannot be assigned to this issue."
-        row["assignmentComment"] = author_comment(item, row["login"])
-    else:
-        row.pop("assignmentReason", None)
-        row.pop("assignmentComment", None)
+        row.update(assignmentReason="GitHub 404: User cannot be assigned to this issue.",
+                   assignmentWatermark=mark, assignmentBaseline=state)
+
+
+def defer(row, reason):
+    attempt = min(row.get("assignmentFailures", 0) + 1, 4)
+    row.update(assignmentFailures=attempt, assignmentError=reason, assignmentChecked=core.today(),
+               assignmentRetry=int(time.time()) + (300, 900, 3600, 3600)[attempt - 1])
 
 
 def legacy_wait(db, row):
@@ -173,13 +271,17 @@ def waiting(db, *, legacy=False):
 
 
 def due(row, item, full):
-    comment = author_comment(item, row["login"])
-    return ((full and row.get("assignmentChecked") != core.today())
-            or bool(comment and comment != row.get("assignmentComment")))
+    daily = full and row.get("assignmentChecked") != core.today()
+    if row.get("assignmentRetry"):
+        return time.time() >= row["assignmentRetry"] and (row["assignmentFailures"] < 4 or daily)
+    mark = watermark(item, row)
+    return daily or bool(mark["ids"] and mark != row.get("assignmentWatermark")
+                         and mark["ids"] != [row.get("assignmentComment")])
 
 
 def assignment_queue(db):
-    return [dict(issue=r["issue"], pr=r["pr"], login=r["login"], checked=r.get("assignmentChecked"))
+    return [dict(issue=r["issue"], pr=r["pr"], login=r["login"], checked=r.get("assignmentChecked"),
+                 error=r.get("assignmentError"), retry=r.get("assignmentRetry"))
             for r in waiting(db)]
 
 
@@ -203,20 +305,24 @@ def retry_assignments(db, *, full=False, enroll=None):
                     or not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login) or pr["author"].get("__typename") != "User"
                     or not allowed(db, pr, kv_get(db, "prDiscovery", {}))
                     or n not in references(pr) or signature(pr, True) != row["signature"]):
-                results.append(dict(result, status="deferred"))
-                continue
-            action = assignment(f"{admission.ROOT}/issues/{n}", login, True,
-                                kv_get(db, f"issueAssigned:{n}:{login}"))
-            if action == "add":
-                if core.api("user")["login"] != "tisfeng":
+                defer(row, "deferred")
+                result.update(status="deferred")
+            else:
+                baseline = row.get("assignmentBaseline")
+                action, state, owner = assignment(db, n, login, True, baseline)
+                if not baseline and state["manual"] and action in ("add", PENDING):
+                    action = "manual"
+                if action == "add" and core.api("user")["login"] != "tisfeng":
                     raise ValueError("Verify maintainer identity")
-                write_assignment(db, n, login, action)
-            checkpoint(row, item, action)
-            kv_put(db, key(n, p), row)
-            db.commit()
-            results.append(dict(result, status=action))
+                action = apply_assignment(db, n, login, action, state, owner)
+                checkpoint(row, item, action, state)
+                result.update(status=action)
         except (core.ApiError, OSError, ValueError, subprocess.SubprocessError) as exc:
-            results.append(dict(result, status="retry", error=type(exc).__name__))
+            defer(row, type(exc).__name__)
+            result.update(status="retry", error=type(exc).__name__)
+        kv_put(db, key(n, p), row)
+        db.commit()
+        results.append(result)
     return results
 
 
@@ -279,12 +385,13 @@ def run(db, req):
     if delta["add"] or delta["remove"]:
         core.guard(db, item, dict(delta, op="labels"))
     path = f"{admission.ROOT}/issues/{n}"
-    owner = f"issueAssigned:{n}:{login}"
-    owned = kv_get(db, owner)
-    action = "keep"
-    if (active and not old.get("active")) or (old.get("active") and not active and event != "merged"
+    action, state, owner = "keep", None, None
+    recovering = old.get("assignment") == "unconfirmed"
+    if (active and (not old.get("active") or recovering)) or (old.get("active") and not active and event != "merged"
                                              and not any(r["login"] == login for r in others)):
-        action = assignment(path, login, active, owned)
+        action, state, owner = assignment(db, n, login, active, old.get("assignmentBaseline"))
+        if active and old.get("assignment") == "manual":
+            action = "manual"
     generation = old.get("generation", 0) + int(event != "unchanged")
     marker = (f"<!-- easydict-linked-pr:{p}:issue:{n} -->" if event == "opened" and not old
               else f"<!-- issue-pr:{n}:{p}:{generation}:{event} -->")
@@ -309,7 +416,7 @@ def run(db, req):
     plan = dict(issue=n, pr=p, login=login, event=event, active=active, signature=sig, generation=generation,
                 coverage=coverage, evidence=req["evidence"], receipt=receipt)
     preview = dict(plan=plan, assignment=action, labels=delta, body=body)
-    token = core.digest([preview, core.fingerprint(item, True), core.fingerprint(pr, True), rows])
+    token = core.digest([preview, core.fingerprint(item, True), core.fingerprint(pr, True), rows, state, owner])
     if not req.get("approved"):
         return dict(preview, token=token)
     if req["approved"] != token or core.api("user")["login"] != "tisfeng":
@@ -319,9 +426,8 @@ def run(db, req):
     elif receipt and any(core._sender(m) == "easydict-bot" and m["url"] == receipt
                          and m["body"].rstrip().endswith(marker) for m in item["comments"]):
         outreach.reconcile(db, marker, n, receipt)
-    if action in ("add", "remove"):
-        write_assignment(db, n, login, action)
-        db.commit()
+    if state is not None:
+        action = apply_assignment(db, n, login, action, state, owner, plan)
     if delta["add"] or delta["remove"]:
         item = core.apply_plan(db, item, dict(action=delta), path)
         core._upsert_item(db, item, fetched=True)
@@ -337,11 +443,16 @@ def run(db, req):
     if event == "unchanged":
         plan["event"] = old["event"]
     plan.update(date=core.today(), assignment=action)
-    if active and old.get("active"):
+    if active and old.get("active") and not recovering:
         plan.update({k: v for k, v in old.items() if k.startswith("assignment")})
+    elif not active:
+        if old.get("assignment") == "manual":
+            plan["assignment"] = "manual"
+        if old.get("assignmentBaseline"):
+            plan["assignmentBaseline"] = old["assignmentBaseline"]
     elif action == PENDING:
-        checkpoint(plan, item, action)
+        checkpoint(plan, item, action, state)
     kv_put(db, key(n, p), plan)
-    if event not in ("reference", "unchanged"):
+    if event not in ("reference", "unchanged") or (recovering and active):
         kv_put(db, f"issuePRHistory:{n}:{p}:{generation}", plan)
     return plan

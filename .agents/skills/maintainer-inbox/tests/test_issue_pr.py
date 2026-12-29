@@ -76,6 +76,87 @@ class IssuePRTests(unittest.TestCase):
             inbox.kv_put(self.db, "issuePR:2:11", row)
             self.assertEqual(issue_pr.assignment_queue(self.db), [])
 
+    def test_assignment_manual_precedence_and_restore(self):
+        before = issue_pr.snapshot([], [], "alice")
+        event = dict(event="assigned", id=7, actor=dict(login="bob"), assignee=dict(login="bob"),
+                     assigner=dict(login="tisfeng"))
+        for users, events in [(["bob"], []), (["bob"], [event]),
+                              ([], [event, dict(event, id=8, event="unassigned")])]:
+            state = issue_pr.snapshot(users, events, "alice")
+            self.assertEqual(issue_pr.decision(None, state, "alice", True, before), "manual")
+            self.assertEqual(issue_pr.decision(None, state, "alice", False, before), "manual")
+        other = issue_pr.snapshot(["bob"], [dict(event, assigner=dict(login="easydict-bot[bot]"))], "alice")
+        self.assertEqual(issue_pr.decision(None, other, "alice", True, before), "add")
+        manual = issue_pr.snapshot(["alice"], [dict(event, assignee=dict(login="alice"))], "alice")
+        for active in (True, False):
+            self.assertEqual(issue_pr.decision(None, manual, "alice", active, before), "manual")
+            self.assertEqual(issue_pr.decision(None, manual, "alice", active, None), "keep")
+
+    def test_lost_response_requires_new_bot_event_and_matching_membership(self):
+        empty = issue_pr.snapshot([], [], "alice")
+        intent = dict(intent="add", before=empty)
+        event = dict(event="assigned", id=1, actor=dict(login="alice"), assignee=dict(login="alice"),
+                     assigner=dict(login="easydict-bot[bot]"))
+        added = issue_pr.snapshot(["alice"], [event], "alice")
+        for state in (empty, issue_pr.snapshot([], [event], "alice"), issue_pr.snapshot(["alice"], [], "alice")):
+            self.assertEqual(issue_pr.decision(intent, state, "alice", True, empty), "uncertain")
+        self.assertEqual(issue_pr.decision(intent, added, "alice", True, empty), "keep")
+        self.assertEqual(issue_pr.decision(intent, added, "alice", False, empty), "remove")
+        self.assertEqual(issue_pr.decision(added, added, "alice", True, None), "keep")
+        delete = dict(intent="remove", before=added)
+        self.assertEqual(issue_pr.decision(delete, added, "alice", False, None), "uncertain")
+        removed = issue_pr.snapshot([], [event, dict(event, id=2, event="unassigned")], "alice")
+        self.assertEqual(issue_pr.decision(delete, removed, "alice", False, None), "keep")
+        for who in (None, dict(login="tisfeng")):
+            changed = issue_pr.snapshot(["alice"], [event, dict(event, id=3, assigner=who)], "alice")
+            for owner in (added, True, intent, delete):
+                self.assertEqual(issue_pr.decision(owner, changed, "alice", False, None), "manual")
+
+    def test_first_assignment_interrupted_before_close_or_unlink(self):
+        inbox.kv_put(self.db, "prAdmitted:11", dict(reason="trusted"))
+        plan = dict(issue=2, pr=11, login="alice", active=True, event="opened", generation=1,
+                    signature=issue_pr.signature(self.pr, True), coverage="direct", receipt="verified")
+        issue_pr.stage_link(self.db, plan)
+        old = inbox.kv_get(self.db, "issuePR:2:11")
+        self.assertEqual(old["receipt"], "verified")
+        for pr, coverage, expected in [(self.pr, "direct", "unchanged"),
+                                       (dict(self.pr, state="CLOSED"), "direct", "closed"),
+                                       (dict(self.pr, body=""), "reference", "removed")]:
+            inbox._upsert_item(self.db, pr)
+            self.assertEqual(next(issue_pr.pending(self.db))["issue"], 2)
+            self.assertEqual(issue_pr.transition(pr, old, coverage), expected)
+
+    def test_deleted_and_same_second_comments(self):
+        row = dict(login="alice")
+        note = dict(id="a", createdAt="2026-12-29T10:00:00Z", author={"__typename": "User", "login": "alice"})
+        comments = self.issue["comments"]
+        comments.extend([dict(note, id="old", createdAt="2026-12-28T10:00:00Z"), note])
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        comments.pop()
+        self.assertFalse(issue_pr.due(row, self.issue, False))
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        comments.append(dict(note, id="b"))
+        self.assertTrue(issue_pr.due(row, self.issue, False))
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        comments.append(note)
+        self.assertFalse(issue_pr.due(row, self.issue, False))
+
+    def test_backoff_persists_across_events_and_caps_until_full_scan(self):
+        row = dict(login="alice")
+        for attempt in range(4):
+            issue_pr.defer(row, "deferred")
+            inbox.kv_put(self.db, "row", row)
+            row = inbox.kv_get(self.db, "row")
+            self.assertFalse(issue_pr.due(row, self.issue, True))
+            row["assignmentRetry"] = 1
+            self.assertEqual(issue_pr.due(row, self.issue, False), attempt < 3)
+        row["assignmentChecked"] = "2000-01-01"
+        self.assertTrue(issue_pr.due(row, self.issue, True))
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        self.assertNotIn("assignmentRetry", row)
+        self.assertFalse(inbox._retry_response(204, None))
+        self.assertTrue(inbox._retry_response(200, None))
+
     def test_assignment_wait_ends_when_link_or_issue_ends(self):
         row = dict(issue=2, pr=11, login="alice", active=True, coverage="direct", assignment=issue_pr.PENDING)
         inbox.kv_put(self.db, "issuePR:2:11", row)

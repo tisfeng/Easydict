@@ -139,7 +139,7 @@ def _read_only(method, path, payload):
             and query.lstrip().startswith(("query", "{")) and not re.search(r"\bmutation\b", query))
 
 def _retry_response(status, parsed):
-    return status in (502, 503, 504) or (200 <= status < 300 and parsed is None)
+    return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
 def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
