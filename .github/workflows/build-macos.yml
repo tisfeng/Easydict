@@ -1,30 +1,55 @@
 name: macOS Build
+run-name: macOS Build PR ${{ github.event.pull_request.number }} @ ${{ github.event.pull_request.head.sha }}
 
 on:
   pull_request:
     branches: [dev, main]
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
 concurrency:
-  # Ordinary label changes must never cancel a running build.
-  group: build-macos-pr-${{ github.event.action == 'labeled' && github.event.label.name != 'PR admitted' && github.run_id || github.event.pull_request.number }}
+  # A late rerun of an older commit must never cancel a newer synchronize event.
+  group: build-macos-pr-${{ github.event.pull_request.number }}-${{ github.run_attempt > 1 && github.event.pull_request.head.sha || 'latest' }}
   cancel-in-progress: true
 
 jobs:
   scope:
     name: Check build scope
-    if: >-
-      (github.event.action != 'labeled' || github.event.label.name == 'PR admitted') &&
-      (!vars.PR_INVITATIONS || fromJSON(vars.PR_INVITATIONS).mode == 'open' ||
-       github.event.pull_request.number < fromJSON(vars.PR_INVITATIONS).from ||
-       contains(github.event.pull_request.labels.*.name, 'PR admitted'))
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
+      # Reruns retain the original event payload. Read the live label before checkout.
+      - name: Check PR admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          # Most admissions arrive within a few minutes. Keep waiting off the macOS runner.
+          for attempt in {1..31}; do
+            pr=$(gh api "$repo/pulls/$PR")
+            jq -e --arg sha "$HEAD_SHA" '.state == "open" and .head.sha == $sha' <<<"$pr" >/dev/null
+            if jq -e 'any(.labels[]; .name == "PR admitted")' <<<"$pr" >/dev/null; then
+              exit 0
+            fi
+            # Open policy and grandfathered PRs are identified by the trusted base workflow.
+            statuses=$(gh api "$repo/commits/$HEAD_SHA/statuses?per_page=100")
+            if jq -e --arg ctx "PR policy #$PR" 'any(.[]; .context == $ctx and .state == "success" and .creator.login == "github-actions[bot]")' <<<"$statuses" >/dev/null; then
+              exit 0
+            fi
+            if (( attempt < 31 )); then sleep 10; fi
+          done
+          echo "::error::Waiting for PR admission"
+          exit 1
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
@@ -57,13 +82,16 @@ jobs:
                       print("docs_only=true", file=output)
 
   build:
-    # Keep the required check on every PR. Unknown scope falls back to the full build.
-    name: ${{ needs.scope.result == 'skipped' && 'No build requested' || 'Build (macOS)' }}
+    name: Build (macOS)
     needs: scope
-    if: ${{ !cancelled() && needs.scope.result != 'skipped' }}
-    runs-on: ${{ needs.scope.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
+    if: ${{ !cancelled() }}
+    runs-on: ${{ (needs.scope.result != 'success' || needs.scope.outputs.docs_only == 'true') && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 90
     steps:
+      - name: Require successful admission and scope checks
+        if: needs.scope.result != 'success'
+        run: exit 1
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
