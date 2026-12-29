@@ -668,6 +668,33 @@ extension AppendModeOCRTests {
             #expect(row.showReplacement)
         }
     }
+
+    @Test("Editing appended OCR aggregate preserves edits across retry and language change")
+    func editingAppendedOCRTextPreservesEditsOnRetry() async throws {
+        try await withAppendOCRTestConfig {
+            let translator = SessionTestTranslationService()
+            let staticOCR = StubStaticOCRService(text: "Second", language: .english)
+            let session = QuerySession(windowType: .none, services: [translator], ocrService: staticOCR)
+            session.model.userSourceLanguage = .auto
+            session.start("First", action: .inputQuery)
+            try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 1 }
+
+            session.recognize(makePlanTestImage("Second"), action: .ocrQuery, autoQuery: true)
+            try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 2 }
+            #expect(session.model.inputText == "First\nSecond")
+            #expect(staticOCR.callCount == 1)
+
+            session.edit("First edited\nSecond edited")
+            #expect(session.model.ocrImage == nil)
+            #expect(session.model.actionType == .inputQuery)
+
+            session.retry(language: .english)
+            try await waitForCondition(iterations: 3000) { translator.recordedRequests.count == 3 }
+            #expect(staticOCR.callCount == 1)
+            #expect(session.model.inputText == "First edited\nSecond edited")
+            #expect(translator.recordedRequests[2].text == "First edited\nSecond edited")
+        }
+    }
 }
 
 @MainActor
@@ -759,29 +786,24 @@ private final class StubStaticOCRService: QueryService {
     // MARK: Lifecycle
 
     convenience init(text: String, language: TranslationLanguage) {
-        self.init()
-        self.text = text
-        self.language = language
+        self.init(); self.text = text; self.language = language
     }
 
     // MARK: Internal
 
+    var callCount: Int { lock.withLock { calls } }
+
     override func serviceType() -> ServiceType { .apple }
 
-    override func ocr(
-        _: NSImage,
-        from _: TranslationLanguage,
-        to _: TranslationLanguage
-    ) async throws
-        -> OCRResult? {
-        let result = OCRResult()
-        result.mergedText = text
-        result.from = language
-        return result
+    override func ocr(_: NSImage, from _: TranslationLanguage, to _: TranslationLanguage) async throws -> OCRResult? {
+        lock.withLock { calls += 1 }
+        let result = OCRResult(); result.mergedText = text; result.from = language; return result
     }
 
     // MARK: Private
 
+    private let lock = NSLock()
+    private var calls = 0
     private var text: String = ""
     private var language: TranslationLanguage = .english
 }
@@ -796,31 +818,20 @@ private final class StubControllableOCRService: QueryService {
     override func serviceType() -> ServiceType { .apple }
 
     override func ocr(
-        _: NSImage,
-        from _: TranslationLanguage,
-        to _: TranslationLanguage,
+        _: NSImage, from _: TranslationLanguage, to _: TranslationLanguage,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> OCRResult? {
         try await withCheckedThrowingContinuation { continuation in
-            lock.withLock {
-                self.callback = onDelta
-                self.continuation = continuation
-            }
+            lock.withLock { self.callback = onDelta; self.continuation = continuation }
         }
     }
 
     func emit(_ delta: String) { lock.withLock { callback }?(delta) }
-
+    func fail() { takeContinuation()?.resume(throwing: CocoaError(.fileReadUnknown)) }
     func finish(_ text: String, language: TranslationLanguage = .english) {
-        let result = OCRResult()
-        result.mergedText = text
-        result.from = language
+        let result = OCRResult(); result.mergedText = text; result.from = language
         takeContinuation()?.resume(returning: result)
-    }
-
-    func fail() {
-        takeContinuation()?.resume(throwing: CocoaError(.fileReadUnknown))
     }
 
     // MARK: Private
@@ -830,13 +841,7 @@ private final class StubControllableOCRService: QueryService {
     private var continuation: CheckedContinuation<OCRResult?, Error>?
 
     private func takeContinuation() -> CheckedContinuation<OCRResult?, Error>? {
-        lock.withLock {
-            defer {
-                continuation = nil
-                callback = nil
-            }
-            return continuation
-        }
+        lock.withLock { defer { continuation = nil; callback = nil }; return continuation }
     }
 }
 

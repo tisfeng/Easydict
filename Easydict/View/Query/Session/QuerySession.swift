@@ -69,6 +69,7 @@ final class QuerySession {
     }
 
     func cancelOCRForNonOCRUpdate() {
+        ocrPrefixText = nil
         cancelPendingOCR()
     }
 
@@ -80,12 +81,15 @@ final class QuerySession {
         }
         guard model.inputText != text else { return }
         let previous = model.inputText.trim()
-        if isOCRStreamingInProgress || model.actionType == .inputQuery {
+        if isOCRStreamingInProgress || model.actionType == .inputQuery || model.ocrImage != nil {
             cancelPendingOCR()
             onLoading?(false)
-            if model.actionType != .inputQuery {
+            ocrPrefixText = nil
+            if model.actionType == .ocrQuery || model.actionType == .pasteboardOCR {
                 model.ocrImage = nil
                 model.actionType = .inputQuery
+            } else if model.ocrImage != nil {
+                model.ocrImage = nil
             }
         }
         model.inputText = text
