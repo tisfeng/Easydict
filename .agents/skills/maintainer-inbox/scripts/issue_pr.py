@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 
 import inbox as core
 import outreach
@@ -82,6 +83,23 @@ def transition(pr, old, coverage):
     return "reopened" if old.get("event") in ("closed", "removed") else "opened"
 
 
+PENDING = "pending_assignment"
+
+
+def last_assignment(path, login):
+    last = None
+    page = 1
+    while True:
+        batch = core.api(f"{path}/events?per_page=100&page={page}")
+        for event in batch:
+            if (event["event"] in ("assigned", "unassigned")
+                    and (event.get("assignee") or {}).get("login") == login):
+                last = event
+        if len(batch) < 100:
+            return last
+        page += 1
+
+
 def assignment(path, login, active, owned):
     users = {u["login"] for u in core.api(path)["assignees"]}
     if active and login not in users:
@@ -90,24 +108,105 @@ def assignment(path, login, active, owned):
         try:
             core.api(path + "/assignees/" + login)
         except core.ApiError as exc:
-            if exc.status == 404:
-                return "ineligible"
+            if exc.status == 404 and "cannot be assigned to this issue" in str(exc).lower():
+                return PENDING
             raise
+        last = last_assignment(path, login)
+        if last and last["event"] == "unassigned" and (last.get("actor") or {}).get("login") != "easydict-bot[bot]":
+            return "manual"
         return "add"
     if not active and owned and login in users:
         # Only remove an assignment whose latest event still belongs to our App.
-        events = []
-        page = 1
-        while True:
-            batch = core.api(f"{path}/events?per_page=100&page={page}")
-            events.extend(e for e in batch if e["event"] in ("assigned", "unassigned")
-                          and (e.get("assignee") or {}).get("login") == login)
-            if len(batch) < 100:
-                break
-            page += 1
-        if events and events[-1]["event"] == "assigned" and (events[-1].get("actor") or {}).get("login") == "easydict-bot[bot]":
+        last = last_assignment(path, login)
+        if last and last["event"] == "assigned" and (last.get("actor") or {}).get("login") == "easydict-bot[bot]":
             return "remove"
     return "keep"
+
+
+def write_assignment(db, n, login, action):
+    path = f"{admission.ROOT}/issues/{n}"
+    bot = core.comment_bot.installation_token(core.api, core.ROOT, "issue")
+    core.api(path + "/assignees", {"assignees": [login]}, "POST" if action == "add" else "DELETE", bearer=bot)
+    if (login in {u["login"] for u in core.api(path)["assignees"]}) != (action == "add"):
+        raise ValueError("Recheck assignees")
+    kv_put(db, f"issueAssigned:{n}:{login}", action == "add")
+
+
+def author_comment(item, login):
+    return next((m["id"] for m in reversed(item["comments"])
+                 if (m.get("author") or {}).get("__typename") == "User"
+                 and m["author"]["login"] == login), None)
+
+
+def checkpoint(row, item, action):
+    row["assignment"] = action
+    row["assignmentChecked"] = core.today()
+    if action == PENDING:
+        row["assignmentReason"] = "GitHub 404: User cannot be assigned to this issue."
+        row["assignmentComment"] = author_comment(item, row["login"])
+    else:
+        row.pop("assignmentReason", None)
+        row.pop("assignmentComment", None)
+
+
+def waiting(db, *, legacy=False):
+    status = "ineligible" if legacy else PENDING
+    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'issuePR:*'"):
+        row = json.loads(raw)
+        if not row.get("active") or row.get("assignment") != status:
+            continue
+        item, pr = (core.get_item(db, row[k]) for k in ("issue", "pr"))
+        if (item and pr and item["state"] == pr["state"] == "OPEN" and row["issue"] in references(pr)
+                and row.get("coverage") in ("direct", "partial")):
+            yield row
+
+
+def due(row, item, full):
+    comment = author_comment(item, row["login"])
+    return ((full and row.get("assignmentChecked") != core.today())
+            or bool(comment and comment != row.get("assignmentComment")))
+
+
+def assignment_queue(db):
+    return [dict(issue=r["issue"], pr=r["pr"], login=r["login"], checked=r.get("assignmentChecked"))
+            for r in waiting(db)]
+
+
+def retry_assignments(db, *, full=False, enroll=None):
+    """Only previously verified links. Never rerun notices, classification or UI transfer."""
+    results = []
+    for row in list(waiting(db, legacy=enroll is not None)):
+        n, p, login = row["issue"], row["pr"], row["login"]
+        if enroll is not None:
+            if [n, p] not in enroll:
+                continue
+        elif not due(row, core.get_item(db, n), full):
+            continue
+        result = dict(issue=n, pr=p, login=login)
+        try:
+            found, _ = core.fetch_many([n, p])
+            item, pr = found.get(n), found.get(p)
+            if (not item or not pr or item["state"] != "OPEN" or pr["state"] != "OPEN"
+                    or not all(admission.ready(db, x) for x in (item, pr))
+                    or (pr.get("author") or {}).get("login") != login
+                    or not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login) or pr["author"].get("__typename") != "User"
+                    or not allowed(db, pr, kv_get(db, "prDiscovery", {}))
+                    or n not in references(pr) or signature(pr, True) != row["signature"]):
+                results.append(dict(result, status="deferred"))
+                continue
+            action = assignment(f"{admission.ROOT}/issues/{n}", login, True,
+                                kv_get(db, f"issueAssigned:{n}:{login}"))
+            if action == "add":
+                if core.api("user")["login"] != "tisfeng":
+                    raise ValueError("Verify maintainer identity")
+                write_assignment(db, n, login, action)
+            checkpoint(row, item, action)
+            kv_put(db, key(n, p), row)
+            db.commit()
+            results.append(dict(result, status=action))
+        except (core.ApiError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            results.append(dict(result, status="retry", error=type(exc).__name__))
+    return results
 
 
 def run(db, req):
@@ -117,6 +216,10 @@ def run(db, req):
         patrol = kv_get(db, "patrol") or {}
         if not patrol.get("id") or patrol["id"] != req.get("id") or os.getenv("EASYDICT_MAINTENANCE") != "1":
             raise ValueError("Active patrol required")
+    if "enrollAssignments" in req:
+        if not manual_trigger() or not isinstance(req["enrollAssignments"], list) or core.api("user")["login"] != "tisfeng":
+            raise ValueError("Manual enrollment only")
+        return dict(assignments=retry_assignments(db, enroll=req["enrollAssignments"]))
     if "pr" not in req:
         return dict(pending=list(pending(db)))
     n, p = (core._parse_positive_number(req[k]) for k in ("issue", "pr"))
@@ -206,11 +309,7 @@ def run(db, req):
                          and m["body"].rstrip().endswith(marker) for m in item["comments"]):
         outreach.reconcile(db, marker, n, receipt)
     if action in ("add", "remove"):
-        bot = core.comment_bot.installation_token(core.api, core.ROOT, "issue")
-        core.api(path + "/assignees", {"assignees": [login]}, "POST" if action == "add" else "DELETE", bearer=bot)
-        if (login in {u["login"] for u in core.api(path)["assignees"]}) != (action == "add"):
-            raise ValueError("Recheck assignees")
-        kv_put(db, owner, action == "add")
+        write_assignment(db, n, login, action)
         db.commit()
     if delta["add"] or delta["remove"]:
         item = core.apply_plan(db, item, dict(action=delta), path)
@@ -227,6 +326,10 @@ def run(db, req):
     if event == "unchanged":
         plan["event"] = old["event"]
     plan.update(date=core.today(), assignment=action)
+    if active and old.get("active"):
+        plan.update({k: v for k, v in old.items() if k.startswith("assignment")})
+    elif action == PENDING:
+        checkpoint(plan, item, action)
     kv_put(db, key(n, p), plan)
     if event not in ("reference", "unchanged"):
         kv_put(db, f"issuePRHistory:{n}:{p}:{generation}", plan)

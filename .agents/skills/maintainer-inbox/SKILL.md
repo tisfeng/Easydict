@@ -77,6 +77,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 ## 验收与合并
 
 PR 准入、关联变化、关闭、重开和合并后，按[关联进展](references/pr-workflow.md#关联进展)执行 `flow issue-pr`。手动交付、自动维护和发布共用回执，先核实 Issue 与实际改动，普通提交和 CI 变化不发通知。
+指派资格不足只记为待指派。作者在 Issue 下留言后及每日完整扫描时由自动维护静默复查，不要求贡献者留言，不扩大仓库权限。
 
 1. **取证与审查**：用 `review-pr` 的 `pr_review_api.py collect` 收集线程与 CI，核对同一 head/base 快照的准确 diff 并配合 `review` 审查；推送更新、授权审查或复审后按[审查线程处理](references/outreach.md#审查线程处理)逐条核实并回读。
 2. **验证与隔离**：按[信任矩阵](references/tasks-and-verification.md#信任矩阵)选择环境并记录验证结果及缺项。

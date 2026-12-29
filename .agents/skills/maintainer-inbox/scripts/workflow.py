@@ -255,6 +255,11 @@ def patrol(db, req):
     unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
     if (blocked or unsynced) and req.get("completed") is True:
         req = dict(req, completed=False)
+    assignments = []
+    if (req.get("completed") is True and policy.trigger() in ("auto", "webhook")
+            and os.getenv("EASYDICT_MAINTENANCE") == "1"
+            and (not current.get("deliveries") or req.get("handled") == current["numbers"])):
+        assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
         kv_put(db, "lastFullDay", shanghai_day(current["started"]))
@@ -271,6 +276,7 @@ def patrol(db, req):
     kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
+                assignments=assignments,
                 issuePRs=list(issue_pr.pending(db)),
                 unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
 
@@ -350,6 +356,7 @@ def digest(db):
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 issuePRs=list(issue_pr.pending(db)),
                 issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
+                pendingAssignments=issue_pr.assignment_queue(db),
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -694,6 +701,7 @@ def status(db):
                 terminal.setdefault(n, []).extend(ids)
     return dict(mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
+                pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")

@@ -47,3 +47,42 @@ class IssuePRTests(unittest.TestCase):
         self.assertEqual(issue_pr.transition(merged, {}, "reference"), "reference")
         inbox.kv_put(self.db, "manualHold:2", "label")
         self.assertEqual(list(issue_pr.pending(self.db)), [])
+
+    def test_assignment_retry_only_on_author_comment_or_new_day(self):
+        row = dict(issue=2, pr=11, login="alice", active=True, coverage="partial", assignment="ineligible")
+        inbox.kv_put(self.db, "issuePR:2:11", row)
+        self.assertEqual(issue_pr.assignment_queue(self.db), [])
+        self.assertEqual(list(issue_pr.waiting(self.db, legacy=True)), [row])
+        self.assertEqual(issue_pr.retry_assignments(self.db, enroll=[[2, 12]]), [])
+        self.assertTrue(issue_pr.due(row, self.issue, True))
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        inbox.kv_put(self.db, "issuePR:2:11", row)
+        self.assertEqual(len(issue_pr.assignment_queue(self.db)), 1)
+        self.issue["comments"].extend([
+            dict(id="other", author={"__typename": "User", "login": "bob"}),
+            dict(id="bot", author={"__typename": "Bot", "login": "alice"}),
+        ])
+        self.assertFalse(issue_pr.due(row, self.issue, True))
+        self.issue["comments"].append(dict(id="author", author={"__typename": "User", "login": "alice"}))
+        self.assertTrue(issue_pr.due(row, self.issue, False))
+        issue_pr.checkpoint(row, self.issue, issue_pr.PENDING)
+        self.issue["comments"][-1]["body"] = "edited"
+        self.assertFalse(issue_pr.due(row, self.issue, False))
+        row["assignmentChecked"] = "2000-01-01"
+        self.assertTrue(issue_pr.due(row, self.issue, True))
+        self.assertFalse(issue_pr.due(row, self.issue, False))
+        for status in ("manual", "keep", "add"):
+            issue_pr.checkpoint(row, self.issue, status)
+            inbox.kv_put(self.db, "issuePR:2:11", row)
+            self.assertEqual(issue_pr.assignment_queue(self.db), [])
+
+    def test_assignment_wait_ends_when_link_or_issue_ends(self):
+        row = dict(issue=2, pr=11, login="alice", active=True, coverage="direct", assignment=issue_pr.PENDING)
+        inbox.kv_put(self.db, "issuePR:2:11", row)
+        self.assertEqual(len(issue_pr.assignment_queue(self.db)), 1)
+        for pr in (dict(self.pr, body=""), dict(self.pr, state="MERGED"), dict(self.pr, state="CLOSED")):
+            inbox._upsert_item(self.db, pr)
+            self.assertEqual(issue_pr.assignment_queue(self.db), [])
+        inbox._upsert_item(self.db, self.pr)
+        inbox._upsert_item(self.db, dict(self.issue, state="CLOSED"))
+        self.assertEqual(issue_pr.assignment_queue(self.db), [])
