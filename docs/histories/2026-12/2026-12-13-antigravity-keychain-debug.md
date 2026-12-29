@@ -1,27 +1,20 @@
-## 2026-12-13 | 任务：排查 Xcode 调试时 Antigravity CLI 认证失败
+## 2026-12-13 | 任务：Antigravity 的目录隔离与钥匙串登录
 
-- **Links:** [Antigravity CLI 接入记录](2026-12-11-add-antigravity-cli-service.md)
+- **Links:** [12-11 目录隔离](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-11-add-antigravity-cli-service.md)、
+  [12-13 登录对照](https://github.com/tisfeng/Easydict/blob/3c955a495cd4c0a99aab3506cbf01c6ed3ff73f3/docs/histories/2026-12/2026-12-13-antigravity-keychain-debug.md)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.2 / agy 1.5.30`
 
 ### 目标
 
-终端能正常使用 `agy`，从 Xcode 运行的 Easydict 却提示未登录。保留内存调试和 ACP 目录隔离，让模型列表和翻译都能复用钥匙串登录态。
+在终端能使用 agy，从 Xcode 启动应用后却无法建立已认证会话。需要区分目录隔离与调试环境的影响。
 
 ### 关键决策与变更
 
-- ACP 日志在 `session/new` 阶段报告读取钥匙串失败，解析错误为 `invalid character 's' looking for beginning of value`，静默登录失败后返回 `-32000`。
-- Xcode 的 `MallocStackLogging=lite` 会让 macOS 的 `security` 在标准错误中额外输出以 `security(` 开头的诊断信息。对照实验确认该变量触发故障，未直接验证 CLI 内部如何合并输出。
-- 在 `AntigravityCLI.resolveEnvironment()` 合并环境后只移除该变量。Easydict 事后过滤标准错误无法补救 CLI 内部已经失败的认证。
+- 初次接入时沿用真实 HOME 会启动全局 MCP 子进程并写入用户历史。使用临时 gemini 目录隔离会话，保留系统钥匙串访问。
+- ACP 在 session/new 读取钥匙串时报告 JSON 首字符异常，静默登录返回 -32000。对照发现 MallocStackLogging=lite 会使 security 在标准错误额外输出诊断。
+- 只从合并后的 agy 子进程环境移除该变量。应用收到错误后再过滤日志已经太晚，不能据此推断 CLI 内部如何合并输出。
 
 ### 验证
 
-保持相同 ACP 参数，每轮使用新的进程和独立的 `--gemini-dir`。
-
-| MallocStackLogging | session/new |
-| --- | --- |
-| lite | -32000，未认证 |
-| 未设置 | 钥匙串认证成功，创建会话 |
-| lite | 再次返回 -32000 |
-
-- Antigravity 的 5 项离线测试和 2 项本机真实测试通过，项目构建警告为 0。
-- 恢复 Xcode 调试会话后，确认父进程仍保留 `lite`，ACP 子进程没有该变量。查询窗口中 Antigravity 将“曾经沧海难为水”译为“Once you have seen the great sea, no other water can compare.”
+初测全局配置拉起 6 个子进程，峰值 344 MB RSS。使用临时目录后只剩 1 个进程，约 203 MB RSS，未留下对话历史。另行验证模型列表和翻译。
+早期固定空闲时限后由[统一会话设置](2026-12-16-cli-session-lifetime.md)取代。
