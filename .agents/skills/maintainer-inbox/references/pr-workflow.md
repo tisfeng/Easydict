@@ -39,15 +39,17 @@
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
   - <a id="纯分支同步"></a>监听器收到 `dev` 推送或同步冷却到期时，用本机维护者身份对已准入或维护者自己的开放非草稿 PR 执行 [Update branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch)，锁定 `expected_head_sha`。允许等待产品决定或评审时同步。须仅落后、无冲突、CI 成功、快照一致、可写且未暂停，跳过在途任务、作者修改等待和待界面验证。Agent 常规同步仍限合并阶段和已核实的修复前置步骤。非 P0 同步冷却 2 小时，同一补丁连续两次同步后，第三次由 Bot 等到前两次中较早一次满 24 小时再自动重查。不得因此转人工或短轮询。结果不明用 `check-branch` 对账。
-  - 仅在维护者调用后核实 GitHub 签名、提交者、双亲、版本与讨论内容，才静默接收同步及正常 CI 回调。保留原有人工决定待办，不为同步本身派复审。新提交、反馈、失败检查或冲突变化按常规流程处理。后台同步记录不能作为验证、批准或合并依据。
+  - 监听器和手动 Update branch 共用同一判定。核实 GitHub 签名、提交者、双亲、版本与讨论内容后，正常 CI、Codex 评审进度和无问题的完成摘要、机器人翻译均在本地处理。同批其他任务照常推进。新提交、人工反馈、新发现、失败检查或冲突变化按常规流程处理。
+  - 保留原有人工待办。已通过复审的纯同步不触发定时催办或重复复审。其他事件或每日扫描看到 `verify_sync` 时只核对基线影响，按下方验证规则复用原独立对话。仅在影响实际行为或缺少证据时补验，不重新派整单。同步记录不代表验证、批准或合并授权。
   - **区分作者改动与基线更新**。只按 PR 自身改动的行为、范围、风险判断复杂度。纯同步不计入作者提交数、改动量、返工或复杂度，不扣分、不升级人工、不重复邀审。保留原评分和场景证据，实际权限、安全、产品决策等独立门禁仍有效。
   - **核对来源**。记录 PR 返回的 base 和 dev 实际 tip。扫描的 recheck 查看 `compare`、`scope`。缺对象先 fetch，使用完整对象在可信工作树运行 `python3 -B "$DEV/.agents/skills/maintainer-inbox/scripts/pr_review.py" OLD_HEAD OLD_BASE HEAD BASE`。同一 head 或沿第一父链逐次合入 dev 且每次结果树与 Git 干净自动合并完全一致才可复用。文件哈希、行号随基线变化不算作者修改。作者提交、冲突改写、历史不明或仍缺对象走 `review`。
   - **按影响复验**。`incremental` 确认指南或维护改动无关后复用。`impact_review` 核对基线差异、调用链、依赖、权限、构建与 CI，只补受影响或未验场景。仅 tip 前进时也检查实际 tip 的增量。记录 `reuse` 的原 head/base、原始结果、差异、影响依据与新增验证，不冒充新实测。由原独立对话确认后重新 finish，核对当前线程、CI、授权、署名和 gate。不得移植旧批准。
 - **继续处理待验证的冲突**：
   - 每轮核对 `status.conflictReady`，优先可实测项，同组最早积压优先。复用 `developmentThread` 前核实绑定，不用独立复审对话开发。刷新 head 和 dev tip，重跑 `conflict-plan`，按[信任矩阵](tasks-and-verification.md#信任矩阵)重评旧限制。
-  - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原有的任务分配入口。明确待人工决定或禁止自动处理的项只私下说明，不分配任务或推送。未到期或静默时不操作前台，不为同一阻塞重复分配任务。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
+  - `uiDeferredUntil` 只推迟前台实测。对仍可推进的后台冲突工作，独立 PR 用 `reserve` 传 `role:"development"`、`purpose:"conflict"` 和本轮 `head`、`base`。关联 Issue 沿用原有的任务分配入口。禁止自动处理的项只私下说明，不分配任务或推送。未到期或静默时不操作前台，不为同一阻塞重复分配任务。普通时段有空位时至少推进一个到期项，无可推进项则记录缺项与复查时间。
   - 按冲突改动确定必验范围。独立于冲突的整个 PR 的 UI 待办不阻塞已验证的普通合并补丁，推送后用新 head 更新待办。影响 UI 的冲突必须实测，复杂移植沿用完整门禁。已解决但尚待实测时，在 `ui-pending` 附 `conflictTree`（冻结树完整 SHA）和 `base`（dev tip），写清已验与剩余步骤。登记候选保留同一 head 未到期的前台冷却；确认原阻塞消失时先单独重评。候选记录仅供提醒，不能代替复审、推送或合并凭证。
 - **冲突修复（标准 Git Merge + 保护边界 + CAS 推送）**：
+  - 等待产品决定不阻止处理冲突。对所有已准入的冲突 PR（含无 UI 待办的项），能同时保留双方行为时照常分配、验证并推送。保留原产品待办和 `needs decision`，按新 head 同步记录，不重复邀审、不自动合并。若解决冲突本身必须选择产品方案，私下说明具体取舍，等待决定后再继续，不重复派发。
   - 收件箱及派发的独立开发对话拥有常设授权，可在验证与独立复审通过后普通推送至原 PR 非默认分支（含允许维护者修改的 fork）。
   - 先在独立任务工作树拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
   - 冻结候选树（`git write-tree`），按[信任矩阵](tasks-and-verification.md#信任矩阵)先审查候选，再完成构建、测试与独立只读审查，随后传 `preview-conflict`（附 `credits`/`members`）核对变更清单，确认无误后传 `resolve-conflict`（`approved:true` 及 `riskReason`/`validation`/`independentReview`），由脚本执行带 CAS 校验的普通推送并核对远端提交的两个父提交，确认本地清理完成。

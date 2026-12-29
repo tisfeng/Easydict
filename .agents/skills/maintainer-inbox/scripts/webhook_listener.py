@@ -45,7 +45,7 @@ MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对�
            "逐一处理 prInvitations，确认邀请结果后重新读取队列，更新交接标签，按规则清理实测队列，直到没有可执行项。"
            "核对预览后用 approved 执行并确认结果。结果不明时先查实际状态。人工分工 ack 不能代替授权。"
            "分配任务时传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
-           "按 PR 流程处理 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，若有新的交付阻塞，在本对话私下说明原因并给出建议。"
+           "按 PR 流程处理所有冲突（含 conflictReady），UI 延期仅限制前台。等待产品决定不阻止独立的冲突修复，保留待办，不自动合并。核对 conflictAlerts，若有新的交付阻塞，在本对话私下说明原因并给出建议。"
            "汇报时用自然中文说明具体问题、处理结果和下一步，保留常用专业术语。无待办时静默结束。")
 
 
@@ -93,11 +93,9 @@ def batch(rows):
             if row["event"] != "ping":
                 numbers.add(n)
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
-    branch_events = all(row["event"] in ("pull_request", "check_suite", "push")
-                        and (row["numbers"] == [0] if row["event"] == "push" else 0 not in row["numbers"])
-                        for row in rows)
+    events = {n: sorted({row["event"] for row in rows if n in row["numbers"]}) for n in numbers}
     return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes,
-                branchEvents=branch_events)
+                events={str(n): kinds for n, kinds in events.items()})
 
 
 def allowed(config, now):
@@ -144,6 +142,8 @@ def follow_due(db, now, fallback=1800):
         if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
             continue
         record = json.loads(raw)
+        if record.get("stage") == "merge" and branch_sync.sync_progress(db, item) == "verify_sync":
+            continue  # The next independent patrol checks the new base before merging.
         next_check = record.get("nextCheck")
         if next_check is not None:
             if next_check <= now:
@@ -286,7 +286,7 @@ def dispatch(config):
             kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
         retry = kv_get(db, "syncAfter")
         if not pending and retry and now >= retry:
-            if not handle_branches(db, config, dict(numbers=[], pushes=True, branchEvents=True)):
+            if not handle_branches(db, config, dict(numbers=[], pushes=True)):
                 kv_put(db, "syncAfter", now + WAKE_RESERVATION)
                 kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
             return None

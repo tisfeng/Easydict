@@ -11,7 +11,7 @@ import repair
 
 import inbox as core
 import policy
-from branch_sync import FIELDS, base_tip, blocked, cooldown_until, save, update
+from branch_sync import FIELDS, accept_echo, base_tip, baseline, blocked, cooldown_until, save, signed_update, update
 from maintenance_time import manual_trigger
 
 
@@ -142,8 +142,13 @@ def verify(db, record):
         core.kv_put(db, "creditPending:" + new, record)
         save(db, record)
         return verify_credits(db, record)
-    return save(db, dict(record, status="updated" if exact else "changed",
-                         newHead=new, parents=parents, verifiedAt=core.now_iso()))
+    if record.get("discussion") and (not exact or not signed_update(commit)):
+        record.pop("discussion")
+    result = save(db, dict(record, status="updated" if exact else "changed",
+                           newHead=new, parents=parents, verifiedAt=core.now_iso()))
+    if result.get("discussion"):
+        accept_echo(db, item)
+    return result
 
 
 def verify_credits(db, record):
@@ -342,6 +347,8 @@ def run(db, n, req):
                 or (directed and core.restriction(db, live, operation))
                 or (not directed and core.mechanical_only(db, live) != mechanical)):
             raise ValueError("PR changed before push")
+    if not resolving and not repairing:
+        record.update(baseline(db, core.get_item(db, n)))
     save(db, record)
     try:
         if resolving or repairing:

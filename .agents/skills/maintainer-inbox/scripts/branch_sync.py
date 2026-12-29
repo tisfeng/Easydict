@@ -4,6 +4,7 @@ import re
 import time
 
 import inbox as core
+import coordination as coord
 import policy
 from maintenance_time import manual_trigger, trigger
 
@@ -117,15 +118,58 @@ def ci(item):
     return (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
 
 
-def discussion(item):
-    # Only the revision, timestamps and CI may change in a silent sync.
-    return core.discussion_version(dict(item, headRefOid=None, baseRefOid=None, commits=None))
+def discussion(item, original):
+    heads = (original, item["headRefOid"])
+    comments = [c for c in item["comments"] if not coord.routine_summary(c, heads)]
+    return core.discussion_version(dict(item, comments=comments, headRefOid=None, baseRefOid=None, commits=None))
+
+
+def signed_update(commit):
+    return ((commit.get("committer") or {}).get("login") == "web-flow"
+            and (commit.get("author") or {}).get("login") == "tisfeng"
+            and commit["commit"]["verification"]["verified"] is True)
+
+
+def baseline(db, item):
+    """Carry a prior decision only across consecutive verified updates, never an author edit."""
+    n = item["number"]
+    signal = core.pr_signal(item)
+    origin = dict(head=item["headRefOid"], base=item["baseRefOid"], signal=signal)
+    if echo(db, item):
+        wait = core.kv_get(db, f"waiting:{n}") or {}
+        if signal not in (wait.get("signal"), core.review_evidence(db, n).get("signal")):
+            origin = core.kv_get(db, f"branch:{n}").get("origin", origin)
+    return dict(discussion=discussion(item, item["headRefOid"]), origin=origin)
+
+
+def sync_progress(db, item):
+    if not echo(db, item) or core.ui_blocked(db, item):
+        return None
+    n = item["number"]
+    origin = core.kv_get(db, f"branch:{n}").get("origin")
+    if not origin:
+        return None
+    wait = core.kv_get(db, f"waiting:{n}") or {}
+    if wait.get("state") == "shown" or wait.get("stage") == "manual":
+        # A maintainer can reconfirm the same wait after the branch has synced.
+        return "check_handoff" if wait.get("signal") in (origin["signal"], core.pr_signal(item)) else None
+    if wait and wait.get("signal") != origin["signal"]:
+        return None
+    task = core.kv_get(db, f"task:{n}") or {}
+    evidence = core.review_evidence(db, n)
+    if (task.get("result") == "pass" and task.get("step") == "finish"
+            and task.get("thread") and task["thread"] == evidence.get("independent_review")
+            and (task.get("head"), task.get("base")) == (origin["head"], origin["base"])
+            and all(evidence.get(k) == v for k, v in origin.items())):
+        return "verify_sync"
 
 
 def echo(db, item):
     record = core.kv_get(db, f"branch:{item['number']}") or {}
-    return (record.get("status") == "updated" and record.get("newHead") == item["headRefOid"]
-            and record.get("base") == item["baseRefOid"] and record.get("discussion") == discussion(item)
+    return (record.get("status") == "updated" and bool(record.get("discussion")) and item["state"] == "OPEN"
+            and record.get("newHead") == item["headRefOid"] and record.get("base") == item["baseRefOid"]
+            and record["discussion"] == discussion(item, record["head"])
+            and coord.codex_summary(item) not in ("findings", "failed", "inspect")
             and ci(item) in (None, "EXPECTED", "PENDING", "SUCCESS"))
 
 
@@ -168,9 +212,8 @@ def sync_one(db, row, authorize):
     head, base = row["headRefOid"], base_tip(row)
     if not all(re.fullmatch("[a-f0-9]{40}", oid or "") for oid in (head, base)) or not authorize():
         return False
-    wait = core.kv_get(db, f"waiting:{n}") or {}
-    prior = wait.get("signal") if unchanged_wait(db, old, wait) else core.pr_signal(old)
-    record = save(db, dict(number=n, head=head, base=base, at=core.now_iso(), status="pending"))
+    record = save(db, dict(number=n, head=head, base=base, at=core.now_iso(), status="pending",
+                           **baseline(db, old)))
     try:
         update(head, n)
     except core.ApiError as exc:
@@ -188,30 +231,23 @@ def sync_one(db, row, authorize):
         return False  # Leave the pending receipt for reconciliation, never retry the PUT.
     commit = core.api(f"repos/{core.REPO}/commits/{new}")
     parents = [p["sha"] for p in commit["parents"]]
-    if (parents != [head, base] or (commit.get("committer") or {}).get("login") != "web-flow"
-            or (commit.get("author") or {}).get("login") != "tisfeng"
-            or commit["commit"]["verification"]["verified"] is not True):
+    if parents != [head, base] or not signed_update(commit):
         save(db, dict(record, status="changed", newHead=new, parents=parents))
         return False
-    save(db, dict(record, status="updated", newHead=new, parents=parents,
-                  verifiedAt=core.now_iso(), discussion=discussion(old), priorSignal=prior,
-                  syncedAt=current["updatedAt"]))
+    save(db, dict(record, status="updated", newHead=new, parents=parents, verifiedAt=core.now_iso()))
     return accept_echo(db, current)
 
 
 def accept_echo(db, item):
-    record = core.kv_get(db, f"branch:{item['number']}") or {}
-    if (not echo(db, item) or item["updatedAt"] != record.get("syncedAt")
-            or core.kv_get(db, f"uiPending:{item['number']}")):
+    if not echo(db, item) or core.kv_get(db, f"uiPending:{item['number']}"):
         return False
     # Refresh the cached snapshot without waking the review queue or changing approvals.
     core.store_item(db, item, core.now_iso())
+    key = f"codex:{item['number']}"
+    clock = coord.clock_for(item, core.kv_get(db, key), time.time())
+    if clock:
+        core.kv_put(db, key, dict(clock, waiting=False))
     return True
-
-
-def unchanged_wait(db, item, wait):
-    record = core.kv_get(db, f"branch:{item['number']}") or {}
-    return (wait.get("signal") and wait["signal"] == record.get("priorSignal") and echo(db, item))
 
 
 def scan(db, authorize, exclude=()):
@@ -236,19 +272,24 @@ def scan(db, authorize, exclude=()):
 def handle(db, event, authorize):
     if trigger() != "webhook" or event.get("wake"):
         return False
-    numbers = event["numbers"]
-    quiet = event.get("branchEvents") and all(
-        (core.kv_get(db, f"branch:{n}") or {}).get("discussion") for n in numbers)
-    if not quiet and not event.get("pushes"):
-        return False
-    if core.api("user")["login"] != "tisfeng":
-        return False
-    exclude = set(numbers)
-    if quiet:
-        for n in numbers:
-            if accept_echo(db, next(core.fetch("pullRequest", n))):
-                exclude.remove(n)
-        quiet = not exclude
+    events = event.get("events", {})
+    exclude = set(event["numbers"])
+    for n in event["numbers"]:
+        kinds = set(events.get(str(n), []))
+        # A suite can list pull requests in forks using this branch. A known
+        # Issue number in this repository cannot be a local PR.
+        if kinds == {"check_suite"} and (core.get_item(db, n) or {}).get("kind") == "issue":
+            exclude.remove(n)
+        elif (kinds and kinds <= {"pull_request", "check_suite", "issue_comment"}
+              and (core.kv_get(db, f"branch:{n}") or {}).get("discussion")
+              and accept_echo(db, next(core.fetch("pullRequest", n)))):
+            exclude.remove(n)
+    quiet = not exclude and (not event.get("scan") or events.get("0") == ["push"])
     if event.get("pushes"):
+        if core.api("user")["login"] != "tisfeng":
+            return False
         quiet = scan(db, authorize, exclude) and quiet
+    # Keep every delivery ID for the final acknowledgement, but only dispatch
+    # the numbers that still need attention in a mixed batch.
+    event["numbers"] = sorted(exclude)
     return quiet

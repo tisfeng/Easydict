@@ -446,9 +446,16 @@ def next_action(db, pr, branch=None, *, unknown=False):
             return (state, "author" if state in ("protected", "no_permission") else "bot")
         if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
             return "refresh", "bot"
-    if wait and wait["signal"] != core.pr_signal(pr):
-        if not short and not wake and state == "shown" and branch_sync.unchanged_wait(db, pr, wait):
+    if not short or short.get("stage") == "merge":
+        progress = branch_sync.sync_progress(db, pr)
+        if progress == "check_handoff" and not short:
             return "check_handoff", "maintainer"
+        if progress == "verify_sync":
+            ci = branch_sync.ci(pr)
+            if ci != "SUCCESS":
+                return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
+            return "verify_sync", "bot"
+    if wait and wait["signal"] != core.pr_signal(pr):
         return "recheck", "bot"
     if pending := kv_get(db, f"uiPending:{n}"):
         if core.author_blocked(db, pr):
@@ -609,7 +616,7 @@ def audit(db):
                      developmentThread=development.get("thread"))
         if not due:
             entry["uiDeferredUntil"] = verification["retryAfter"]
-        if not manual:
+        if not manual or "needs decision" in core.classification(item)[0]:
             ready.append(entry)
         # Recommend delivery blockers immediately, independently of the 24h inventory report.
         current = verification.get("head") == row["head"]
@@ -727,7 +734,7 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
-        if action == "recheck":
+        if action in ("recheck", "verify_sync"):
             ev = pr_review.evidence(db, n)
             if ev.get("head") and ev.get("base"):
                 result[n]["compare"] = [ev["head"], ev["base"], item["headRefOid"], item["baseRefOid"]]
@@ -1126,14 +1133,14 @@ def task(db, req, number):
         old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
         pending = kv_get(db, f"uiPending:{number}")
-        if pending and not directed and not repair and core.verification_needs_decision(item, core.latest_decision(db, number)):
-            raise policy.Blocked("Awaiting maintainer decision")
-        if pending and not directed and not repair and not core.retry_due(pending):
+        if pending and not directed and not repair and (
+                core.verification_needs_decision(item, core.latest_decision(db, number)) or not core.retry_due(pending)):
             # Do not let a background reservation consume a UI slot or clear the retry.
             if not (developing and req.get("purpose") == "conflict"
                     and any(row["number"] == number and row["head"] == req.get("head")
                             and row["base"] == req.get("base") for row in audit(db)["conflictReady"])):
-                raise policy.Blocked("Verification retry not due")
+                raise policy.Blocked("Verification retry not due" if not core.retry_due(pending)
+                                     else "Awaiting maintainer decision")
         elif patrol_record and pending and not directed:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])

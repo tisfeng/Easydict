@@ -1023,6 +1023,10 @@ def review_label_echo(db, old, item, fields):
 
 def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
+    if fetched and item["kind"] == "pullRequest":
+        import branch_sync
+        if branch_sync.accept_echo(db, item):
+            return False
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")
@@ -1146,6 +1150,11 @@ def sync_numbers(db, numbers, *, all_holds=False):
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
     return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
+
+
+def review_evidence(db, n):
+    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (n,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
 
 
 def evidence_members(evidence):

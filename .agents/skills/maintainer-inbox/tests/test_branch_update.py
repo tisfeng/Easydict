@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import unittest
@@ -53,17 +54,24 @@ class BranchUpdateTests(unittest.TestCase):
             api.assert_any_call(f"repos/{inbox.REPO}/pulls/1/update-branch",
                                 {"expected_head_sha": self.head}, method="PUT")
         self.assertEqual(workflow.next_action(self.db, merged), ("check_handoff", "maintainer"))
+        inbox.kv_put(self.db, "invitation:1", dict(status="done", head=self.head))
+        inbox.kv_put(self.db, "waiting:1", dict(state="shown", signal=inbox.pr_signal(merged)))
+        self.assertEqual(workflow.next_action(self.db, merged), ("check_handoff", "maintainer"))
         self.assertFalse(branch_sync.candidate(self.db, dict(merged, maintainerCanModify=False), merged))
         for changed in (dict(merged, headRefOid="4" * 40), dict(merged, body="edited"),
                         dict(merged, comments=[dict(body="new feedback", author=dict(login="alice"))]),
                         dict(merged, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="FAILURE")))]))):
             self.assertFalse(branch_sync.accept_echo(self.db, changed))
-            self.assertEqual(workflow.next_action(self.db, changed)[0], "recheck")
+            action = workflow.next_action(self.db, changed)[0]
+            if changed["headRefOid"] != self.new:
+                self.assertEqual(action, "await-codex")
+            else:
+                self.assertEqual(action, "recheck")
         for kind in ("pull_request", "check_suite", "issue_comment"):
             event = listener.batch([dict(event=kind, numbers=[1], id=str(listener.uuid4()))])
             with patch.object(inbox, "fetch", return_value=iter([merged])), \
                     patch.object(inbox, "api", return_value=dict(login="tisfeng")):
-                self.assertEqual(branch_sync.handle(self.db, event, lambda: True), kind != "issue_comment")
+                self.assertTrue(branch_sync.handle(self.db, event, lambda: True))
         event = listener.batch([dict(event=kind, numbers=nums, id=str(listener.uuid4()))
                                 for kind, nums in (("push", [0]), ("check_suite", [1]))])
         behind = dict(merged, baseRef=dict(target=dict(oid="5" * 40)))
@@ -72,6 +80,63 @@ class BranchUpdateTests(unittest.TestCase):
                 patch.object(inbox, "api", return_value=dict(login="tisfeng")):
             self.assertTrue(branch_sync.handle(self.db, event, lambda: True))
             self.assertGreater(inbox.kv_get(self.db, "syncAfter"), branch_sync.time.time())
+
+    def test_sync_callbacks_do_not_requeue_review_or_hide_feedback(self):
+        def summary(head, status, findings):
+            review = dict(commit_sha=head, status=status, has_any_findings=findings,
+                          has_unresolved_findings=findings)
+            return dict(author=dict(login="chatgpt-codex-connector", __typename="Bot"),
+                        body="<!-- codex-review-state:v1 " + json.dumps(dict(code_review=review)) + " -->")
+
+        old = dict(self.pr, comments=[summary(self.head, "completed", False)])
+        inbox._upsert_item(self.db, old)
+        evidence = workflow.pr_review.evidence(self.db, 1)
+        inbox.record(self.db, "evidence", [dict(evidence, version=inbox.discussion_version(old))])
+        branch_sync.save(self.db, dict(number=1, head=self.head, base=self.base, newHead=self.new,
+                                       status="updated", **branch_sync.baseline(self.db, old)))
+        inbox.kv_put(self.db, "follow:1", dict(stage="merge", nextCheck=1))
+        inbox.kv_put(self.db, "codex:1", dict(head=self.new, waiting=True, deadline=1))
+        translation = dict(author=dict(login="github-actions", __typename="Bot"),
+                           body="<!-- issues-translate-action:issue-comment:123:abc -->")
+        for state, findings in (("running", None), ("completed", False)):
+            item = dict(old, headRefOid=self.new, updatedAt="2026-12-29T12:53:37Z",
+                        comments=[summary(self.new, state, findings), translation])
+            event = listener.batch([dict(id=str(listener.uuid4()), event=kind, numbers=[1])
+                                    for kind in ("pull_request", "issue_comment", "check_suite")])
+            with patch.object(inbox, "fetch", return_value=iter([item])):
+                self.assertTrue(branch_sync.handle(self.db, event, lambda: True))
+            self.assertFalse(listener.due(self.db, branch_sync.time.time()))
+            self.assertFalse(inbox._upsert_item(self.db, item, fetched=True))
+        self.assertEqual(workflow.next_action(self.db, item)[0], "verify_sync")
+        self.assertEqual(workflow.next_action(self.db, dict(item, commits={}))[0], "check_ci")
+        self.assertFalse(workflow.reviewer_invites.accepted(item, inbox.kv_get(self.db, "task:1"),
+                                                          workflow.pr_review.evidence(self.db, 1)))
+        for note in (summary(self.new, "completed", True), summary(self.new, "failed", None),
+                     dict(translation, author=dict(login="github-actions", __typename="User")),
+                     dict(summary(self.new, "completed", False), author=dict(login="alice", __typename="User"))):
+            self.assertFalse(branch_sync.accept_echo(self.db, dict(item, comments=[note])))
+        inbox._upsert_item(self.db, make_item(2))
+        mixed = listener.batch([dict(id=str(listener.uuid4()), event=kind, numbers=[n])
+                                for kind, n in (("issue_comment", 1), ("issue_comment", 2))])
+        with patch.object(inbox, "fetch", return_value=iter([item])):
+            self.assertFalse(branch_sync.handle(self.db, mixed, lambda: True))
+        self.assertEqual(mixed["numbers"], [2])
+        self.assertEqual(len(mixed["ids"]), 2)
+
+    def test_only_verified_sync_chain_can_keep_the_original_review(self):
+        def merge(old, head):
+            branch_sync.save(self.db, dict(number=1, head=old["headRefOid"], base=self.base, newHead=head,
+                                           status="updated", **branch_sync.baseline(self.db, old)))
+            return dict(old, headRefOid=head)
+
+        first = merge(self.pr, self.new)
+        second = merge(first, "4" * 40)
+        self.assertEqual(workflow.next_action(self.db, second)[0], "verify_sync")
+        edited = merge(dict(second, headRefOid="5" * 40), "6" * 40)
+        self.assertEqual(workflow.next_action(self.db, edited)[0], "recheck")
+        inbox.kv_put(self.db, "waiting:1", dict(state="shown", signal=inbox.pr_signal(edited)))
+        feedback = dict(edited, comments=[dict(body="please change this", author=dict(login="alice"))])
+        self.assertEqual(workflow.next_action(self.db, merge(feedback, "7" * 40))[0], "recheck")
 
     def test_listener_never_replays_uncertain_update_or_ignores_cooldown(self):
         self.pr["labels"] = [dict(name=inbox.ADMITTED)]
