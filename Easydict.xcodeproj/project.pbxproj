@@ -16,6 +16,7 @@
 		030732CD2F24862A0001382A /* OCRTestSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732C02F24862A0001382A /* OCRTestSample.swift */; };
 		030732D02F24862A0001382A /* OCRImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732C72F24862A0001382A /* OCRImageTests.swift */; };
 		030732D72F24862A0001382A /* OCRQRCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732D62F24862A0001382A /* OCRQRCodeTests.swift */; };
+		C25AFD2E06F44A60A75A10BC /* VisionOCRFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17EAE350C634657B5D67750 /* VisionOCRFallbackTests.swift */; };
 		030D61252CD9B906000DF298 /* AcknowledgementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030D61242CD9B905000DF298 /* AcknowledgementsView.swift */; };
 		030D612E2CD9BBC3000DF298 /* Package.resolved in Resources */ = {isa = PBXBuildFile; fileRef = 030D612D2CD9BBC3000DF298 /* Package.resolved */; };
 		031153412EDB0BA20083521F /* StringCommentHandlingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0311533C2EDB0BA20083521F /* StringCommentHandlingTests.swift */; };
@@ -650,6 +651,7 @@
 		030732C02F24862A0001382A /* OCRTestSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTestSample.swift; sourceTree = "<group>"; };
 		030732C72F24862A0001382A /* OCRImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRImageTests.swift; sourceTree = "<group>"; };
 		030732D62F24862A0001382A /* OCRQRCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRQRCodeTests.swift; sourceTree = "<group>"; };
+		F17EAE350C634657B5D67750 /* VisionOCRFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionOCRFallbackTests.swift; sourceTree = "<group>"; };
 		030D61242CD9B905000DF298 /* AcknowledgementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		030D612D2CD9BBC3000DF298 /* Package.resolved */ = {isa = PBXFileReference; lastKnownFileType = text; name = Package.resolved; path = Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; sourceTree = SOURCE_ROOT; };
 		0311533B2EDB0BA20083521F /* StringCodeSplittingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringCodeSplittingTests.swift; sourceTree = "<group>"; };
@@ -1332,6 +1334,7 @@
 				030732C72F24862A0001382A /* OCRImageTests.swift */,
 				FA7DA25421B24C3893732408 /* OCRTextProcessorTests.swift */,
 				030732D62F24862A0001382A /* OCRQRCodeTests.swift */,
+				F17EAE350C634657B5D67750 /* VisionOCRFallbackTests.swift */,
 				ABDD6BB67A5A4D4786F78427 /* OCRStreamingTests.swift */,
 				0166A3BEE8AAEEC2E92E47C3 /* OCRTranslationRoutingTests.swift */,
 				17AE7AD5399D75282830A203 /* OCRTranslationProgressTests.swift */,
@@ -3522,6 +3525,7 @@
 				A0A000010000000000000004 /* TokenHubServiceTests.swift in Sources */,
 				A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */,
 				030732D72F24862A0001382A /* OCRQRCodeTests.swift in Sources */,
+				C25AFD2E06F44A60A75A10BC /* VisionOCRFallbackTests.swift in Sources */,
 				1C647D712E6F41BEAF443672 /* DeepSeekFormulaImageTests.swift in Sources */,
 				1460E92BF8B9455E95020DA2 /* OCRStreamingTests.swift in Sources */,
 				E538A63BD59F002B7011A890 /* OCRTranslationRoutingTests.swift in Sources */,
