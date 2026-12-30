@@ -43,7 +43,7 @@ MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对�
            "同步后先读 references/pr-workflow.md 第 1 节。同一评论交办开发并邀请协作时，先登记 deliver-pr 再处理邀请。"
            "执行 flow pr-admission（传本轮 id）。"
            "同步后、每完成一项和结束前执行 flow owner-check（传本轮 id）。明确交办时按规则登记 ownerGoal，同步 ownerLabelChanges。"
-           "优先处理 ownerPriority 的新意见并恢复可执行的交办任务，含 verifyFirst 实测，再处理 P0 和其他事项。标签不授权。"
+           "优先处理 ownerPriority 的新意见并恢复可执行的交办任务，含 verifyFirst 实测，再处理 P0 和其他事项。标签不授权。明确合并指令绑定原提交并核验条件。dev 推送只评估影响，不批量追平；纯同步复用结论，不重复发评审表。"
            "核实 tisfeng 对当前提交的正式批准后默认产品与实现均通过，不再邀审或重复确认，保留其他门禁。"
            "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并确认结果。"
            "flow end 会静默复查待指派的任务。检查 assignments 的结果，资格不足时不催促、不重发通知。"
@@ -262,7 +262,7 @@ def daily_full_due(db, now):
 
 def handle_branches(db, config, event):
     try:
-        return branch_sync.handle(db, event, lambda: enabled(config))
+        return branch_sync.handle(db, event)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
             http.client.HTTPException, subprocess.SubprocessError) as exc:
         print("branch sync needs reconciliation", type(exc).__name__, flush=True)
@@ -291,17 +291,6 @@ def dispatch(config):
         pending = kv_get(db, "webhook")
         recovery = kv_get(db, "recovery")
         resume = recovery and now >= recovery.get("retry", 0)
-        # On upgrade, inherit outstanding cooldowns without writing to GitHub at startup.
-        if not db.execute("SELECT 1 FROM kv WHERE key='syncAfter'").fetchone():
-            deadlines = (branch_sync.cooldown_until(db, get_item(db, n)) for n, in db.execute(
-                "SELECT number FROM items WHERE state='OPEN' AND kind='pullRequest'"))
-            kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
-        retry = kv_get(db, "syncAfter")
-        if not pending and not resume and retry and now >= retry:
-            if not handle_branches(db, config, dict(numbers=[], pushes=True)):
-                kv_put(db, "syncAfter", now + WAKE_RESERVATION)
-                kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
-            return None
         if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
             if not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))

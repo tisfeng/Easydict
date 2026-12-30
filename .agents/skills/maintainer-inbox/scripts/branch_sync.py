@@ -1,6 +1,5 @@
-"""Shared GitHub branch policy and unattended dev synchronization."""
+"""On-demand GitHub branch updates and verified callback handling."""
 from datetime import datetime
-import re
 import time
 
 import inbox as core
@@ -79,7 +78,9 @@ def blocked(db, pr, *, repairing=False, operation=None):
         if ((issue or core.kv_get(db, f"waiting:{n}", {}).get("progress") == "pending")
                 and policy.automation_delay("issue-task" if issue else "waiting")):
             return "paused"
-    elif pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND":
+    elif (pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND"
+          and not (pr["mergeStateStatus"] == "CLEAN" and pr.get("viewerCanUpdateBranch")
+                   and operation == "update-branch")):
         return "not_behind"
     # The native Update branch action is unavailable on an up-to-date PR.
     # Editing its source requires base write access and explicit fork consent.
@@ -173,71 +174,6 @@ def echo(db, item):
             and ci(item) in (None, "EXPECTED", "PENDING", "SUCCESS"))
 
 
-def candidate(db, row, item):
-    n = row["number"]
-    labels = {label["name"] for label in item["labels"]}
-    prior = core.kv_get(db, f"branch:{n}") or {}
-    dev = core.kv_get(db, f"prDevelopment:{n}") or {}
-    wait = core.kv_get(db, f"waiting:{n}") or {}
-    return (item["headRefOid"] == row["headRefOid"] and ci(item) == "SUCCESS"
-            and (core.ADMITTED in labels or (item.get("author") or {}).get("login") == "tisfeng")
-            and not labels.intersection({core.UI_LABEL, "needs author", "needs redesign", core.CONFLICT})
-            and wait.get("state") != "author" and wait.get("progress") != "pending"
-            and not core.kv_get(db, f"uiPending:{n}")
-            and (core.kv_get(db, f"follow:{n}") or {}).get("stage") in (None, "merge")
-            and not core.development_active(dev) and "previousBinding" not in dev
-            and prior.get("status") not in ("pending", "credit-unverified")
-            and not core.restriction(db, item, "update-branch")
-            and not blocked(db, row))
-
-
-def sync_one(db, row, authorize):
-    n = row["number"]
-    old = core.get_item(db, n)
-    if not old or old["headRefOid"] != row["headRefOid"]:
-        return False
-    until = cooldown_until(db, row)
-    if until > time.time() and not blocked(db, row):
-        core.kv_put(db, "syncAfter", min(until, core.kv_get(db, "syncAfter") or until))
-        return True
-    if not candidate(db, row, old):
-        return True
-    # Do not consume an intervening label, discussion or author change.
-    live = next(core.fetch("pullRequest", n))
-    if core.fingerprint(old, True) != core.fingerprint(live, True):
-        return False
-    fresh = core.query(f"pullRequest(number:{n}){{{FIELDS}}}")["pullRequest"]
-    if fresh != row or not candidate(db, fresh, live):
-        return False
-    head, base = row["headRefOid"], base_tip(row)
-    if not all(re.fullmatch("[a-f0-9]{40}", oid or "") for oid in (head, base)) or not authorize():
-        return False
-    record = save(db, dict(number=n, head=head, base=base, at=core.now_iso(), status="pending",
-                           **baseline(db, old)))
-    try:
-        update(head, n)
-    except core.ApiError as exc:
-        if exc.status in core.DEFINITE_HTTP_REJECTIONS:
-            save(db, dict(record, status="rejected", http=exc.status))
-        return False
-    for delay in (0, 1, 2):
-        if delay:
-            time.sleep(delay)
-        current = next(core.fetch("pullRequest", n))
-        new = current["headRefOid"]
-        if new != head:
-            break
-    else:
-        return False  # Leave the pending receipt for reconciliation, never retry the PUT.
-    commit = core.api(f"repos/{core.REPO}/commits/{new}")
-    parents = [p["sha"] for p in commit["parents"]]
-    if parents != [head, base] or not signed_update(commit):
-        save(db, dict(record, status="changed", newHead=new, parents=parents))
-        return False
-    save(db, dict(record, status="updated", newHead=new, parents=parents, verifiedAt=core.now_iso()))
-    return accept_echo(db, current)
-
-
 def accept_echo(db, item):
     if not echo(db, item) or core.kv_get(db, f"uiPending:{item['number']}"):
         return False
@@ -250,26 +186,7 @@ def accept_echo(db, item):
     return True
 
 
-def scan(db, authorize, exclude=()):
-    quiet = True
-    core.kv_put(db, "syncAfter", None)
-    previous = core.kv_get(db, "branchSnapshot", {}).get("rows", {})
-    for page in core.open_pages("pullRequest", FIELDS, 50):
-        for row in page:
-            if row["baseRefName"] != "dev" or row["isDraft"]:
-                continue
-            before = previous.get(str(row["number"]), {})
-            if (row["mergeable"] not in ("MERGEABLE", "CONFLICTING")
-                    or row["mergeStateStatus"] == "UNKNOWN"
-                    or (before.get("mergeable") == "CONFLICTING") != (row["mergeable"] == "CONFLICTING")):
-                quiet = False
-            elif (row["mergeStateStatus"] == "BEHIND" and row["number"] not in exclude
-                  and not sync_one(db, row, authorize)):
-                quiet = False
-    return quiet
-
-
-def handle(db, event, authorize):
+def handle(db, event):
     if trigger() != "webhook" or event.get("wake"):
         return False
     events = event.get("events", {})
@@ -284,11 +201,7 @@ def handle(db, event, authorize):
               and (core.kv_get(db, f"branch:{n}") or {}).get("discussion")
               and accept_echo(db, next(core.fetch("pullRequest", n)))):
             exclude.remove(n)
-    quiet = not exclude and (not event.get("scan") or events.get("0") == ["push"])
-    if event.get("pushes"):
-        if core.api("user")["login"] != "tisfeng":
-            return False
-        quiet = scan(db, authorize, exclude) and quiet
+    quiet = not exclude and not event.get("scan") and not event.get("pushes")
     # Keep every delivery ID for the final acknowledgement, but only dispatch
     # the numbers that still need attention in a mixed batch.
     event["numbers"] = sorted(exclude)

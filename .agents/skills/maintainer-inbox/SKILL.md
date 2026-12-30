@@ -90,7 +90,7 @@ PR 准入、关联变化、关闭、重开和合并后，按[关联进展](refer
 人工调整负责人优先。等待期间换人、增减或清空均停止该关联的自动补指派，普通发言不影响维护。仅作者新增评论、完整扫描或退避到期时按[静默补指派](references/pr-workflow.md#静默补指派)复查，写入不明先核对实际结果，不催促、不扩大权限。
 
 1. **取证与审查**：用 `review-pr` 的 `pr_review_api.py collect` 收集线程与 CI，核对同一 head/base 快照的准确 diff 并配合 `review` 审查；推送更新、授权审查或复审后按[审查线程处理](references/outreach.md#审查线程处理)逐条处理并确认结果。
-2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，不因 dev 有新提交就从头审查整个 PR。
+2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，dev 推送不批量更新 PR。复用纯同步前的独立结论，合并前验证最新合并树。维护者明确交办合并时核实原文、版本和条件，允许作者本人交办。
    - 自动维护完成正式评审后，必须用 Bot 在 PR 发布[表格评审评论](references/pr-workflow.md#表格评审评论)，说明当前状态和下一步。核查 `flow status` 的 `progress.*.reviewOutcome` 补漏。低风险通过后当轮核验并自动合并，其他风险通过后在报告中 @tisfeng 决断。已有有效批准按批准规则处理。遵守人工限制和禁言，只读任务仅在本地渲染。
 3. **合并与防提前关单**：
    - 自动合并须满足[合并条件](references/pr-workflow.md#5-自动合并)且全部必需检查通过。新功能按[批准规则](references/pr-workflow.md#统一评审报告)核实产品与实现决定。

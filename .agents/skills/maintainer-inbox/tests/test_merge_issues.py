@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import chdir
 from unittest.mock import patch
 
 from test_inbox import inbox, make_item
@@ -107,7 +108,7 @@ class MergeChecks(unittest.TestCase):
         source = make_item(2)
         source["author"]["__typename"] = "User"
         inbox._upsert_item(self.db, source)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.object(guard, "ROOT", Path(tmp)):
             def commit(*parents, text="No credits"):
                 return guard.git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                                  "commit-tree", tree, *(arg for p in parents for arg in ("-p", p)), "-m", text).strip()
@@ -160,7 +161,7 @@ class MergeChecks(unittest.TestCase):
                 workflow.run(self.db, dict(request, credits=[], members={}))
 
     def test_history_and_recovery(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.object(guard, "ROOT", Path(tmp)):
             def git(*args):
                 return subprocess.check_output(
                     ["git", "-C", tmp, "-c", "user.name=Test", "-c", "user.email=test@example.org",
@@ -214,6 +215,10 @@ class MergeChecks(unittest.TestCase):
                 workflow.run(self.db, dict(request, method="squash", local=None, message="styles"))
             squash = git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "Fixes #1424")
             changed = dict(pr, state="MERGED", mergeCommit=dict(oid=squash))
+            late = git("commit-tree", "HEAD^{tree}", "-p", squash, "-m", "late")
+            with patch.object(guard, "current", return_value=(dict(changed, mergeCommit=dict(oid=late)), late)):
+                with self.assertRaisesRegex(ValueError, "Squash parent"):
+                    guard.after(self.db, 1)
             with patch.object(guard, "current", return_value=(changed, squash)), patch.object(inbox, "query", return_value=issues):
                 with self.assertRaisesRegex(ValueError, squash):
                     guard.after(self.db, 1, [])

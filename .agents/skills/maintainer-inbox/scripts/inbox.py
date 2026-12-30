@@ -1087,6 +1087,12 @@ def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
     if fetched and item["kind"] == "pullRequest":
         import branch_sync
+        if (branch_sync.ci(item) == "SUCCESS"
+                and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
+            db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
+            task = kv_get(db, f"task:{number}") or {}
+            if task.get("step") == "finish" and task.get("stage") == "ci":
+                kv_put(db, f"task:{number}", dict(task, stage="review"))
         if branch_sync.accept_echo(db, item):
             return False
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
@@ -1845,7 +1851,7 @@ def preview(db, entries):
                 import review_report
                 if item["kind"] != "pullRequest" or raw is not None:
                     raise ValueError("Supply report instead of value for a PR review")
-                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"],
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"], db=db,
                                             automatic=not manual_trigger())
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")

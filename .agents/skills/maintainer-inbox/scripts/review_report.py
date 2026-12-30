@@ -111,25 +111,36 @@ OUTCOME = re.compile(r"<!-- easydict-outcome:(pass|risk|pending|fail) -->")
 
 def latest_outcome(item):
     for comment in reversed(item["comments"]):
-        if core._sender(comment) == core.comment_bot.SLUG and marker(item) in comment["body"]:
-            match = OUTCOME.search(comment["body"])
+        if core._sender(comment) != core.comment_bot.SLUG:
+            continue
+        body = comment["body"]
+        match = OUTCOME.search(body)
+        if marker(item) in body:
             return match[1] if match else None
+        previous = re.search(r"<!-- easydict-review:([a-f0-9]{40}) -->", body)
+        if previous:
+            # Never reach past a newer negative or inconclusive report.
+            if (match and match[1] == "pass" and item.get("baseRefOid")
+                    and pr_review.incremental(previous[1], item["baseRefOid"],
+                                              item["headRefOid"], item["baseRefOid"])):
+                return "pass"
+            return None
     return None
 
 
 def check_publication(item, body, *, automatic):
     match = OUTCOME.search(body)
-    if marker(item) not in body or (published(item) and (
-            not automatic or not match or latest_outcome(item) == match[1])):
+    if (marker(item) not in body or (published(item) and (not automatic or not match))
+            or (automatic and match and latest_outcome(item) == match[1])):
         raise ValueError("Stale or already published review. Refresh the preview.")
 
 
-def current(item, ev, public, *, automatic=False):
+def current(item, ev, public, *, automatic=False, db=None):
     if ((ev.get("head"), ev.get("base")) != (item["headRefOid"], item["baseRefOid"])
             or ev.get("signal") != core.pr_signal(item)):
         raise ValueError("Stale or already published review")
     route = pr_review.assess(ev)["route"]
-    approved = route == "approval" and pr_review.approved(item, ev)
+    approved = route == "approval" and pr_review.approved(item, ev, db=db)
     body = render(ev, public, approved=approved, automatic=automatic)
     body += "\n\n" + marker(item)
     check_publication(item, body, automatic=automatic)

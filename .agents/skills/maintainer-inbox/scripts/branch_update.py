@@ -265,6 +265,12 @@ def run(db, n, req):
         if planning:
             return dict(number=n, status="stale")
         raise ValueError("Stale branch update, rescan")
+    if operation == "update-branch" and pr["mergeStateStatus"] == "CLEAN":
+        import pr_review
+        if not pr_review.integration(head, base):
+            return dict(number=n, status="not_behind")
+        if not directed and not (req.get("impact") or "").strip():
+            raise ValueError("Explain why new CI is necessary")
     if dev.get("localConflict") and core.development_active(dev) and dev["localConflict"] != dict(head=head, base=base):
         raise ValueError("Manual conflict revisions changed")
     if not repairing and prior and prior["status"] == "updated" and prior["newHead"] == head and prior["base"] == base:

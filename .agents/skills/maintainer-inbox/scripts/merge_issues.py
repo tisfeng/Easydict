@@ -108,10 +108,13 @@ def remember_credits(db, number, head, credits, withdrawals=None, *, preparing=F
     return withdrawn
 
 
-def before(db, number, base, head, *, credits, local=None, message=None, withdrawals=None):
-    pr, _tip = current(number)
-    if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
+def before(db, number, base, head, *, credits, local=None, message=None, withdrawals=None, integration=None):
+    pr, tip = current(number)
+    if (pr["state"], tip, pr["headRefOid"]) != ("OPEN", base, head):
         raise ValueError("PR or target changed")
+    if local is None:
+        import pr_review
+        pr_review.verify_integration(head, tip, integration)
     commits = messages(base, head)
     total = pr["commits"]["totalCount"]
     if not commits or (total <= 250 and len(commits) != total):
@@ -139,6 +142,8 @@ def before(db, number, base, head, *, credits, local=None, message=None, withdra
                     count=len(commits), checkedAt=inbox.now_iso())
     if local:
         snapshot["refspec"] = f"{local}:refs/heads/{pr['baseRefName']}"
+    else:
+        snapshot["tree"] = git("merge-tree", "--write-tree", base, head).strip()
     inbox.kv_put(db, f"mergeIssues:{number}", snapshot)
     return snapshot
 
@@ -227,6 +232,9 @@ def after(db, number, fixed=None, replies=None):
         raise ValueError("Merged head changed")
     git("merge-base", "--is-ancestor", merged, tip)
     git("merge-base", "--is-ancestor", snapshot["base"], merged)
+    if snapshot.get("tree") and git("show", "-s", "--format=%T %P", merged).split() != [
+            snapshot["tree"], snapshot["base"]]:
+        raise ValueError("Squash parent or tree changed; recheck actual integration before reporting")
     original = snapshot["issues"]
     numbers = {int(url.rsplit("/", 1)[1]) for url in original}
     latest = states(numbers)

@@ -189,7 +189,18 @@ def record_direction(db, item, req, control):
             previous = core.kv_get(db, f"ownerGoal:{n}", {})
             # A requested fix can be an intermediate step toward an outstanding merge.
             if not (goal == "fix" and previous.get("goal") == "merge" and not previous.get("outcome")):
-                core.kv_put(db, f"ownerGoal:{n}", dict(goal=goal, source=source, at=core.now_iso()))
+                record = dict(goal=goal, source=source, at=core.now_iso())
+                if goal == "merge":
+                    if (previous.get("source") == source and previous.get("goal") == goal
+                            and (previous.get("head") or previous.get("outcome"))):
+                        record = previous  # Replaying an instruction cannot move its authorization.
+                    else:
+                        import pr_review
+                        head, base = req.get("orderHead", ""), req.get("orderBase", "")
+                        if not pr_review.incremental(head, base, item["headRefOid"], item["baseRefOid"]):
+                            raise ValueError("Verify the head and base at the time of the owner instruction")
+                        record.update(head=head, base=base)
+                core.kv_put(db, f"ownerGoal:{n}", record)
     if releasing and item["kind"] == "pullRequest":
         core.release_local_review(db, item)
     reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()

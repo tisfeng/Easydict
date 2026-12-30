@@ -427,7 +427,7 @@ def merge_readiness(db, pr, *, live=False):
             or core.codex_state(db, pr) == "findings"
             or pr_review.many_commits(pr["headRefOid"], pr["baseRefOid"], pr["commits"].get("totalCount", 0))):
         return "check_handoff"
-    if not pr_review.candidate(pr, ev, live=live):
+    if not pr_review.candidate(pr, ev, live=live, db=db):
         return "verify_approval" if pr_review.assess(ev)["route"] == "approval" else "review"
     return "merge"
 
@@ -468,8 +468,6 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if branch["mergeable"] == "CONFLICTING":
             state = branch_update.eligibility(db, branch)
             return (state, "author" if state in ("protected", "no_permission") else "bot")
-        if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
-            return "refresh", "bot"
     if not short or short.get("stage") in ("ci", "merge"):
         progress = branch_sync.sync_progress(db, pr)
         if progress == "check_handoff" and short.get("stage") != "merge":
@@ -512,14 +510,16 @@ def next_action(db, pr, branch=None, *, unknown=False):
     if short:
         if short["stage"] == "merge":
             action = merge_readiness(db, pr)
-            if action == "merge" and branch and branch["mergeStateStatus"] == "BEHIND":
-                return "update", "bot"
+            if action == "merge" and branch:
+                if branch["mergeStateStatus"] == "BEHIND":
+                    return "update", "bot"
+                if branch_update.base_tip(branch) != pr["baseRefOid"]:
+                    return "verify_base", "bot"
             return action, "bot"
         if short["stage"] != "ci":
             return short["stage"], "bot"
-        if merge_readiness(db, pr) == "merge":
-            return "prepare_merge", "bot"
-        return "review", "bot"
+        ready = merge_readiness(db, pr)
+        return ("prepare_merge" if ready == "merge" else ready), "bot"
     ev = pr_review.evidence(db, n)
     if (reviewer_invites.accepted(pr, task, ev) and ev.get("signal") == core.pr_signal(pr)
             and reviewer_invites.reviewable(pr)):
@@ -528,7 +528,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if (route == "manual" and ev.get("risk") == "manual" and not ev.get("dependency_blocker")
                 and website_dependencies.in_scope(pr, {f["path"] for f in pr["files"]})):
             return "recheck", "bot"
-        if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev)):
+        if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev, db=db)):
             if merge_readiness(db, pr) == "merge":
                 return "prepare_merge", "bot"
             return "check_handoff", "maintainer"
@@ -867,7 +867,7 @@ def review_outcome(db, item):
                    for r in (task, ev))):
         return None
     route = pr_review.assess(ev)["route"]
-    approved = route == "approval" and pr_review.approved(item, ev)
+    approved = route == "approval" and pr_review.approved(item, ev, db=db)
     status = review_report.outcome(ev, route, {"pass"}, approved=approved)
     if status in ("pass", "risk") and not reviewer_invites.accepted(item, task, ev):
         return "recheck"
@@ -1410,7 +1410,7 @@ def check_credits(db, evidence, message):
     return credits
 
 
-def merge_gate(db, item, message):
+def merge_gate(db, item, message, integration=None):
     if core.ui_blocked(db, item):
         raise ValueError("Pending UI verification")
     core.guard(db, item, {})
@@ -1429,7 +1429,7 @@ def merge_gate(db, item, message):
     if (kv_get(db, f"follow:{n}", {}).get("stage") != "merge"
             or not reviewer_invites.accepted(item, kv_get(db, f"task:{n}", {}), ev)
             or (ev.get("head"), ev.get("base")) != (item["headRefOid"], item["baseRefOid"])
-            or not pr_review.candidate(item, ev)):
+            or not pr_review.candidate(item, ev, db=db)):
         raise ValueError("Current independent review and merge stage required")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
@@ -1456,7 +1456,7 @@ def merge_gate(db, item, message):
     if (not {"GitGuardian Security Checks", "Build (macOS)"} <= {c["name"] for c in checks}
             or any(c["state"] != "SUCCESS" for c in checks)
             or (live["headRefOid"], live["baseRefOid"]) != (ev["head"], ev["base"])
-            or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
+            or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != (integration or {}).get("tip", ev["base"])):
         raise ValueError("Checks incomplete or activity changed")
     if (core.hard_hold(db, live) or core.pause_reason(db, live)
             or core.codex_state(db, live) == "findings"
@@ -1464,11 +1464,12 @@ def merge_gate(db, item, message):
             or any(l["name"] == "needs decision" for l in live["labels"])
             or not core.version_matches(live, core.discussion_version(item))):
         raise ValueError("Live PR state or activity changed")
-    if not pr_review.candidate(live, ev, live=True):
+    if not pr_review.candidate(live, ev, live=True, db=db):
         raise ValueError("Current assessment and maintainer approval required")
     if not manual_trigger() and review_report.latest_outcome(live) != "pass":
         raise ValueError("Publish and verify the bot review on the current head before automatic merge")
-    return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
+    return merge_issues.before(db, n, (integration or {}).get("tip", ev["base"]), ev["head"],
+                               credits=credits, message=message, integration=integration)
 
 
 def safe_path(path):
@@ -1484,6 +1485,11 @@ def safe_files(item, evidence):
     paths = {f["path"] for f in item["files"]}
     if evidence.get("risk") == "dependency":
         return website_dependencies.eligible(item, paths)
+    project = "Easydict.xcodeproj/project.pbxproj"
+    if project in paths:
+        return (evidence.get("risk") == "localization" and all(map(safe_path, paths - {project}))
+                and any(p.endswith(".xcstrings") for p in paths)
+                and pr_review.localization_project(item, project))
     if all(map(safe_path, paths)):
         return True
     # Extra paths are allowed only alongside independently verified factual guidance.
@@ -1509,6 +1515,8 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
+    if op == "integration":
+        return pr_review.integration(req["head"], req["tip"]) or {"current": True}
     if op == "security":
         return security_alerts.run(db, req)
     if op in ("begin", "end", "reset") or (op == "touch" and "number" not in req):
@@ -1574,7 +1582,7 @@ def run(db, req):
             raise ValueError("Contribution source changed, refresh before merging")
         return merge_issues.before(db, n, req["base"], req["head"],
                                    credits=contribution.prepare(db, req), local=req.get("local"),
-                                   message=req.get("message"), withdrawals=req.get("withdrawals"))
+                                   message=req.get("message"), withdrawals=req.get("withdrawals"), integration=req.get("integration"))
     if op == "merge-after":
         result = merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
         if result.get("verifiedAt") or result.get("status") == "closed-without-merge":
@@ -1789,7 +1797,7 @@ def run(db, req):
         return core.preview(db, [dict(number=n, version=req["version"], op="close",
                                      state_reason="not_planned", comment_token=notice["token"])])
     if op == "gate":
-        return merge_gate(db, item, req.get("message"))
+        return merge_gate(db, item, req.get("message"), req.get("integration"))
     raise ValueError("Unknown workflow operation")
 
 

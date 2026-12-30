@@ -1,4 +1,5 @@
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,13 @@ import pr_review
 
 
 class BaseSync(unittest.TestCase):
+    def test_localization_registration_is_not_a_build_setting_change(self):
+        before = 'knownRegions = (\n  en,\n  "zh-Hans",\n);\n'
+        after = before.replace(");", "  th,\n);")
+        self.assertTrue(pr_review.region_only(before, after))
+        self.assertFalse(pr_review.region_only(before, after + "shellScript = test;"))
+        self.assertFalse(pr_review.region_only(before, after.replace("en,", "fr,")))
+
     def test_only_exact_automatic_merges_reuse_review(self):
         with tempfile.TemporaryDirectory() as folder:
             def git(*args):
@@ -28,6 +36,12 @@ class BaseSync(unittest.TestCase):
                 head = commit(source + f"feature {i}\n")
             git("checkout", "-q", "--detach", base)
             first = commit("prefix\n" + source)
+            git("checkout", "-q", "--detach", base)
+            Path(folder, "other").write_text("independent")
+            git("add", "other")
+            git("commit", "-qm", "unrelated")
+            unrelated = git("rev-parse", "HEAD")
+            git("checkout", "-q", "--detach", first)
             second = commit("another\nprefix\n" + source)
             git("checkout", "-q", "--detach", head)
             git("merge", "-q", "--no-edit", first)
@@ -39,10 +53,37 @@ class BaseSync(unittest.TestCase):
             author = commit("another\nprefix\n" + source + "feature \n")
             with patch.dict("os.environ", GIT_DIR=str(Path(folder, ".git")), GIT_WORK_TREE=folder):
                 self.assertEqual(pr_review.incremental(head, base, clean, second), "impact_review")
+                proof = dict(pr_review.integration(head, unrelated), impact="unrelated", verification="checked")
+                pr_review.verify_integration(head, unrelated, proof)
+                with self.assertRaises(ValueError):
+                    pr_review.verify_integration(head, unrelated, dict(proof, tree="wrong"))
+                overlap = dict(pr_review.integration(head, first), impact="reviewed", verification="checked")
+                with self.assertRaisesRegex(ValueError, "Update branch"):
+                    pr_review.verify_integration(head, first, overlap)
                 for change in (edited, author, "0" * 40):
                     self.assertFalse(pr_review.incremental(head, base, change, second))
                 self.assertFalse(pr_review.incremental(head, base, clean, first))
                 self.assertFalse(pr_review.many_commits(parent, first, 15))
+                db = sqlite3.connect(":memory:")
+                self.addCleanup(db.close)
+                inbox.init_db(db)
+                owner = dict(login="tisfeng", __typename="User")
+                order = dict(body="同意，做最后检查，没问题就合并。", author=owner, url="order", updatedAt="now")
+                item = dict(make_item(5, kind="pullRequest"), author=owner, comments=[order],
+                            headRefOid=clean, baseRefOid=second)
+                proof = dict(url="order", head=clean, orderHead=head, updatedAt="now", quote=order["body"],
+                             basis="explicit", conditionsMet=True, impact="reviewed")
+                req = dict(action="accepted", source="order", ownerGoal="merge")
+                with self.assertRaises(ValueError):
+                    inbox.coord.record_direction(db, item, req, False)
+                inbox.coord.record_direction(db, item, dict(req, orderHead=head, orderBase=base), False)
+                inbox.coord.record_direction(db, item, dict(req, orderHead=clean, orderBase=second), False)
+                self.assertTrue(pr_review.approved(item, dict(approval=proof), db=db))
+                for new in (edited, author):
+                    self.assertFalse(pr_review.approved(dict(item, headRefOid=new),
+                                     dict(approval=dict(proof, head=new)), db=db))
+                order["body"] = "暂缓合并"
+                self.assertFalse(pr_review.approved(item, dict(approval=proof), db=db))
                 self.assertFalse(pr_review.many_commits(clean, second, 16))
                 self.assertTrue(pr_review.many_commits(clean, second, 17))
                 self.assertTrue(pr_review.many_commits(edited, second, 16))

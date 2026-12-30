@@ -40,8 +40,7 @@
 ## 2. 分支更新与冲突修复
 
 - **无冲突更新分支**：
-  - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
-  - <a id="纯分支同步"></a>监听器收到 `dev` 推送或同步冷却到期时，用本机维护者身份对已准入或维护者自己的开放非草稿 PR 执行 [Update branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch)，锁定 `expected_head_sha`。允许等待产品决定或评审时同步。须仅落后、无冲突、CI 成功、快照一致、可写且未暂停，跳过在途任务、作者修改等待和待界面验证。Agent 常规同步仍限合并阶段和已核实的修复前置步骤。非 P0 同步冷却 2 小时，同一补丁连续两次同步后，第三次由 Bot 等到前两次中较早一次满 24 小时再自动重查。不得因此转人工或短轮询。结果不明用 `check-branch` 对账。
+  - <a id="纯分支同步"></a>收到 dev 推送只评估合并影响，不批量追平。只有目标分支强制要求同步、改动有关联、无法验证兼容性或已核实的修复前置步骤才调用 [Update branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch)。锁定 expected_head_sha，核实可写、无暂停和在途冲突后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"最新 dev","version":"…","approved":true,"impact":"需要重新 CI 的具体原因"}`。CLEAN 也要核实实际落后。保留冷却、次数限制和 check-branch 回执，结果不明不重发。
   - 监听器和手动 Update branch 共用同一判定。核实 GitHub 签名、提交者、双亲、版本与讨论内容后，正常 CI、Codex 评审进度和无问题的完成摘要、机器人翻译均在本地处理。同批其他任务照常推进。新提交、人工反馈、新发现、失败检查或冲突变化按常规流程处理。
   - 保留原有人工待办。已通过复审的纯同步不触发定时催办或重复复审。其他事件或每日扫描看到 `verify_sync` 时只核对基线影响，按下方验证规则复用原独立对话。仅在影响实际行为或缺少证据时补验，不重新派整单。同步记录不代表验证、批准或合并授权。
   - **区分作者改动与基线更新**。只按 PR 自身改动的行为、范围、风险判断复杂度。纯同步不计入作者提交数、改动量、返工或复杂度，不扣分、不升级人工、不重复邀审。保留原评分和场景证据，实际权限、安全、产品决策等独立门禁仍有效。
@@ -97,9 +96,10 @@
 - `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
-- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时单独发布报告并 @tisfeng，不重复分配任务。
-- 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
+- 尚无有效批准、无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时单独发布报告并 @tisfeng，不重复分配任务。
+- 收到决定时先读完整上下文与后续意见。除下述执行指令外，仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
 - **tisfeng 在 GitHub 正式批准当前 head** 即默认同意产品方案和实现，含空正文或仅写 LGTM。保留评审全文（空正文可省 quote），核实无未满足条件或后续反对后，`product` 和 `implementation` 默认均为 true。不再邀审、追问或等待产品决定。即使还在等 CI 或 Codex，也先记录决定，按新版本更新 evidence、decide 并撤销已解决的产品待办，保留其他阻塞。已开 GitHub 自动合并时跟踪实际结果，不重复发起合并。
+- **维护者明确交办合并**：即使 tisfeng 是作者，仍可在同帖用「同意，做最后检查，没问题就合并。」「检查通过后合并」「可以合并」等明确指令交办。先核实发言时的实际 head，若期间有作者修改，不得将旧评论绑定到新补丁。按 direction 登记 ownerGoal=merge、orderHead 和 orderBase（均为发言时的完整 SHA，旧记录核实后补录）。approval 附 orderHead（原 head）、head（当前）、url、updatedAt、quote（完整原文）、basis、conditionsMet=true、impact（条件与基线增量验证）。自动复用限已验证的纯同步，后续异议、修改、撤回、条件变化均重评。普通确认不授权，标签不授权。保留独立审查、全部必要验证和真实人工限制。核清旧误判后用 decide 更新，不要求维护者再次点合并。
 - 普通评论和其他维护者的批准仍须明确记录 `implementation:true`，新功能还须明确认可产品并记 `product:true`。普通评论不因来自 tisfeng 自动构成批准。
 - `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 继续处理，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
 - 旧邀审后的新 head 需要再次批准时，`reconfirm` 在新 head 的公开报告中提醒维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
@@ -110,7 +110,7 @@
 
 - `publish_and_check_merge`：说明通过、实际风险和仍待核实的条件。历史人工等待逐条核查来源，若仅因误认为本轮一律禁止合并，核实无其他阻塞后更新 decide，解除该项误记，按第 5 节当轮推进。不得自动撤销真实人工限制。
 - `publish_and_request_owner`：写明取舍、推荐及待决定的问题，由模板 @tisfeng。可随首次邀审发布，邀审不可用或需先结束 CI 跟进时单发报告。收到有效批准后更新公开结论。
-- `publish_status`：说明未通过或待验证项、责任人和下一步。状态变化时补充新结论，同一 head 同一结论复用。检查失败、线程未解决或其他门禁阻塞时说明具体原因及恢复条件，保留跟进，不得宣称已经合并。
+- `publish_status`：说明未通过或待验证项、责任人和下一步。状态变化时补充新结论，同一 head 同一结论复用。已证明的纯同步沿用通过报告，不重复发表格或催促。检查失败、线程未解决或其他门禁阻塞时说明具体原因及恢复条件，保留跟进，不得宣称已经合并。
 - `recheck`：报告与独立评审不符，先核实并纠正记录，禁止提前发布通过结论。
 
 1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要}`，只输出 Markdown。分数和权重沿用评审记录，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
@@ -122,12 +122,14 @@
 
 维护者已持续授权收件箱自动维护对符合下列条件的 PR 执行合并，包括由 Issue 自动开发的 PR。交付 PR 的子任务授权止于建 PR，后续由主维护独立评审、核验与合并（普通 `review-pr` 不授权合并；手动合并按 [`SKILL.md`](../SKILL.md#验收与合并)）：
 
-1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix/dependency` 当轮推进。复杂修复与新功能须再通过上方人工门禁。敏感服务、重构、其他依赖、工程/CI、权限、安全、隐私或争议改动交人工，混合改动按最高风险分流。
+1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix/dependency` 当轮推进。复杂修复与新功能须再通过上方人工门禁。敏感服务、重构、其他依赖、工程/CI（下述例外除外）、权限、安全、隐私或争议改动交人工，混合改动按最高风险分流。
+   - 同时有翻译资源且工程文件仅在 knownRegions 新增语言代码的，按 localization 核验。新增源码或资源引用先专项核对目标、构建阶段与构建结果，涉及签名、权限、依赖或脚本时明确列出风险。超出自动范围且已获直接授权时按手动合并流程执行，无需用户操作网页。
    - **Dependabot 官网依赖**：定期更新和告警修复按实际差异判定。仅 GitHub Bot `dependabot` 修改 `website/package-lock.json`，可同时修改同目录 `package.json` 中已有依赖的版本。直接依赖和原路径升级限稳定版补丁和次版本（0.x 仅补丁），保留版本范围前缀。缺 Git 对象先 fetch 核定版本再检查。
    - 独立审查核对发布来源、完整性、安装脚本及构建和部署影响，必填 evidence 的 `dependency_tree_review`，记录锁文件差异与兼容依据。有路径增删时追踪传递依赖新增、移除、移位及去重后实际解析的版本。缺证据先补审，新增安装脚本、来源异常、兼容性存疑或需额外安全决策时交人工。
    - 按官网指南在干净环境禁用安装脚本执行 `npm ci --ignore-scripts --no-audit`、check、build、check:links、check:smoke，不部署。独立复审通过后写 `risk: dependency`，按 candidate 推进，无需邀审或等待维护者确认。除必需检查外还须 Website CI 成功。
    - 旧依赖记录进入 `recheck` 时，即使版本相同也核实原等待原因。仅因依赖类别待人工的，更新 evidence 和 decide，按上方 candidate 流程继续处理。仍有人工限制的保留原待办，在 manual 证据的 `dependency_blocker` 写明原因，避免重复复核。
 2. **完备前置**：独立审查通过、全部必需 CI 绿色、无未解决线程或待测项、已准备[合并说明](issues.md#标签与状态说明)与[共同署名](credits.md)、记录 `evidence`。
+   - 每次合并（包括 verify_base）先取远端 dev tip 与 head 完整对象，运行 `flow` `{"op":"integration","head":"…","tip":"…"}`。current 为真表示已包含最新 dev。否则核实 upstream、调用链、构建及合并树，必要时本地构建。涉及重叠文件、工程配置、相关接口、验证不明时先同步并等新 CI。确认无影响时在 gate 或 squash 的 merge-before 附 integration 对象，保留 head、tip、tree 并补 impact、verification。必须以远端 tip 作 merge-before 的 base。严禁用 PR 缓存基线代替 tip。执行前再次核实 tip，变化只重新检查增量，不重复邀审。合并后核对实际父提交及树，变化立即复核。
 3. **门禁与执行**：运行 `flow` `{"op":"gate","number":123,"version":"…","message":"最终标题与正文"}` 核验检查、安全路径、署名与防提前关单，通过后立即执行 `gh pr merge N -R tisfeng/Easydict --squash --match-head-commit HEAD_SHA`（显式传入已核验的标题与正文）。
 4. **合并后收尾**：确认状态为 `MERGED`、目标分支包含提交及实际署名，立即执行下方 `merge-after` 与[发布跟进](patrol-and-ops.md#发布跟进)。
 
