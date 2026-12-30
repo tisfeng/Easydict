@@ -41074,6 +41074,12 @@
             "value" : "Režim priebežného kopírovania"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหมดต่อท้าย"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -52353,6 +52359,12 @@
             "value" : "Prepnúť režim priebežného kopírovania"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดหรือปิดโหมดต่อท้าย"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -52442,6 +52454,12 @@
             "value" : "Režim priebežného kopírovania vypnutý"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปิดโหมดต่อท้ายแล้ว"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -52529,6 +52547,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Režim priebežného kopírovania zapnutý"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดโหมดต่อท้ายแล้ว"
           }
         },
         "tr" : {
