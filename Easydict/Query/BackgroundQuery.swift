@@ -25,8 +25,8 @@ final class BackgroundQuery {
 
     func recognize(_ image: NSImage, screen: NSScreen?, point: CGPoint) {
         recognition?.cancelOCR()
-        let model = QueryModel()
-        model.userSourceLanguage = AppConfiguration.shared.fromLanguage
+        // Keep automatic detection independent of window language changes during recognition.
+        let model = QueryModel(observeLanguageDefaults: false)
         model.userTargetLanguage = AppConfiguration.shared.toLanguage
         model.actionType = .screenshotOCR
         model.ocrImage = image
