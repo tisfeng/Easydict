@@ -36,7 +36,7 @@ class ServiceTabViewModel: ObservableObject {
 
     @Published private(set) var selectedService: QueryService?
 
-    @Published var windowType: QueryWindowType
+    @Published private(set) var windowType: QueryWindowType
 
     @Published private(set) var selectedItems: Set<ServiceTabSelection> = [
         .windowConfiguration,
@@ -70,16 +70,14 @@ class ServiceTabViewModel: ObservableObject {
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
     func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType]) {
         guard !visibleTypes.contains(windowType) else { return }
-        let fallback = visibleTypes.first ?? .fixed
-        guard windowType != fallback else { return }
-        windowType = fallback
-        handleWindowTypeChange()
+        selectWindow(visibleTypes.first ?? .fixed)
     }
 
-    /// Refresh services when the window type changes.
-    func handleWindowTypeChange() {
+    func selectWindow(_ type: QueryWindowType) {
+        guard windowType != type else { return }
+        windowType = type
+        refreshServiceNames()
         setSelection([.windowConfiguration])
-        updateServices()
     }
 
     func refreshServiceNames() {
@@ -104,7 +102,15 @@ class ServiceTabViewModel: ObservableObject {
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
-        let serviceTypes = serviceItems.map(\.id)
+        var serviceTypes = serviceItems.map(\.id)
+        if windowType == .screenshotOverlay {
+            // Reorder only visible slots. Hidden instances may support translation again later.
+            let visibleIDs = Set(serviceTypes)
+            var orderedIDs = serviceTypes.makeIterator()
+            serviceTypes = ServiceStore.shared.allServiceTypes(windowType).map { id in
+                visibleIDs.contains(id) ? (orderedIDs.next() ?? id) : id
+            }
+        }
         ServiceStore.shared.setAllServiceTypes(serviceTypes, windowType: windowType)
 
         postServiceUpdateNotificationIfEnabledServicesChanged(
@@ -151,9 +157,10 @@ class ServiceTabViewModel: ObservableObject {
 
         let previousEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
-        let remainingTypeIds = serviceItems
-            .map(\.id)
-            .filter { !selectedTypeIds.contains($0) }
+        let storedTypeIds = windowType == .screenshotOverlay
+            ? ServiceStore.shared.allServiceTypes(windowType)
+            : serviceItems.map(\.id)
+        let remainingTypeIds = storedTypeIds.filter { !selectedTypeIds.contains($0) }
         ServiceStore.shared.setAllServiceTypes(
             remainingTypeIds,
             windowType: windowType

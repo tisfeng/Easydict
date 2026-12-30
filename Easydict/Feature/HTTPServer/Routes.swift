@@ -10,33 +10,39 @@ import AppKit
 import OpenAI
 import Vapor
 
-func routes(_ app: Application) throws {
+func routes(_ app: Application, access: HTTPTranslationAccess) throws {
     app.get { _ async in
         "Hello, Welcome to Easydict server!"
     }
 
     /// Translate text
-    app.post("translate") { req async throws -> TranslationResponse in
+    app.post("translate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
-        let output = try await LocalAPIService.shared.translate(
-            request: request,
-            recordVocabulary: true,
-            allowStreamAggregation: false
-        )
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
+        }
 
-        return TranslationResponse(
+        let output = try await LocalAPIService.shared.translate(request: request, service: service)
+        let response = TranslationResponse(
             translatedText: output.translatedText,
             sourceLanguage: output.sourceLanguage.code,
             HTMLStrings: output.htmlStrings,
             dictionaryEntry: output.dictionaryEntry
         )
+        return try await response.encodeResponse(for: req)
     }
 
-    // Currently, streamTranslate only supports base OpenAI services.
     app.post("streamTranslate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
-        let streamTranslation = try await LocalAPIService.shared.startStreamTranslate(request: request)
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
+        }
 
+        let streamTranslation = try await LocalAPIService.shared.startStreamTranslate(
+            request: request,
+            service: service
+        )
+        let recordVocabulary = request.recordVocabulary
         let headers = HTTPHeaders([
             ("Content-Type", "text/event-stream"),
             ("Cache-Control", "no-cache"),
@@ -45,7 +51,6 @@ func routes(_ app: Application) throws {
 
         let asyncBodyStream: @Sendable (AsyncBodyStreamWriter) async throws -> () = { writer in
             var accumulatedText = ""
-            var streamError: Error?
             do {
                 for try await chatResult in streamTranslation.chatStream {
                     if let content = chatResult.content {
@@ -58,27 +63,24 @@ func routes(_ app: Application) throws {
                     }
                 }
             } catch {
-                streamError = error
                 if let errorJson = makeJSONErrorMessage(error, fallbackModel: streamTranslation.fallbackModel) {
                     let data = "data: \(errorJson)\n\n"
                     try await writer.write(.buffer(.init(string: data)))
                 }
+                return
             }
 
-            // `streamError == nil` after the loop proves normal completion.
-            if streamError == nil, let result = streamTranslation.streamService.result {
+            if recordVocabulary, let result = streamTranslation.streamService.result {
                 LocalAPIService.shared.recordStreamedVocabularyEntry(
                     result: result,
                     accumulatedText: accumulatedText
                 )
             }
-
-            try await writer.write(.end)
         }
 
         return Response(
             headers: headers,
-            body: .init(asyncStream: asyncBodyStream)
+            body: .init(managedAsyncStream: asyncBodyStream)
         )
     }
 
@@ -108,6 +110,38 @@ func routes(_ app: Application) throws {
         let result = try await LocalAPIService.shared.selectedText()
         return GetSelectedTextResponse(selectedText: result.selectedText)
     }
+}
+
+/// Only known but unauthorized IDs return nil, before service creation or SSE headers.
+private func translationService(for id: String, access: HTTPTranslationAccess) async throws -> QueryService? {
+    let allowed = try await MainActor.run {
+        guard access.serviceIDs.contains(id) else {
+            throw QueryError(type: .unsupportedServiceType, message: id)
+        }
+        return access.allowedServiceIDs.contains(id)
+    }
+    guard allowed else { return nil }
+    guard let service = QueryServiceFactory.shared.service(withTypeId: id) else {
+        throw QueryError(type: .unsupportedServiceType, message: id)
+    }
+    return service
+}
+
+private func disabledServiceResponse(for id: String) throws -> Response {
+    struct Body: Encodable {
+        let error = true
+        let reason = "http_service_disabled"
+        let serviceType: String
+        let message: String
+    }
+
+    let response = Response(status: .forbidden)
+    let body = Body(
+        serviceType: id,
+        message: "HTTP access is disabled for \(id). Enable it in Settings > Services > HTTP."
+    )
+    try response.content.encode(body, as: .json)
+    return response
 }
 
 private func makeJSONErrorMessage(_ error: Error, fallbackModel: String) -> String? {

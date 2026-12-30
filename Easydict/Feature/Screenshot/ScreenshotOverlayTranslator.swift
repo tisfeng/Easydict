@@ -237,6 +237,7 @@ extension QueryService {
     var supportsOverlayTranslation: Bool {
         let unsupportedTypes: [ServiceType] = [
             .appleDictionary,
+            .explain,
             .mDict,
             .polishing,
             .summary,

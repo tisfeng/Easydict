@@ -47,17 +47,43 @@ def signals(item):
     return sorted(result, key=lambda v: (v["updated"] or "", v["url"]))
 
 
-def review_record(note):
+def review_state(note):
     if not bot(note, CODEX):
         return
     marker = re.search(r"<!-- codex-review-state:v1 (.+?) -->", note.get("body") or "")
     if marker:
         try:
-            data = json.loads(marker[1])["code_review"]
-        except (ValueError, KeyError, TypeError):
+            data = json.loads(marker[1])
+        except ValueError:
             return
         if isinstance(data, dict):
             return data
+
+
+def review_record(note):
+    data = (review_state(note) or {}).get("code_review")
+    return data if isinstance(data, dict) else None
+
+
+def routine_summary(note, heads):
+    """Only the connector's structured progress or clean result for these revisions."""
+    state = review_state(note)
+    if not state or "code_review" not in state or not state.keys() <= {"code_review", "security_review"}:
+        return False
+    for key, review in state.items():
+        if not isinstance(review, dict):
+            return False
+        if key == "security_review" and all(value is None for value in review.values()):
+            continue
+        if review.get("commit_sha") not in heads:
+            return False
+        status = review.get("status")
+        if status not in ("running", "queued", "pending", "completed"):
+            return False
+        for field in ("has_any_findings", "has_unresolved_findings"):
+            if review.get(field) is not False and not (status != "completed" and review.get(field) is None):
+                return False
+    return True
 
 
 def codex_summary(pr):

@@ -126,7 +126,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
         self.item["labels"] = [dict(name="needs decision"), dict(name="P2")]
         self.seed()
-        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        self.assertEqual(flow.audit(self.db)["conflictReady"][0]["base"], "new")
         inbox.record(self.db, "decide", [dict(number=1, version=self.version, expectedState="needs decision",
                                              reason="await owner")])
         report = flow.audit(self.db)
@@ -135,7 +135,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
             with self.assertRaisesRegex(ValueError, "maintainer decision"):
                 self.invoke("reserve", role="development")
-        self.assertFalse(report["conflictReady"])
+            with self.assertRaisesRegex(ValueError, "maintainer decision"):
+                self.invoke("reserve", **request)
+            self.invoke("reserve", **(request | dict(base="new")))
+            self.invoke("cancel-reservation", role="development")
+        self.assertTrue(inbox.latest_decision(self.db, 1)["pending_manual"])
         self.assertFalse(report["verifyFirst"])
         inbox.kv_put(self.db, "manualHold:1", "protected")
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
@@ -181,6 +185,8 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(invites.gate(self.db, pr))
         version = inbox.fingerprint(pr, True)
         evidence = dict(number=2, version=version, head="abc123", base="def456", independent_review="reviewer",
+                        scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), risk="feature", blockers=[],
+                        alternative="existing list", tradeoff="extra button", recommendation="accept",
                         reason="verified", need="revisit results", approach="use per-window history",
                         implementation="bounded list", verification="local Xcode run",
                         scenarios=[dict(input="back", expected="previous", actual="previous", status="pass")])
@@ -204,6 +210,10 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertTrue(invites.gate(self.db, pr))
         inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="acceptance"))
         self.assertEqual(flow.next_action(self.db, pr), ("reconcile", "bot"))
+        inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="review", head="previous"))
+        self.assertEqual(flow.next_action(self.db, pr), ("reconfirm", "maintainer"))
+        self.assertFalse(invites.gate(self.db, pr))
+        inbox.kv_put(self.db, "invitation:2", {})
         for change in (dict(headRefOid="new"), dict(baseRefOid="new"), dict(isDraft=True),
                        dict(reviewThreads=[dict(isResolved=False)]), dict(commits={"nodes": []}),
                        dict(reviewDecision="CHANGES_REQUESTED"), dict(labels=[dict(name="needs author")])):
@@ -227,6 +237,54 @@ class MaintenanceWorkflow(unittest.TestCase):
             self.assertEqual(flow.next_action(self.db, dict(pr, **delta)), ("recheck", "bot"))
         inbox._upsert_item(self.db, dict(pr, state="CLOSED"))
         self.assertNotIn(2, flow.progress(self.db))
+
+    def test_checked_ui_wait_consumes_only_the_reviewed_change(self):
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        inbox.record(self.db, "decide", [dict(number=2, state="test", reason="verify",
+                                              version=inbox.discussion_version(pr))])
+        revised = dict(pr, headRefOid="new")
+        inbox._upsert_item(self.db, revised)
+        req = dict(op="ui-pending", number=2, reason="new steps", version=inbox.discussion_version(revised))
+        flow.run(self.db, req)
+        self.assertEqual(flow.next_action(self.db, revised)[0], "recheck")
+        flow.run(self.db, dict(req, checked=True))
+        flow.run(self.db, dict(req, op="ui-defer", reason="still offline"))
+        same = dict(revised, commits=dict(revised.get("commits") or {}, totalCount=25))
+        self.assertIn(flow.next_action(self.db, same)[0], ("verify", "defer-ui"))
+        for change in (dict(baseRefOid="later"), dict(comments=[dict(body="new")]),
+                       dict(commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]})):
+            self.assertEqual(flow.next_action(self.db, dict(same, **change))[0], "recheck")
+
+    def test_local_assessment_is_not_a_merge_pass_or_a_new_decision(self):
+        pr = dict(make_item(2, kind="pullRequest"), isDraft=False)
+        inbox._upsert_item(self.db, pr)
+        wait = dict(signal="older", state="shown")
+        inbox.kv_put(self.db, "waiting:2", wait)
+        prior = dict(step="finish", result="pass", head="older", base="def456", thread="reviewer")
+        inbox.kv_put(self.db, "task:2", prior)
+        inbox.kv_put(self.db, "invitation:2", dict(status="done", purpose="review"))
+        self.assertIn(2, flow.status(self.db)["assessmentBacklog"])
+        flow.run(self.db, dict(op="reserve", number=2))
+        flow.run(self.db, dict(op="bind", number=2, thread="reviewer"))
+        note = dict(need="case", approach="plan", alternative="option", implementation="path",
+                    verification="UI pending", next="test", scores=dict(need=4, approach=4, implementation=4, verification=None))
+        req = dict(op="finish", number=2, thread="reviewer", head="abc123", base="def456",
+                   version=inbox.discussion_version(pr), result="static_review", report=note)
+        for delta in (dict(version="stale"), dict(stage="merge"), dict(thread="other")):
+            with self.assertRaises(ValueError):
+                flow.run(self.db, dict(req, **delta))
+        flow.run(self.db, req)
+        self.assertEqual(inbox.kv_get(self.db, "waiting:2"), wait)
+        self.assertEqual(inbox.kv_get(self.db, "task:2"), prior)
+        self.assertNotIn(2, flow.status(self.db)["assessmentBacklog"])
+        self.assertNotEqual(flow.next_action(self.db, pr)[0], "recheck")
+        self.db.execute("DELETE FROM kv WHERE key='waiting:2'")
+        self.assertNotEqual(flow.next_action(self.db, pr)[0], "recheck")
+        self.assertFalse(invites.gate(self.db, pr))
+        inbox._upsert_item(self.db, dict(pr, reviewThreads=[dict(isResolved=False)]))
+        self.assertIn(2, flow.status(self.db)["assessmentBacklog"])
+        self.assertEqual(flow.progress(self.db)[2]["action"], "recheck")
 
     def test_static_review_keeps_validation_local(self):
         pr = make_item(2, kind="pullRequest")
@@ -286,6 +344,7 @@ class MaintenanceWorkflow(unittest.TestCase):
     def test_reviewers_only_fill_open_slots(self):
         people = [dict(login=name) for name in ("first", "second", "third")]
         self.assertEqual(invites.selection(people, set(), set(), set())[1], ["first", "second"])
+        self.assertEqual(invites.selection(people[:1], set(), set(), set())[1], ["first"])
         self.assertEqual(invites.selection(people, {"first"}, {"first"}, {"second"})[1], ["third"])
         self.assertFalse(invites.selection(people, {"first"}, {"second"}, set())[1])
         self.assertEqual(invites.selection(people, {"first"}, set(), {"first"})[1], ["second"])
@@ -774,7 +833,9 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("finish", thread="review", result="pass", stage="merge", head="abc123", base="def456")
         evidence = dict(number=1, version=self.version, head="abc123", base="def456",
                         scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
-                        independent_review="review", risk="docs", reason="checked", credits=[])
+                        independent_review="review", risk="docs", reason="checked", credits=[],
+                        scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
+                        blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
         with self.assertRaisesRegex(ValueError, "independent review"):
             inbox.record(self.db, "evidence", [dict(evidence, independent_review="other")])
             self.invoke("gate")
@@ -1109,7 +1170,9 @@ class MaintenancePolicy(unittest.TestCase):
                                stage="merge", head=pr["headRefOid"], base=pr["baseRefOid"]))
         ev = dict(number=103, version=inbox.discussion_version(pr), head=pr["headRefOid"], base=pr["baseRefOid"],
                   scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
-                  independent_review="review", risk="docs", reason="checked", credits=[])
+                  independent_review="review", risk="docs", reason="checked", credits=[],
+                  scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
+                  blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
         inbox.record(self.db, "evidence", [ev])
         checks = [dict(name=n, state="SUCCESS") for n in ("Build (macOS)", "GitGuardian Security Checks")]
         info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha=pr["headRefOid"]),
