@@ -5,9 +5,11 @@ import json
 import os
 import sqlite3
 import time
+from pathlib import Path
 from uuid import UUID
 
 REPO = "tisfeng/Easydict"
+VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 EVENTS = {"issues", "issue_comment", "pull_request", "pull_request_review",
           "pull_request_review_comment", "pull_request_review_thread", "check_suite", "push"}
 
@@ -77,7 +79,7 @@ def pending(db):
         "SELECT id,event,numbers FROM queue WHERE done=0 ORDER BY rowid LIMIT 100")]
 
 
-def schedule(db, now):
+def schedule(db, now, grouped=False):
     # Group before applying the transport limit. A busy thread cannot hide later ready posts.
     deadlines, starts, rows, priority = {}, {}, [], {}
     owner_events = set()
@@ -103,7 +105,14 @@ def schedule(db, now):
     # Admit urgent threads before applying the page limit. GitHub determines authorship locally.
     ready.sort(key=lambda row: (row["id"] not in owner_events,
                                 not any(priority.get(n) == 0 for n in row["numbers"])))
-    return dict(ready=ready[:100], waiting=waiting)
+    result = dict(ready=ready[:100], waiting=waiting)
+    if grouped:
+        # Keep every GUID. Only extend the page for posts already in this batch.
+        posts = {n for r in ready[:100] for n in r["numbers"]}
+        result["ready"].extend(r for r in ready[100:] if posts.issuperset(r["numbers"]))
+        result.update(ready=result["ready"][:500], oldest=min(starts.values(), default=None),
+                      backlog=len(rows), version=VERSION)
+    return result
 
 
 def connect(path):
@@ -132,16 +141,24 @@ def application(env, respond):
                 deliver(db, env["HTTP_X_GITHUB_EVENT"], env["HTTP_X_GITHUB_DELIVERY"], raw,
                         env.get("HTTP_X_HUB_SIGNATURE_256", ""), os.environ["HOOK_SECRET"].encode())
             elif route == "pull":
-                timed = json.loads(raw or b"null") == {"schedule": 1}
+                options = json.loads(raw or b"null")
+                lookup = isinstance(options, dict) and "lookup" in options
+                if lookup:
+                    ids = options["lookup"]
+                    if not isinstance(ids, list) or len(ids) > 100:
+                        raise ValueError
+                    result = {"version": VERSION, "known": [i for i in ids if db.execute(
+                        "SELECT 1 FROM queue WHERE id=?", (str(UUID(i)),)).fetchone()]}
+                timed = options in ({"schedule": 1}, {"schedule": 2})
                 deadline = time.monotonic() + 20
-                while True:
-                    result = schedule(db, int(time.time())) if timed else pending(db)
-                    if (any(result.values()) if timed else result) or time.monotonic() >= deadline:
+                while not lookup:
+                    result = schedule(db, int(time.time()), options == {"schedule": 2}) if timed else pending(db)
+                    if ((result["ready"] or result["waiting"]) if timed else result) or time.monotonic() >= deadline:
                         break
                     time.sleep(1)
             elif route == "ack":
                 ids = json.loads(raw)
-                if not isinstance(ids, list) or len(ids) > 100:
+                if not isinstance(ids, list) or len(ids) > 500:
                     raise ValueError
                 keys = [str(UUID(i)) for i in ids]
                 for key in keys:

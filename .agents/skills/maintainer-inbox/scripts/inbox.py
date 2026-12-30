@@ -141,7 +141,7 @@ def _read_only(method, path, payload):
 def _retry_response(status, parsed):
     return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
-def api(path, payload=None, method=None, *, bearer=None):
+def api(path, payload=None, method=None, *, bearer=None, with_links=False):
     global _HTTP_CONN
     req_path = "/" + path.lstrip("/")
     http_method = method or ("POST" if payload is not None else "GET")
@@ -188,7 +188,7 @@ def api(path, payload=None, method=None, *, bearer=None):
         return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
-    return parsed
+    return (parsed, resp.headers.get("Link", "")) if with_links else parsed
 
 def graphql_error(errors):
     return "; ".join(str(e.get("message") or e) for e in errors if isinstance(e, dict)) or str(errors)
@@ -1146,7 +1146,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and patrol.get("deliveries"):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []

@@ -82,7 +82,7 @@ def locked():
 
 
 def batch(rows):
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
         raise ValueError("Invalid relay batch")
     ids, numbers = [], set()
     for row in rows:
@@ -281,13 +281,15 @@ def dispatch(config):
             print("Event dispatch deferred: patrol already active", flush=True)
             return None
         pending = kv_get(db, "webhook")
+        recovery = kv_get(db, "recovery")
+        resume = recovery and now >= recovery.get("retry", 0)
         # On upgrade, inherit outstanding cooldowns without writing to GitHub at startup.
         if not db.execute("SELECT 1 FROM kv WHERE key='syncAfter'").fetchone():
             deadlines = (branch_sync.cooldown_until(db, get_item(db, n)) for n, in db.execute(
                 "SELECT number FROM items WHERE state='OPEN' AND kind='pullRequest'"))
             kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
         retry = kv_get(db, "syncAfter")
-        if not pending and retry and now >= retry:
+        if not pending and not resume and retry and now >= retry:
             if not handle_branches(db, config, dict(numbers=[], pushes=True)):
                 kv_put(db, "syncAfter", now + WAKE_RESERVATION)
                 kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
@@ -303,18 +305,24 @@ def dispatch(config):
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
             message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核对执行结果。"
+        elif pending and not pending.get("completed"):
+            return None
+        elif resume:
+            message += " 本轮恢复离线任务，不传 wake。"
         elif daily_full and kv_get(db, "webhookVerified"):
             message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
-        elif pending and not pending.get("completed"):
-            print("Event dispatch waiting: webhook batch settling", flush=True)
-            return None
         elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
             return None
         # One initial patrol indexes historical commands on upgrade.
         elif kv_get(db, "prInvitationPending") is not None and not due(db, now):
             return None
         # Only a completed patrol clears the reservation before its retry deadline.
+        if resume:
+            message += " 核对 begin 返回的 recovery、numbers 与未确认写入，按 full 决定是否 scan。"
+            kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
+            if daily_full:
+                kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     if current_mode == "quiet":
@@ -342,7 +350,35 @@ def note_arrivals(db, rows):
         kv_put(db, "patrol", dict(current, arrivals=arrivals))
 
 
-def tick(config):
+def record_connection(db, now, boot, response):
+    prior = kv_get(db, "relayHealth", {})
+    previous = prior.get("at", now)
+    current = kv_get(db, "patrol") or {}
+    event = kv_get(db, "webhook") or {}
+    # The listener and all patrol processes are local. Sleep alone cannot prove exit.
+    interrupted = bool(boot and current and 0 < current.get("started", 0) < boot)
+    reboot = bool(boot and previous < boot)
+    if interrupted:
+        kv_put(db, "interruptedPatrol", current)
+        kv_put(db, "patrol", None)
+    if interrupted or (reboot and not current):
+        kv_put(db, "wakeAfter", 0)
+        kv_put(db, "dailyFullRetry", 0)
+        if event and not event.get("completed") and event.get("received", now) < boot:
+            kv_put(db, "webhook", dict(event, after=now))
+    gap = now - previous
+    if gap >= 1800 or interrupted:
+        old = kv_get(db, "recovery") or {}
+        kv_put(db, "recovery", dict(at=now, since=min(previous, old.get("since", previous),
+            current["started"] if interrupted else previous),
+            full=bool(interrupted or gap >= 21600 or old.get("full"))))
+    if gap >= 300:
+        kv_put(db, "lastDisconnect", dict(seconds=gap, restored=now, backlog=response.get("backlog")))
+    kv_put(db, "relayHealth", dict(at=now, boot=boot, version=response.get("version"),
+                                   oldest=response.get("oldest"), backlog=response.get("backlog")))
+
+
+def tick(config, boot):
     if not enabled(config):
         time.sleep(30)
         return
@@ -357,7 +393,7 @@ def tick(config):
                 kv_put(db, "webhook", None)
         print("ack", len(pending["ids"]), flush=True)
         return
-    response = request(config, "pull", {"schedule": 1})
+    response = request(config, "pull", {"schedule": 2})
     if isinstance(response, dict):
         rows = response["ready"]
         waiting = response["waiting"]
@@ -365,6 +401,7 @@ def tick(config):
                                                    for k, v in waiting.items()):
             raise ValueError("Invalid schedule")
         with locked() as db:
+            record_connection(db, int(time.time()), boot, response)
             if enabled(config) and kv_get(db, "settling", {}) != waiting:
                 kv_put(db, "settling", waiting)
         if not pending and not rows and waiting:
@@ -396,6 +433,10 @@ def tick(config):
 
 
 def main():
+    import re
+    stamp = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True)
+    found = re.search(r"sec\s*=\s*(\d+)", stamp.stdout)
+    boot = int(found[1]) if found else None
     os.environ.update(EASYDICT_MAINTENANCE="1", EASYDICT_MAINTENANCE_TRIGGER="webhook")
     os.umask(0o077)
     with (ROOT / "listener.lock").open("a") as lock:
@@ -406,7 +447,7 @@ def main():
             try:
                 config = json.loads((ROOT / "relay.json").read_text())
                 try:
-                    tick(config)
+                    tick(config, boot)
                 finally:
                     queued = dispatch(config)
                 if not confirmed and queued is not False and enabled(config):

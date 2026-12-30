@@ -16,7 +16,7 @@
 
 1. **领取与同步**：
    - 运行 `flow` `{"op":"begin","fullAfter":7200}`（附监听器传入的 `wake`；需完整扫描加 `full:true`）。若前轮异常卡死，确认无活跃进程后可用 `{"op":"reset"}` 释放锁。
-   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按事件编号与待办编号执行 `sync --numbers …`；每日完整扫描及监听器转交的 `dev` 推送另执行 `{"op":"scan","id":"本轮 id"}`。
+   - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按 begin 返回的全部 numbers 及待办编号执行 `sync --numbers …`。只要 full 为真就执行 `{"op":"scan","id":"本轮 id"}`，包括静默时段的后台恢复。
    - 监听器在分配任务前自行处理[无冲突更新分支](pr-workflow.md#纯分支同步)和已核实的同步回调，直接完成批次。混合事件、冲突变化、异常或无法确认的结果仍交给巡查。定时完整扫描和其他到期待办独立运行。
 2. **逐项推进**：
    - 每轮同步后和收尾前检查 `flow status` 的 `uiFollowup`，按[实测等待与进度同步](#实测等待与进度同步)补齐标签、核实静默提示和超期项。先处理维护者新意见，不抢占在途任务。
@@ -109,6 +109,13 @@
 - 逐项简述全部未报的 `autoClosedPRs` 并链接原帖，跨日注明补报，缺初评标未验证。复看建议不授权重开或合并。
 
 原子写入并核对完整报告后才调用 `flow` 的 `{"op":"reported","autoClosedReceipts":[…]}`，只传本次完整报告列出的关闭说明的链接，再次确认。写入失败不得标记交付，若记录发送结果失败，保留报告并说明原因。仅允许这两项本地写入。
+
+## 离线恢复与对账
+
+- 监听器记录最近成功拉取、积压和版本。断线 5 分钟后核对队列，30 分钟后增量同步，6 小时后完整扫描。重启后只有早于系统启动的本地巡查可直接释放，保留原记录并完整复核。睡眠、断网和监听器重启不能证明任务已退出。已完成批次仅重试确认。
+- 每日首次自动完整扫描和恢复轮核对 [GitHub 投递](https://api.github.com/repos/tisfeng/Easydict/hooks/725898304/deliveries?per_page=100)，按 guid、status_code、delivered_at 与 VPS 对账。失败且未入队的投递只提取编号，从 GitHub 获取当前事实，不重放写入。超出[投递历史窗口](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks)以完整扫描补查，无法还原的中间状态注明未知。
+- 读取 `flow status` 的 `recovery`，先核对未确认的评论、指派和其他写入。返回结果不明时保留原回执，按对应流程重新核实。合并同帖工作时保留所有投递 ID，逐条核实审查意见和维护者指令。结束时 `handled` 传本轮已同步且实际处理的完整 numbers，遗漏则不报完成。对账接口失败单独退避一小时，其他事件照常处理。
+- 晚报只读 `digest.recovery`。列出未恢复的连接、版本偏差、积压停滞、同步过期和无法确认的写入。正常恢复静默，勿将暂时等待视为丢失。
 
 ## Webhook 与例行部署运维
 

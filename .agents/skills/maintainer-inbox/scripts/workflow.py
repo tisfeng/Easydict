@@ -19,6 +19,7 @@ import contribution
 import pr_admission
 import invitation_state
 import issue_pr
+import recovery
 import policy
 import branch_update
 import branch_sync
@@ -56,12 +57,9 @@ def entries(db, prefix):
         yield key[len(prefix):], json.loads(value)
 
 
-def scan(db):
-    # Do not advance the cursor before all pages and snapshots are committed.
-    end = int(time.time())
-    start = kv_get(db, "gitThrough", end - 86400)
+def incremental(start):
     since = datetime.fromtimestamp(start - 300, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    numbers = set((kv_get(db, "patrol") or {}).get("numbers", []))
+    numbers = set()
     for route, field in (("issues", None), ("issues/comments", "issue_url"),
                          ("pulls/comments", "pull_request_url")):
         page = 1
@@ -72,6 +70,14 @@ def scan(db):
             if len(rows) < 100:
                 break
             page += 1
+    return numbers
+
+
+def scan(db):
+    # Do not advance the cursor before all pages and snapshots are committed.
+    end = int(time.time())
+    numbers = incremental(kv_get(db, "gitThrough", end - 86400))
+    numbers.update((kv_get(db, "patrol") or {}).get("numbers", []))
     # Include review/CI changes on existing PRs even without a notification.
     branches = []
     open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", branches)
@@ -234,6 +240,11 @@ def patrol(db, req):
                 raise ValueError("Unknown or stale webhook wake")
             needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
+        resume = kv_get(db, "recovery") or {}
+        if (policy.trigger() in ("auto", "webhook") and os.getenv("EASYDICT_MAINTENANCE") == "1"
+                and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
+                and (resume or (daily_due and current["full"]))):
+            recovery.prepare(db, current, incremental)
         current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
                                  if warning["deadline"] <= current["started"]
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
@@ -260,9 +271,13 @@ def patrol(db, req):
     pending = pr_admission.refresh_invitations(db)
     blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in current["numbers"]]
     unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
-    if (blocked or unsynced) and req.get("completed") is True:
+    incomplete = bool(current.get("recovery") and (
+        (current.get("numbers") and req.get("handled") != current["numbers"])
+        or (current["full"] and not current.get("scanned"))))
+    if (blocked or unsynced or incomplete) and req.get("completed") is True:
         req = dict(req, completed=False)
     assignments = []
+    recovery.finish(db, current, req)
     retired = []
     if (req.get("completed") is True and policy.trigger() in ("auto", "webhook")
             and os.getenv("EASYDICT_MAINTENANCE") == "1"
@@ -277,7 +292,7 @@ def patrol(db, req):
     if current.get("deliveries"):
         event = kv_get(db, "webhook")
         if event and current["deliveries"] == event["ids"]:
-            if (req.get("completed") is True and req.get("handled") == event["numbers"]
+            if (req.get("completed") is True and req.get("handled") == current["numbers"]
                     and (not current["full"] or current.get("scanned"))):
                 kv_put(db, "webhook", dict(event, completed=True))
             else:
@@ -287,7 +302,7 @@ def patrol(db, req):
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
                 assignments=assignments, closedPRLabels=retired,
                 issuePRs=list(issue_pr.pending(db)),
-                unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
+                unsynced=unsynced, status="blocked" if blocked or unsynced or incomplete else "ended", **audit(db))
 
 
 def verification_action(pending):
@@ -367,7 +382,7 @@ def digest(db):
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 issuePRs=list(issue_pr.pending(db)),
                 issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
-                pendingAssignments=issue_pr.assignment_queue(db),
+                recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -873,7 +888,7 @@ def status(db):
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
-                pendingAssignments=issue_pr.assignment_queue(db),
+                recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
