@@ -200,16 +200,17 @@ def published_reply(key, digest, pr):
     return inbox.merge_reply_url(item, digest)
 
 
-def verify_replies(snapshot, fixed):
+def verify_replies(snapshot, fixed, *, partial=None):
     plan = snapshot.get("replyPlan", {})
     pr = str(snapshot["number"])
-    required = {key for key in plan if key != pr and snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
+    required = {key for key in plan if key != pr and key not in (partial or {})
+                and snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
     if pr not in plan or {str(n) for n in fixed} != required:
         raise ValueError("Preview all PR and fixed Issue replies before completion")
     receipts = {}
     for key, digest in plan.items():
         receipts[key] = published_reply(key, digest, pr)
-        if not receipts[key]:
+        if not receipts[key] or (partial and key in partial and receipts[key] != partial[key]):
             raise ValueError(f"Missing verified merge reply on thread {key}")
     return receipts
 
@@ -281,7 +282,15 @@ def after(db, number, fixed=None, replies=None):
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
             if n not in snapshot.get("fixed", []):
                 inbox.queue_mail_review(db, int(n), "fixed")
-        receipts = verify_replies(snapshot, fixed)
+        # A progress notification on a continuing Issue is not a release commitment.
+        import issue_pr
+        partial = {}
+        for issue in snapshot.get("replyPlan", {}):
+            link = inbox.kv_get(db, issue_pr.key(issue, number)) or {}
+            if (link.get("coverage") == "partial" and link.get("event") in ("merged", "unchanged")
+                    and link.get("signature") == issue_pr.signature(pr, True)):
+                partial[issue] = link.get("receipt")
+        receipts = verify_replies(snapshot, fixed, partial=partial)
         snapshot.update(fixed=fixed, replyReceipts=receipts, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)
     return snapshot

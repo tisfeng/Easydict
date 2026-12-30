@@ -48,6 +48,13 @@ class MergeChecks(unittest.TestCase):
             guard.reply_plan(snapshot, author, {"1": "已合并，感谢 @alice", "2": body})
 
     def test_pr_only_requires_exact_unpublished_merge_result(self):
+        snapshot = dict(number=1, issues={"https://github.com/tisfeng/Easydict/issues/2": "OPEN"},
+                        replyPlan={"1": "pr", "2": "progress"})
+        with self.assertRaisesRegex(ValueError, "Preview all"):
+            guard.verify_replies(snapshot, [])
+        with self.assertRaisesRegex(ValueError, "Preview all"):
+            guard.verify_replies(snapshot, [2], partial={"2": "progress"})
+
         item = make_item(1, kind="pullRequest", state="MERGED")
         item["mergeCommit"] = {"oid": "a" * 40}
         inbox._upsert_item(self.db, item)
