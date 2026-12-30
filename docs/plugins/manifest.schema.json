@@ -1,0 +1,515 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://easydict.app/schemas/plugin-manifest.v1.schema.json",
+  "title": "Easydict Plugin Manifest (v1)",
+  "description": "Schema for manifest.json inside an Easydict .edictplugin package or development folder (Phase 1–3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestVersion",
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "main"
+  ],
+  "anyOf": [
+    {
+      "required": ["services"],
+      "properties": {
+        "services": { "minItems": 1 }
+      }
+    },
+    {
+      "required": ["actions"],
+      "properties": {
+        "actions": { "minItems": 1 }
+      }
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor autocompletion and validation."
+    },
+    "manifestVersion": {
+      "const": 1,
+      "description": "Manifest schema version. Must be 1."
+    },
+    "apiVersion": {
+      "const": 1,
+      "description": "Public Easydict plugin runtime API version. Must be 1."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$",
+      "description": "Globally unique plugin identifier in reverse-DNS or kebab-case format (e.g. com.example.custom-translator)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Human-readable display name shown in Easydict."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of the plugin (e.g. 1.0.0)."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 256,
+      "description": "Short summary of what the plugin does."
+    },
+    "author": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        }
+      ],
+      "description": "Plugin author name or metadata object."
+    },
+    "homepage": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional documentation or repository URL."
+    },
+    "minAppVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$",
+      "description": "Minimum Easydict app version required by this plugin."
+    },
+    "main": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 128,
+      "pattern": "^(?!\\/)(?!.*\\.\\.)(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.js$",
+      "description": "Relative path to the JavaScript entry file inside the plugin package (e.g. main.js)."
+    },
+    "icon": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 128,
+      "pattern": "^(?!\\/)(?!.*\\.\\.)(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.png$",
+      "description": "Optional relative path to a PNG icon (max 512 KB, 512x512 px; falls back to SF Symbol if omitted)."
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Explicit security permissions requested by the plugin. Default is deny-all.",
+      "properties": {
+        "network": {
+          "type": "array",
+          "default": [],
+          "description": "Allowed outbound HTTP(S) destinations proxied by the host. Easydict's own Vapor HTTP server port is always blocked.",
+          "items": {
+            "$ref": "#/$defs/networkRule"
+          }
+        },
+        "secrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Credential and signing capability declarations. Built-in Easydict credentials are never exposed.",
+          "properties": {
+            "signing": {
+              "type": "array",
+              "uniqueItems": true,
+              "default": [],
+              "description": "Host-side crypto/signing algorithms enabled via easydict.crypto with Keychain secret references.",
+              "items": {
+                "type": "string",
+                "enum": ["hmac-sha256", "sha256", "md5"]
+              }
+            },
+            "allowDirectRead": {
+              "type": "boolean",
+              "default": false,
+              "description": "Explicit opt-in allowing easydict.options.getSecret() to read this plugin's own Keychain secrets. Triggers a prominent install warning."
+            },
+            "directReadReason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Human-readable explanation shown to the user when allowDirectRead is true."
+            }
+          },
+          "if": {
+            "properties": {
+              "allowDirectRead": { "const": true }
+            },
+            "required": ["allowDirectRead"]
+          },
+          "then": {
+            "required": ["directReadReason"]
+          }
+        },
+        "storage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Grants access to isolated per-plugin persistent key-value storage (`easydict.storage`)."
+        },
+        "clipboard": {
+          "type": "boolean",
+          "default": false,
+          "description": "Grants write-only clipboard access (`easydict.clipboard.writeText`)."
+        },
+        "context": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reserved for extended query/action context metadata. Basic query fields and result snapshots are provided automatically to result-surface action handlers without declaring this permission."
+        },
+        "ui": {
+          "type": "boolean",
+          "default": false,
+          "description": "Grants access to controlled host UI feedback APIs (`easydict.ui.showToast`, `showText`, `query`)."
+        },
+        "services": {
+          "type": "boolean",
+          "default": false,
+          "description": "Grants access to Easydict built-in services (`easydict.services.translate`, `detectLanguage`, `speak`). Built-in service IDs are matched case-insensitively (e.g. 'google', 'apple', 'bing', 'deepl') and `serviceId` must be specified for `translate`; plugin recursion is blocked."
+        },
+        "vocabulary": {
+          "type": "boolean",
+          "default": false,
+          "description": "Grants access to add entries to the user's vocabulary collection (`easydict.vocabulary.add`)."
+        }
+      }
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 1,
+      "default": [],
+      "description": "Service plugin declarations (up to 1 service instance per plugin). Required unless at least one action is declared.",
+      "items": {
+        "$ref": "#/$defs/serviceDefinition"
+      }
+    },
+    "actions": {
+      "type": "array",
+      "default": [],
+      "description": "Action plugin contributions (post-processing, export, vocabulary, external workflows). Required unless a service is declared.",
+      "items": {
+        "$ref": "#/$defs/actionDefinition"
+      }
+    },
+    "options": {
+      "type": "array",
+      "default": [],
+      "description": "Declarative settings form fields rendered natively by Easydict in SwiftUI.",
+      "items": {
+        "$ref": "#/$defs/optionField"
+      }
+    }
+  },
+  "$defs": {
+    "httpMethod": {
+      "type": "string",
+      "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
+    },
+    "queryType": {
+      "type": "string",
+      "enum": ["word", "sentence", "paragraph", "text"]
+    },
+    "actionContext": {
+      "type": "string",
+      "enum": ["query-result", "result", "input-text", "selection"]
+    },
+    "networkRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "methods"],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["public-https", "loopback", "intranet"],
+          "default": "public-https",
+          "description": "Network access tier. 'loopback' (localhost/127.0.0.1) and 'intranet' (LAN host:port) require explicit user authorization with a prominent install warning."
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256,
+          "pattern": "^https?:\\/\\/(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)(?::[1-9][0-9]{0,4})?$",
+          "description": "Exact scheme + host (+ optional port) origin without trailing slash (e.g. https://api.example.com or http://127.0.0.1:11434)."
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/httpMethod"
+          },
+          "description": "Allowed HTTP methods for this origin."
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^\\/.*$"
+          },
+          "description": "Optional path prefix allowlist (e.g. ['/v1/translate']). Defaults to all paths under the origin when omitted."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Human-readable explanation shown during permission approval (required for loopback/intranet rules)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope": { "const": "public-https" }
+            }
+          },
+          "then": {
+            "properties": {
+              "origin": {
+                "pattern": "^https:\\/\\/(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)(?::[1-9][0-9]{0,4})?$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": { "enum": ["loopback", "intranet"] }
+            },
+            "required": ["scope"]
+          },
+          "then": {
+            "required": ["reason"]
+          }
+        }
+      ]
+    },
+    "serviceDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "capabilities"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}[a-z0-9]$",
+          "description": "Service identifier within this plugin."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Display name shown in service lists and query result cards."
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["translate", "dictionary"]
+          },
+          "description": "Declared service capabilities."
+        },
+        "streaming": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set to true when translate(query) is an async generator yielding incremental { delta } chunks."
+        },
+        "supportedLanguages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          },
+          "description": "Optional BCP-47 language codes supported by this service. Omit to accept all Easydict languages."
+        }
+      }
+    },
+    "actionWhenClause": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Host-evaluated visibility predicate controlling when this action is shown in the UI.",
+      "properties": {
+        "hasResult": {
+          "type": "boolean",
+          "description": "When true, the action is only shown if a translation/dictionary result is present."
+        },
+        "queryType": {
+          "oneOf": [
+            { "$ref": "#/$defs/queryType" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/queryType" }
+            }
+          ],
+          "description": "Restrict action visibility to one or more host-classified query types (e.g. 'word')."
+        }
+      }
+    },
+    "actionDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "handler"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$",
+          "description": "Unique action identifier within this plugin."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Menu/button label shown to the user."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional tooltip or settings description."
+        },
+        "handler": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+          "description": "Global JavaScript function name in the entry script invoked when the action triggers."
+        },
+        "contexts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["query-result"],
+          "items": { "$ref": "#/$defs/actionContext" },
+          "description": "UI surfaces where this action is offered. 'query-result' (and its 'result' alias) is active in Phase 2; 'input-text' and 'selection' are reserved for future surfaces."
+        },
+        "when": {
+          "$ref": "#/$defs/actionWhenClause"
+        }
+      }
+    },
+    "optionField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "type", "title"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "description": "Option key passed to easydict.options or fetch auth.secret."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["text", "secret", "boolean", "select", "number", "textarea"],
+          "description": "Native SwiftUI control type. 'secret' values are stored in macOS Keychain."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Field label shown in the Settings form."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Optional helper text shown below the control."
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "default": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "number" },
+            { "type": "boolean" }
+          ],
+          "description": "Default value (must not be set for 'secret' fields)."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Selectable choices when type is 'select'.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "min": {
+          "type": "number",
+          "description": "Minimum value when type is 'number'."
+        },
+        "max": {
+          "type": "number",
+          "description": "Maximum value when type is 'number'."
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Increment step when type is 'number'."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "select" } },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["options"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "secret" } },
+            "required": ["type"]
+          },
+          "then": {
+            "not": {
+              "required": ["default"]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -129,6 +129,55 @@ def check_python_syntax(repo_root: Path, paths: list[Path]) -> tuple[str, list[s
 
 
 APP_CATALOGS = {Path("Easydict/App/Localizable.xcstrings"), Path("Easydict/App/InfoPlist.xcstrings")}
+APP_INFO_PLISTS = (Path("Easydict/App/Info.plist"), Path("Easydict/App/Info-debug.plist"))
+
+
+def extract_info_plist_localizable_keys(plist: dict) -> set[str]:
+    keys: set[str] = set()
+    if not isinstance(plist, dict):
+        return keys
+    for key, value in plist.items():
+        if (
+            isinstance(key, str)
+            and key.startswith("NS")
+            and key.endswith("UsageDescription")
+            and isinstance(value, str)
+            and value.strip()
+        ):
+            keys.add(key)
+    for doc_type in plist.get("CFBundleDocumentTypes") or ():
+        if isinstance(doc_type, dict):
+            name = doc_type.get("CFBundleTypeName")
+            if isinstance(name, str) and name.strip():
+                keys.add(name)
+    for ut_key in ("UTImportedTypeDeclarations", "UTExportedTypeDeclarations"):
+        for ut_decl in plist.get(ut_key) or ():
+            if isinstance(ut_decl, dict):
+                desc = ut_decl.get("UTTypeDescription")
+                if isinstance(desc, str) and desc.strip():
+                    keys.add(desc)
+    return keys
+
+
+def info_plist_xcstrings_errors(
+    plist_rel: Path,
+    plist: dict,
+    catalog_rel: Path,
+    catalog: dict,
+) -> list[str]:
+    strings = catalog.get("strings") if isinstance(catalog, dict) else None
+    if not isinstance(strings, dict):
+        return [f"{catalog_rel}: missing strings dictionary while verifying {plist_rel}"]
+    errors: list[str] = []
+    for key in sorted(extract_info_plist_localizable_keys(plist)):
+        entry = strings.get(key)
+        if not isinstance(entry, dict):
+            errors.append(f"{catalog_rel}: missing key {key!r} required by {plist_rel}")
+            continue
+        localizations = entry.get("localizations")
+        if not isinstance(localizations, dict) or not localizations:
+            errors.append(f"{catalog_rel}: key {key!r} required by {plist_rel} has empty localizations")
+    return errors
 
 
 def catalog_errors(rel: Path, catalog: dict, regions: set[str]) -> list[str]:
@@ -176,6 +225,8 @@ def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, l
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
         return "FAIL", [f"{PBXPROJ_REL_PATH}: cannot read knownRegions ({exc})"]
     errors = []
+    info_plist_catalog_rel = Path("Easydict/App/InfoPlist.xcstrings")
+    parsed_info_plist_catalog: dict | None = None
     for rel in sorted(targets):
         try:
             parsed = json.loads((repo_root / rel).read_text(encoding="utf-8"))
@@ -184,8 +235,25 @@ def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, l
             continue
         if rel in APP_CATALOGS:
             errors.extend(catalog_errors(rel, parsed, regions))
+            if rel == info_plist_catalog_rel and isinstance(parsed, dict):
+                parsed_info_plist_catalog = parsed
         elif not isinstance(parsed, (dict, list)):
             errors.append(f"{rel}: expected JSON object or array")
+    should_check_plists = parsed_info_plist_catalog is not None and (
+        info_plist_catalog_rel in targets or any(p in APP_INFO_PLISTS for p in paths)
+    )
+    if should_check_plists:
+        for plist_rel in APP_INFO_PLISTS:
+            plist_path = repo_root / plist_rel
+            if not plist_path.is_file():
+                continue
+            try:
+                raw_plist = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", "--", plist_path])
+                parsed_plist = json.loads(raw_plist)
+            except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+                errors.append(f"{plist_rel}: cannot parse plist ({exc})")
+                continue
+            errors.extend(info_plist_xcstrings_errors(plist_rel, parsed_plist, info_plist_catalog_rel, parsed_info_plist_catalog))
     return ("FAIL" if errors else "PASS"), errors
 
 
