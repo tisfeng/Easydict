@@ -356,6 +356,7 @@ final class PluginQueryService: QueryService {
                 from: from,
                 to: to,
                 into: currentResult,
+                networkPolicy: executionConfig.networkPolicy,
                 resolveLanguage: { [weak self] code in
                     self?.languageEnum(fromCode: code) ?? PluginResultMapper.defaultLanguageResolver(code)
                 }
@@ -546,6 +547,7 @@ extension PluginQueryService {
                 from: input.from,
                 to: input.to,
                 into: currentResult,
+                networkPolicy: executionConfig.networkPolicy,
                 resolveLanguage: { [weak self] code in
                     self?.languageEnum(fromCode: code) ?? PluginResultMapper.defaultLanguageResolver(code)
                 }
@@ -606,7 +608,7 @@ extension PluginQueryService {
 
             return ExecutionConfig(
                 script: script,
-                networkPolicy: record.manifest.makeNetworkPolicy(approvedScopes: record.approvedNetworkScopeSet),
+                networkPolicy: record.manifest.makeNetworkPolicy(),
                 timeoutSeconds: timeoutSeconds,
                 options: pluginManager.options(for: pluginID),
                 pluginVersion: record.manifest.version,

@@ -33,6 +33,7 @@ enum PluginAuthorizationError: Error, LocalizedError, Equatable, Sendable {
     case allPluginsDisabled
     case pluginNotInstalled(pluginID: String)
     case pluginDisabled(pluginID: String)
+    case pluginIncompatible(pluginID: String, requiredVersion: String)
     case unauthorizedInvocationSource(pluginID: String, source: PluginInvocationSource)
 
     // MARK: Internal
@@ -45,6 +46,8 @@ enum PluginAuthorizationError: Error, LocalizedError, Equatable, Sendable {
             "Plugin '\(pluginID)' is not installed."
         case let .pluginDisabled(pluginID):
             "Plugin '\(pluginID)' is disabled."
+        case let .pluginIncompatible(pluginID, requiredVersion):
+            "Plugin '\(pluginID)' requires Easydict \(requiredVersion) or later."
         case let .unauthorizedInvocationSource(pluginID, source):
             "Plugin '\(pluginID)' cannot be invoked from '\(source.rawValue)'."
         }
@@ -172,7 +175,6 @@ final class PluginManager: @unchecked Sendable {
     @discardableResult
     func installArchive(
         at archiveURL: URL,
-        approvedNetworkScopes: Set<PluginNetworkScope> = [.publicHTTPS],
         approvedDirectSecretRead: Bool = false,
         approvedBuiltInServices: Bool = false
     ) throws
@@ -180,7 +182,6 @@ final class PluginManager: @unchecked Sendable {
         let inspection = try installer.inspectPackage(at: archiveURL)
         try verifyPermissionApprovals(
             manifest: inspection.manifest,
-            approvedNetworkScopes: approvedNetworkScopes,
             approvedDirectSecretRead: approvedDirectSecretRead,
             approvedBuiltInServices: approvedBuiltInServices
         )
@@ -190,7 +191,6 @@ final class PluginManager: @unchecked Sendable {
             let record = try recordInstallation(
                 manifest: manifest,
                 sourceKind: .archive,
-                approvedNetworkScopes: approvedNetworkScopes,
                 approvedDirectSecretRead: approvedDirectSecretRead,
                 approvedBuiltInServices: approvedBuiltInServices
             )
@@ -213,7 +213,6 @@ final class PluginManager: @unchecked Sendable {
     @discardableResult
     func loadDevelopmentFolder(
         at folderURL: URL,
-        approvedNetworkScopes: Set<PluginNetworkScope> = [.publicHTTPS],
         approvedDirectSecretRead: Bool = false,
         approvedBuiltInServices: Bool = false
     ) throws
@@ -222,7 +221,6 @@ final class PluginManager: @unchecked Sendable {
         let manifest = try installer.validateDevelopmentFolder(at: standardizedURL)
         try verifyPermissionApprovals(
             manifest: manifest,
-            approvedNetworkScopes: approvedNetworkScopes,
             approvedDirectSecretRead: approvedDirectSecretRead,
             approvedBuiltInServices: approvedBuiltInServices
         )
@@ -230,14 +228,13 @@ final class PluginManager: @unchecked Sendable {
         return try recordInstallation(
             manifest: manifest,
             sourceKind: .developmentFolder(path: standardizedURL.path),
-            approvedNetworkScopes: approvedNetworkScopes,
             approvedDirectSecretRead: approvedDirectSecretRead,
             approvedBuiltInServices: approvedBuiltInServices
         )
     }
 
     /// Re-reads and re-validates a plugin's manifest and files from disk, refreshing its registration
-    /// while preserving enabled state, automatic query consent, options, and Keychain secrets.
+    /// while preserving enabled state, options, and Keychain secrets.
     @discardableResult
     func reloadPlugin(pluginID: String) throws -> PluginRecord {
         guard let existing = plugin(id: pluginID) else {
@@ -254,7 +251,6 @@ final class PluginManager: @unchecked Sendable {
 
         try verifyPermissionApprovals(
             manifest: manifest,
-            approvedNetworkScopes: existing.approvedNetworkScopeSet,
             approvedDirectSecretRead: existing.approvedDirectSecretRead,
             approvedBuiltInServices: existing.approvedBuiltInServices
         )
@@ -327,12 +323,20 @@ final class PluginManager: @unchecked Sendable {
         }
 
         if purgeData {
+            let persistedSecretKeys = optionsStore.loadKnownSecretKeys(pluginID: pluginID)
+            let secretKeys = Array(
+                Set(removed.knownSecretKeys)
+                    .union(removed.manifest.secretOptionFields.map(\.key))
+                    .union(persistedSecretKeys)
+            ).sorted()
             try optionsStore.removePluginData(pluginID: pluginID)
+            try secretStore.removeAllSecrets(pluginID: pluginID, keys: secretKeys)
+            logger.removeLogs(pluginID: pluginID)
+        } else {
             let secretKeys = Array(
                 Set(removed.knownSecretKeys).union(removed.manifest.secretOptionFields.map(\.key))
             ).sorted()
-            try secretStore.removeAllSecrets(pluginID: pluginID, keys: secretKeys)
-            logger.removeLogs(pluginID: pluginID)
+            optionsStore.recordKnownSecretKeys(secretKeys, pluginID: pluginID)
         }
 
         PluginIconCache.shared.invalidateAll()
@@ -364,6 +368,7 @@ final class PluginManager: @unchecked Sendable {
         }
         if let value, !value.isEmpty {
             try secretStore.setSecret(value, pluginID: pluginID, key: key)
+            optionsStore.recordKnownSecretKeys([key], pluginID: pluginID)
         } else {
             try secretStore.removeSecret(pluginID: pluginID, key: key)
         }
@@ -413,6 +418,11 @@ final class PluginManager: @unchecked Sendable {
         }
         guard record.enabled else {
             return .failure(.pluginDisabled(pluginID: pluginID))
+        }
+        guard PluginCompatibility.isCompatible(record.manifest) else {
+            return .failure(
+                .pluginIncompatible(pluginID: pluginID, requiredVersion: record.manifest.minAppVersion ?? "")
+            )
         }
 
         switch source {
@@ -564,7 +574,6 @@ extension PluginManager {
     @discardableResult
     func installFolder(
         from folderURL: URL,
-        approvedNetworkScopes: Set<PluginNetworkScope> = [.publicHTTPS],
         approvedDirectSecretRead: Bool = false,
         approvedBuiltInServices: Bool = false
     ) throws
@@ -573,7 +582,6 @@ extension PluginManager {
         let manifestPreview = try installer.validateDevelopmentFolder(at: standardizedURL)
         try verifyPermissionApprovals(
             manifest: manifestPreview,
-            approvedNetworkScopes: approvedNetworkScopes,
             approvedDirectSecretRead: approvedDirectSecretRead,
             approvedBuiltInServices: approvedBuiltInServices
         )
@@ -583,7 +591,6 @@ extension PluginManager {
             let record = try recordInstallation(
                 manifest: manifest,
                 sourceKind: .archive,
-                approvedNetworkScopes: approvedNetworkScopes,
                 approvedDirectSecretRead: approvedDirectSecretRead,
                 approvedBuiltInServices: approvedBuiltInServices
             )
@@ -672,21 +679,9 @@ extension PluginManager {
 
     private func verifyPermissionApprovals(
         manifest: PluginManifest,
-        approvedNetworkScopes: Set<PluginNetworkScope>,
         approvedDirectSecretRead: Bool,
         approvedBuiltInServices: Bool
     ) throws {
-        let requestedScopes = manifest.requestedNetworkScopes
-        if requestedScopes.contains(.loopback), !approvedNetworkScopes.contains(.loopback) {
-            throw PluginManagerError.missingApproval(
-                "Plugin '\(manifest.id)' requires explicit user approval for loopback network access."
-            )
-        }
-        if requestedScopes.contains(.intranet), !approvedNetworkScopes.contains(.intranet) {
-            throw PluginManagerError.missingApproval(
-                "Plugin '\(manifest.id)' requires explicit user approval for intranet network access."
-            )
-        }
         if manifest.requiresDirectSecretRead, !approvedDirectSecretRead {
             throw PluginManagerError.missingApproval(
                 "Plugin '\(manifest.id)' requires explicit user approval for direct secret reading."
@@ -702,12 +697,12 @@ extension PluginManager {
     private func recordInstallation(
         manifest: PluginManifest,
         sourceKind: PluginSourceKind,
-        approvedNetworkScopes: Set<PluginNetworkScope>,
         approvedDirectSecretRead: Bool,
         approvedBuiltInServices: Bool
     ) throws
         -> PluginRecord {
         let now = Date()
+        let persistedKeys = optionsStore.loadKnownSecretKeys(pluginID: manifest.id)
         let savedRecord = try lock.withLock { () -> PluginRecord in
             var candidate = snapshot
             if let index = candidate.plugins.firstIndex(where: { $0.id == manifest.id }) {
@@ -715,12 +710,12 @@ extension PluginManager {
                 existing.manifest = manifest
                 existing.sourceKind = sourceKind
                 existing.updatedAt = now
-                existing.approvedNetworkScopes = Array(approvedNetworkScopes.union([.publicHTTPS]))
-                    .sorted { $0.rawValue < $1.rawValue }
                 existing.approvedDirectSecretRead = approvedDirectSecretRead
                 existing.approvedBuiltInServices = approvedBuiltInServices
                 existing.knownSecretKeys = Array(
-                    Set(existing.knownSecretKeys).union(manifest.secretOptionFields.map(\.key))
+                    Set(existing.knownSecretKeys)
+                        .union(persistedKeys)
+                        .union(manifest.secretOptionFields.map(\.key))
                 ).sorted()
                 candidate.plugins[index] = existing
                 try registry.save(candidate)
@@ -734,9 +729,9 @@ extension PluginManager {
                     installedAt: now,
                     updatedAt: now,
                     enabled: false,
-                    approvedNetworkScopes: Array(approvedNetworkScopes),
                     approvedDirectSecretRead: approvedDirectSecretRead,
-                    approvedBuiltInServices: approvedBuiltInServices
+                    approvedBuiltInServices: approvedBuiltInServices,
+                    knownSecretKeys: persistedKeys
                 )
                 candidate.plugins.append(newRecord)
                 try registry.save(candidate)
@@ -744,6 +739,7 @@ extension PluginManager {
                 return newRecord
             }
         }
+        optionsStore.recordKnownSecretKeys(savedRecord.knownSecretKeys, pluginID: savedRecord.id)
 
         PluginIconCache.shared.invalidateAll()
         syncRegisteredServices()

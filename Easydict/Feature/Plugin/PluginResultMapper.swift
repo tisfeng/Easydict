@@ -13,6 +13,8 @@ import Foundation
 /// Unidirectional mapper from the versioned public `PluginTranslateResult` protocol
 /// into Easydict's internal `QueryResult` and `DictionaryEntry` models.
 enum PluginResultMapper {
+    // MARK: Internal
+
     /// Applies `pluginResult` onto `targetResult`, preserving plain `text` in `translatedResults`
     /// for copy/history and mapping any structured `dictionary` into `DictionaryEntry`.
     @discardableResult
@@ -22,6 +24,7 @@ enum PluginResultMapper {
         from: TranslationLanguage,
         to: TranslationLanguage,
         into targetResult: QueryResult? = nil,
+        networkPolicy: PluginNetworkPolicy = PluginNetworkPolicy(allowsNetwork: true),
         resolveLanguage: (String) -> TranslationLanguage = defaultLanguageResolver
     )
         -> QueryResult {
@@ -46,6 +49,7 @@ enum PluginResultMapper {
                 dictionary,
                 queryText: queryText,
                 defaultLanguage: targetResult.from,
+                networkPolicy: networkPolicy,
                 resolveLanguage: resolveLanguage
             )
         } else {
@@ -80,6 +84,7 @@ enum PluginResultMapper {
         _ dictionary: PluginDictionaryResult,
         queryText: String,
         defaultLanguage: TranslationLanguage,
+        networkPolicy: PluginNetworkPolicy = PluginNetworkPolicy(allowsNetwork: true),
         resolveLanguage: (String) -> TranslationLanguage = defaultLanguageResolver
     )
         -> DictionaryEntry {
@@ -98,8 +103,7 @@ enum PluginResultMapper {
 
             for item in items {
                 let phoneticValue = normalizePhoneticValue(item.text)
-                let speakURL = item.audioUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let resolvedSpeakURL = (speakURL?.isEmpty == false) ? speakURL : nil
+                let resolvedSpeakURL = sanitizeAudioURL(item.audioUrl, policy: networkPolicy)
                 guard phoneticValue != nil || resolvedSpeakURL != nil else {
                     continue
                 }
@@ -187,5 +191,21 @@ enum PluginResultMapper {
             synonyms: synonyms,
             antonyms: antonyms
         )
+    }
+
+    // MARK: Private
+
+    /// Only allows `https://` audio URLs when the plugin has network permission and does not target Easydict's server.
+    private static func sanitizeAudioURL(_ raw: String?, policy: PluginNetworkPolicy) -> String? {
+        guard policy.allowsNetwork,
+              let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              (try? policy.validate(url: url, method: "GET")) != nil
+        else {
+            return nil
+        }
+        return trimmed
     }
 }

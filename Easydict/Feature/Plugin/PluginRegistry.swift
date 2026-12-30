@@ -27,7 +27,6 @@ struct PluginRecord: Codable, Equatable, Sendable, Identifiable {
         installedAt: Date = Date(),
         updatedAt: Date = Date(),
         enabled: Bool = false,
-        approvedNetworkScopes: [PluginNetworkScope] = [.publicHTTPS],
         approvedDirectSecretRead: Bool = false,
         approvedBuiltInServices: Bool = false,
         knownSecretKeys: [String] = []
@@ -38,8 +37,6 @@ struct PluginRecord: Codable, Equatable, Sendable, Identifiable {
         self.installedAt = installedAt
         self.updatedAt = updatedAt
         self.enabled = enabled
-        self.approvedNetworkScopes = Array(Set(approvedNetworkScopes).union([.publicHTTPS]))
-            .sorted { $0.rawValue < $1.rawValue }
         self.approvedDirectSecretRead = approvedDirectSecretRead
         self.approvedBuiltInServices = approvedBuiltInServices
         self.knownSecretKeys = Array(
@@ -55,10 +52,6 @@ struct PluginRecord: Codable, Equatable, Sendable, Identifiable {
         self.installedAt = try container.decode(Date.self, forKey: .installedAt)
         self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         self.enabled = try container.decode(Bool.self, forKey: .enabled)
-        let scopes = try container.decodeIfPresent([PluginNetworkScope].self, forKey: .approvedNetworkScopes)
-            ?? [.publicHTTPS]
-        self.approvedNetworkScopes = Array(Set(scopes).union([.publicHTTPS]))
-            .sorted { $0.rawValue < $1.rawValue }
         self.approvedDirectSecretRead = try container.decodeIfPresent(Bool.self, forKey: .approvedDirectSecretRead)
             ?? false
         self.approvedBuiltInServices = try container.decodeIfPresent(Bool.self, forKey: .approvedBuiltInServices)
@@ -77,7 +70,6 @@ struct PluginRecord: Codable, Equatable, Sendable, Identifiable {
     var installedAt: Date
     var updatedAt: Date
     var enabled: Bool
-    var approvedNetworkScopes: [PluginNetworkScope]
     var approvedDirectSecretRead: Bool
     var approvedBuiltInServices: Bool
     var knownSecretKeys: [String]
@@ -89,10 +81,6 @@ struct PluginRecord: Codable, Equatable, Sendable, Identifiable {
     var isDevelopmentFolder: Bool {
         if case .developmentFolder = sourceKind { return true }
         return false
-    }
-
-    var approvedNetworkScopeSet: Set<PluginNetworkScope> {
-        Set(approvedNetworkScopes).union([.publicHTTPS])
     }
 }
 

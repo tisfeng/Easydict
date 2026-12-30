@@ -67,9 +67,36 @@ final class PluginOptionsStore: @unchecked Sendable {
                 resolved[field.key] = value
             } else if let defaultValue = field.defaultValue {
                 resolved[field.key] = defaultValue
+            } else if field.type == .select, let firstChoice = field.options?.first?.value {
+                resolved[field.key] = .string(firstChoice)
             }
         }
         return resolved
+    }
+
+    /// Loads historical Keychain secret key names persisted alongside `PluginData/<pluginID>/`.
+    func loadKnownSecretKeys(pluginID: String) -> [String] {
+        let fileURL = secretKeysFileURL(for: pluginID)
+        guard fileManager.fileExists(atPath: fileURL.path),
+              let data = try? Data(contentsOf: fileURL),
+              let keys = try? JSONDecoder().decode([String].self, from: data)
+        else { return [] }
+        return keys
+    }
+
+    /// Persists the union of known secret key names inside `PluginData/<pluginID>/` so uninstalling
+    /// with retained data preserves the key index for a later full purge.
+    func recordKnownSecretKeys(_ keys: [String], pluginID: String) {
+        let filtered = keys.filter { !$0.isEmpty }
+        guard !filtered.isEmpty else { return }
+        lock.withLock {
+            let merged = Array(Set(loadKnownSecretKeys(pluginID: pluginID)).union(filtered)).sorted()
+            let dirURL = pathManager.pluginDataDirectory(for: pluginID)
+            try? pathManager.ensureDirectoryExists(at: dirURL)
+            if let data = try? JSONEncoder().encode(merged) {
+                try? data.write(to: secretKeysFileURL(for: pluginID), options: .atomic)
+            }
+        }
     }
 
     func setOption(
@@ -135,6 +162,10 @@ final class PluginOptionsStore: @unchecked Sendable {
     private let pathManager: AppPathManager
     private let fileManager: FileManager
     private let lock = NSLock()
+
+    private func secretKeysFileURL(for pluginID: String) -> URL {
+        pathManager.pluginDataDirectory(for: pluginID).appendingPathComponent("secret-keys.json")
+    }
 
     private func saveOptionsLocked(_ values: [String: PluginOptionValue], pluginID: String) throws {
         let dirURL = pathManager.pluginDataDirectory(for: pluginID)

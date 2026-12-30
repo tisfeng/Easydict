@@ -40,46 +40,6 @@ enum PluginFilePicker {
     }
 }
 
-// MARK: - PluginCompatibility
-
-enum PluginCompatibility {
-    // MARK: Internal
-
-    static var currentAppVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
-    }
-
-    static func isCompatible(_ manifest: PluginManifest, appVersion: String = currentAppVersion) -> Bool {
-        guard manifest.manifestVersion == 1, manifest.apiVersion == 1 else {
-            return false
-        }
-        guard let minAppVersion = manifest.minAppVersion, !minAppVersion.isEmpty else {
-            return true
-        }
-        return compareVersions(appVersion, minAppVersion) != .orderedAscending
-    }
-
-    static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        let lhsParts = numericVersionParts(lhs)
-        let rhsParts = numericVersionParts(rhs)
-        let count = max(lhsParts.count, rhsParts.count)
-        for index in 0 ..< count {
-            let left = index < lhsParts.count ? lhsParts[index] : 0
-            let right = index < rhsParts.count ? rhsParts[index] : 0
-            if left < right { return .orderedAscending }
-            if left > right { return .orderedDescending }
-        }
-        return .orderedSame
-    }
-
-    // MARK: Private
-
-    private static func numericVersionParts(_ version: String) -> [Int] {
-        let core = version.split(separator: "-", maxSplits: 1).first.map(String.init) ?? version
-        return core.split(separator: ".").map { Int($0) ?? 0 }
-    }
-}
-
 // MARK: - PluginBadge
 
 struct PluginBadge: View {
@@ -114,65 +74,16 @@ struct PluginBadge: View {
     }
 }
 
-// MARK: - PluginNetworkRuleRow
+// MARK: - PluginNetworkAccessRow
 
-struct PluginNetworkRuleRow: View {
-    // MARK: Internal
-
-    let rule: PluginManifestNetworkRule
-
+struct PluginNetworkAccessRow: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                PluginBadge(titleKey: scopeTitleKey, tint: scopeTint)
-
-                Text(verbatim: rule.origin)
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 4)
-
-                Text(verbatim: rule.methods.map { $0.uppercased() }.joined(separator: ", "))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-
-            if let paths = rule.paths, !paths.isEmpty {
-                Text("plugin.permissions.paths \(paths.joined(separator: ", "))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let reason = rule.reason, !reason.isEmpty {
-                Text(verbatim: reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    // MARK: Private
-
-    private var scopeTitleKey: LocalizedStringKey {
-        switch rule.scope {
-        case .publicHTTPS:
-            "plugin.permissions.scope.public_https"
-        case .loopback:
-            "plugin.permissions.scope.loopback"
-        case .intranet:
-            "plugin.permissions.scope.intranet"
-        }
-    }
-
-    private var scopeTint: Color {
-        switch rule.scope {
-        case .publicHTTPS:
-            .blue
-        case .intranet, .loopback:
-            .orange
+        HStack(alignment: .top, spacing: 8) {
+            PluginBadge(titleKey: "plugin.permissions.badge.network", tint: .blue)
+            Text("plugin.permissions.network.description")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -96,6 +96,31 @@ struct PluginManagerView: View {
             )
             .environment(\.locale, locale)
         }
+        .sheet(item: $configuringPluginRecord, onDismiss: {
+            reloadPlugins()
+        }) { record in
+            VStack(spacing: 0) {
+                Form {
+                    PluginOptionsView(pluginID: record.id, pluginManager: pluginManager)
+                }
+                .formStyle(.grouped)
+
+                Divider()
+
+                HStack {
+                    Spacer()
+                    Button("setting.sheet.done") {
+                        configuringPluginRecord = nil
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 360, idealHeight: 460)
+            .environment(\.locale, locale)
+        }
         .onChange(of: pendingInstall?.id) { _, _ in
             if let tempDir = pendingInstall?.cleanupTempDirectory {
                 activeTempCleanupDirectory = tempDir
@@ -187,6 +212,7 @@ struct PluginManagerView: View {
     @State private var pendingInstall: InstallRequest?
     @State private var activeTempCleanupDirectory: URL?
     @State private var uninstallRequest: UninstallRequest?
+    @State private var configuringPluginRecord: PluginRecord?
     @State private var alertMessage: String?
 
     private let pluginManager: PluginManager
@@ -259,6 +285,9 @@ struct PluginManagerView: View {
                                     }
                                 }
                             },
+                            onConfigure: (record.manifest.options?.isEmpty == false)
+                                ? { configuringPluginRecord = record }
+                                : nil,
                             onReload: {
                                 performAction {
                                     try pluginManager.reloadPlugin(pluginID: record.id)
@@ -405,6 +434,7 @@ private struct PluginManagerRow: View {
     let pluginManager: PluginManager
     let disableAllPlugins: Bool
     let onToggleEnabled: (Bool) -> ()
+    let onConfigure: (() -> ())?
     let onReload: () -> ()
     let onUpdate: () -> ()
     let onViewLog: () -> ()
@@ -470,6 +500,13 @@ private struct PluginManagerRow: View {
                 .disabled(disableAllPlugins || !isCompatible)
 
                 Menu {
+                    if let onConfigure {
+                        Button("plugin.manager.action.configure") {
+                            onConfigure()
+                        }
+                        Divider()
+                    }
+
                     Button("plugin.manager.action.reload") {
                         onReload()
                     }

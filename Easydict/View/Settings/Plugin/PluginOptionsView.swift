@@ -19,9 +19,18 @@ struct PluginOptionsView: View {
     // MARK: Lifecycle
 
     init(service: PluginQueryService, pluginManager: PluginManager = .shared) {
+        self.pluginID = service.pluginID
         self.service = service
         self.pluginManager = pluginManager
         _record = State(initialValue: pluginManager.plugin(id: service.pluginID))
+        _disableAllPlugins = State(initialValue: pluginManager.disableAllPlugins)
+    }
+
+    init(pluginID: String, pluginManager: PluginManager = .shared) {
+        self.pluginID = pluginID
+        self.service = nil
+        self.pluginManager = pluginManager
+        _record = State(initialValue: pluginManager.plugin(id: pluginID))
         _disableAllPlugins = State(initialValue: pluginManager.disableAllPlugins)
     }
 
@@ -37,13 +46,15 @@ struct PluginOptionsView: View {
                 }
 
                 permissionsSection(record)
-                actionsSection(record)
+                if service != nil {
+                    actionsSection(record)
+                }
             } else {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("plugin.unavailable.title")
                             .font(.headline)
-                        Text("plugin.unavailable.detail \(service.pluginID)")
+                        Text("plugin.unavailable.detail \(pluginID)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -83,7 +94,8 @@ struct PluginOptionsView: View {
     @State private var isValidationAlertPresented = false
     @State private var isShowingPluginManager = false
 
-    private let service: PluginQueryService
+    private let pluginID: String
+    private let service: PluginQueryService?
     private let pluginManager: PluginManager
 
     @ViewBuilder
@@ -276,19 +288,17 @@ struct PluginOptionsView: View {
 
     @ViewBuilder
     private func permissionsSection(_ record: PluginRecord) -> some View {
-        let networkRules = record.manifest.permissions?.network ?? []
+        let allowsNetwork = record.manifest.allowsNetwork
         let secretPermissions = record.manifest.permissions?.secrets
         let actions = record.manifest.actions ?? []
 
         Section("plugin.options.section.permissions") {
-            if networkRules.isEmpty {
+            if allowsNetwork {
+                PluginNetworkAccessRow()
+            } else {
                 Text("plugin.install.permissions.none")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(networkRules.enumerated()), id: \.offset) { _, rule in
-                    PluginNetworkRuleRow(rule: rule)
-                }
             }
 
             if let signing = secretPermissions?.signing, !signing.isEmpty {
@@ -372,7 +382,7 @@ extension PluginOptionsView {
 
     private func reloadState() {
         disableAllPlugins = pluginManager.disableAllPlugins
-        record = pluginManager.plugin(id: service.pluginID)
+        record = pluginManager.plugin(id: pluginID)
         guard let record else { return }
 
         let resolved = pluginManager.options(for: record.id)
@@ -556,7 +566,7 @@ extension PluginOptionsView {
     }
 
     private func validatePlugin() {
-        guard !isValidating else { return }
+        guard let service, !isValidating else { return }
         flushAllSecretDrafts()
         isValidating = true
 

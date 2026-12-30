@@ -468,9 +468,7 @@ extension PluginCoreIntegrationTests {
             )
         }
         let client = PluginHTTPClient(secretStore: secretStore, transport: transport)
-        let policy = PluginNetworkPolicy(rules: [
-            PluginNetworkRule(scheme: "https", host: "api.example.com"),
-        ])
+        let policy = PluginNetworkPolicy(allowsNetwork: true)
         let request = PluginHTTPRequest(
             pluginID: "test.leak",
             url: "https://api.example.com/v1/translate?lang=en",
@@ -489,10 +487,7 @@ extension PluginCoreIntegrationTests {
         #expect(!streamMeta.url.contains("top-secret-key-42"))
         #expect(streamMeta.headers["set-cookie"] == nil)
 
-        let redirectPolicy = PluginNetworkPolicy(rules: [
-            PluginNetworkRule(scheme: "https", host: "origin-a.example.com"),
-            PluginNetworkRule(scheme: "https", host: "origin-b.example.com"),
-        ])
+        let redirectPolicy = PluginNetworkPolicy(allowsNetwork: true)
         let delegate = RedirectPolicyDelegate(
             policy: redirectPolicy,
             originalOrigin: "https://origin-a.example.com",
@@ -513,23 +508,13 @@ extension PluginCoreIntegrationTests {
         #expect(PluginNetworkPolicy.isNonCanonicalIPHost("0x7f000001"))
         #expect(PluginNetworkPolicy.isNonCanonicalIPHost("127.1"))
         #expect(PluginNetworkPolicy.isNonCanonicalIPHost("0177.0.0.1"))
-        #expect(!PluginNetworkPolicy.isPrivateOrIntranetHost("2130706433"))
         #expect(PluginNetworkPolicy.isLoopbackHost("localhost."))
         #expect(PluginNetworkPolicy.isLoopbackHost("::"))
         #expect(PluginNetworkPolicy.isLoopbackHost("0:0:0:0:0:0:0:1"))
         #expect(PluginNetworkPolicy.isLoopbackHost("::ffff:127.0.0.1"))
         #expect(PluginNetworkPolicy.isLoopbackHost("::ffff:0.0.0.0"))
 
-        let vaporPolicy = PluginNetworkPolicy(
-            rules: [
-                PluginNetworkRule(scheme: "http", host: "localhost", port: 8080),
-                PluginNetworkRule(scheme: "http", host: "::1", port: 8080),
-                PluginNetworkRule(scheme: "http", host: "::", port: 8080),
-                PluginNetworkRule(scheme: "http", host: "::ffff:127.0.0.1", port: 8080),
-                PluginNetworkRule(scheme: "http", host: "2130706433", port: 8080),
-            ],
-            blockedLocalPorts: [8080]
-        )
+        let vaporPolicy = PluginNetworkPolicy(allowsNetwork: true, blockedLocalPorts: [8080])
         for raw in [
             "http://localhost.:8080/translate",
             "http://2130706433:8080/translate",
@@ -543,6 +528,17 @@ extension PluginCoreIntegrationTests {
         ] {
             let url = try #require(URL(string: raw))
             #expect(throws: PluginError.self) { try vaporPolicy.validate(url: url, method: "POST") }
+        }
+        // Offline policy rejects all outbound HTTP requests.
+        let offlinePolicy = PluginNetworkPolicy(allowsNetwork: false)
+        #expect(throws: PluginError.self) {
+            try offlinePolicy.validate(url: try #require(URL(string: "https://api.example.com/v1")), method: "GET")
+        }
+        // DNS resolution check blocks loopback alias on blocked VaporServer port.
+        #expect(throws: PluginError.self) {
+            try vaporPolicy.validateResolvedDestination(
+                for: try #require(URL(string: "http://localhost:8080/selectedText"))
+            )
         }
     }
 
@@ -565,7 +561,7 @@ extension PluginCoreIntegrationTests {
             httpClient: PluginHTTPClient(secretStore: secretStore, transport: errorTransport),
             secretStore: secretStore
         )
-        let policy = PluginNetworkPolicy(rules: [PluginNetworkRule(scheme: "https", host: "api.example.com")])
+        let policy = PluginNetworkPolicy(allowsNetwork: true)
 
         let script = """
         async function translate(query) {

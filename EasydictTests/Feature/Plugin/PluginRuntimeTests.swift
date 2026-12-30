@@ -280,10 +280,6 @@ struct PluginRuntimeTests {
         #expect(blocked["vaporLocalhost"] == "BLOCKED")
         #expect(blocked["vaporIPv4"] == "BLOCKED")
         #expect(blocked["vaporIPv6"] == "BLOCKED")
-        #expect(blocked["unlistedOrigin"] == "BLOCKED")
-        #expect(blocked["publicHTTP"] == "BLOCKED")
-        #expect(blocked["wrongMethod"] == "BLOCKED")
-        #expect(blocked["wrongPath"] == "BLOCKED")
 
         // Verify ephemeral URLSession configuration disables shared app cookies.
         let sessionConfig = URLSessionPluginHTTPTransport.makeEphemeralConfiguration()
@@ -308,9 +304,7 @@ struct PluginRuntimeTests {
             )
         }
         let oversizedClient = PluginHTTPClient(transport: oversizedTransport)
-        let policy = PluginNetworkPolicy(rules: [
-            PluginNetworkRule(scheme: "https", host: "api.example.com"),
-        ])
+        let policy = PluginNetworkPolicy(allowsNetwork: true)
 
         do {
             _ = try await oversizedClient.perform(
@@ -567,52 +561,6 @@ struct PluginRuntimeTests {
     }
 
     private func makeHTTPTestPolicy(vaporPort: Int) -> PluginNetworkPolicy {
-        // Intentionally include localhost:8080 in allowlist to prove VaporServer port is STILL unconditionally blocked!
-        PluginNetworkPolicy(
-            rules: [
-                PluginNetworkRule(
-                    scheme: "https",
-                    host: "api.example.com",
-                    allowedMethods: ["POST"],
-                    allowedPathPrefixes: ["/v2"]
-                ),
-                PluginNetworkRule(
-                    scheme: "http",
-                    host: "127.0.0.1",
-                    port: 11434,
-                    allowedMethods: ["GET"],
-                    allowedPathPrefixes: ["/api"]
-                ),
-                PluginNetworkRule(
-                    scheme: "http",
-                    host: "192.168.1.50",
-                    port: 9000,
-                    allowedMethods: ["GET"],
-                    allowedPathPrefixes: ["/translate"]
-                ),
-                PluginNetworkRule(
-                    scheme: "http",
-                    host: "localhost",
-                    port: vaporPort,
-                    allowedMethods: ["POST"],
-                    allowedPathPrefixes: ["/"]
-                ),
-                PluginNetworkRule(
-                    scheme: "http",
-                    host: "127.0.0.1",
-                    port: vaporPort,
-                    allowedMethods: ["POST"],
-                    allowedPathPrefixes: ["/"]
-                ),
-                PluginNetworkRule(
-                    scheme: "http",
-                    host: "::1",
-                    port: vaporPort,
-                    allowedMethods: ["POST"],
-                    allowedPathPrefixes: ["/"]
-                ),
-            ],
-            blockedLocalPorts: [vaporPort]
-        )
+        PluginNetworkPolicy(allowsNetwork: true, blockedLocalPorts: [vaporPort])
     }
 }

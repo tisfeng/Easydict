@@ -72,8 +72,6 @@ struct PluginInstallView: View {
     @State private var existingRecord: PluginRecord?
     @State private var loadError: String?
     @State private var installError: String?
-    @State private var approveLoopback = false
-    @State private var approveIntranet = false
     @State private var approveDirectSecretRead = false
     @State private var approveBuiltInServices = false
     @State private var isInstalling = false
@@ -99,12 +97,6 @@ struct PluginInstallView: View {
     private var canInstall: Bool {
         guard let manifest = activeManifest, loadError == nil, !isInstalling else { return false }
         guard PluginCompatibility.isCompatible(manifest) else { return false }
-        if manifest.requestedNetworkScopes.contains(.loopback), !approveLoopback {
-            return false
-        }
-        if manifest.requestedNetworkScopes.contains(.intranet), !approveIntranet {
-            return false
-        }
         if manifest.requiresDirectSecretRead, !approveDirectSecretRead {
             return false
         }
@@ -343,12 +335,12 @@ struct PluginInstallView: View {
 
     @ViewBuilder
     private func permissionsCard(manifest: PluginManifest) -> some View {
-        let networkRules = manifest.permissions?.network ?? []
+        let allowsNetwork = manifest.allowsNetwork
         let secretPermissions = manifest.permissions?.secrets
         let signing = secretPermissions?.signing ?? []
         let hasDirectSecretRead = manifest.requiresDirectSecretRead
         let actions = manifest.actions ?? []
-        let hasAnyPermission = !networkRules.isEmpty
+        let hasAnyPermission = allowsNetwork
             || !signing.isEmpty
             || hasDirectSecretRead
             || manifest.hasExtendedPermissions
@@ -363,24 +355,18 @@ struct PluginInstallView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                if !networkRules.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(networkRules.enumerated()), id: \.offset) { index, rule in
-                            if index > 0 {
-                                Divider()
-                            }
-                            PluginNetworkRuleRow(rule: rule)
-                        }
-                    }
-                    .padding(12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color(nsColor: .controlBackgroundColor))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                    )
+                if allowsNetwork {
+                    PluginNetworkAccessRow()
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color(nsColor: .controlBackgroundColor))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                        )
                 }
 
                 if manifest.hasExtendedPermissions {
@@ -434,20 +420,6 @@ struct PluginInstallView: View {
 extension PluginInstallView {
     @ViewBuilder
     private func approvalCheckboxes(for manifest: PluginManifest) -> some View {
-        if manifest.requestedNetworkScopes.contains(.loopback) {
-            approvalCheckbox(
-                isOn: $approveLoopback,
-                titleKey: "plugin.install.approve.loopback.title",
-                descriptionKey: "plugin.install.approve.loopback.description"
-            )
-        }
-        if manifest.requestedNetworkScopes.contains(.intranet) {
-            approvalCheckbox(
-                isOn: $approveIntranet,
-                titleKey: "plugin.install.approve.intranet.title",
-                descriptionKey: "plugin.install.approve.intranet.description"
-            )
-        }
         if manifest.requiresDirectSecretRead {
             VStack(alignment: .leading, spacing: 6) {
                 approvalCheckbox(
@@ -500,8 +472,6 @@ extension PluginInstallView {
             inspection = result
             existingRecord = pluginManager.plugin(id: result.manifest.id)
             if let existing = existingRecord {
-                approveLoopback = existing.approvedNetworkScopeSet.contains(.loopback)
-                approveIntranet = existing.approvedNetworkScopeSet.contains(.intranet)
                 approveDirectSecretRead = existing.approvedDirectSecretRead
                 approveBuiltInServices = existing.approvedBuiltInServices
             }
@@ -516,30 +486,23 @@ extension PluginInstallView {
         isInstalling = true
         installError = nil
 
-        var scopes: Set<PluginNetworkScope> = [.publicHTTPS]
-        if approveLoopback { scopes.insert(.loopback) }
-        if approveIntranet { scopes.insert(.intranet) }
-
         do {
             let record: PluginRecord
             if inspection.isArchive {
                 record = try pluginManager.installArchive(
                     at: inspection.sourceURL,
-                    approvedNetworkScopes: scopes,
                     approvedDirectSecretRead: approveDirectSecretRead,
                     approvedBuiltInServices: approveBuiltInServices
                 )
             } else if linkDevelopmentFolder {
                 record = try pluginManager.loadDevelopmentFolder(
                     at: inspection.sourceURL,
-                    approvedNetworkScopes: scopes,
                     approvedDirectSecretRead: approveDirectSecretRead,
                     approvedBuiltInServices: approveBuiltInServices
                 )
             } else {
                 record = try pluginManager.installFolder(
                     from: inspection.sourceURL,
-                    approvedNetworkScopes: scopes,
                     approvedDirectSecretRead: approveDirectSecretRead,
                     approvedBuiltInServices: approveBuiltInServices
                 )

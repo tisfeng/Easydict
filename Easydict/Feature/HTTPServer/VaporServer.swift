@@ -12,6 +12,7 @@ import Defaults
 import Logging
 import NIOCore
 import NIOPosix
+import os
 import Vapor
 
 // MARK: - HTTPServer
@@ -56,7 +57,16 @@ final class VaporServer: ObservableObject {
 
     static let shared = VaporServer()
 
-    @Published private(set) var listener: Listener?
+    nonisolated static var activeListeningPort: Int? {
+        activePortLock.withLock { $0 }
+    }
+
+    @Published private(set) var listener: Listener? {
+        didSet {
+            let currentPort = listener?.port
+            Self.activePortLock.withLock { $0 = currentPort }
+        }
+    }
 
     var httpPort: Int {
         listener?.port ?? Int(Defaults[.httpPort]) ?? 8080
@@ -90,6 +100,8 @@ final class VaporServer: ObservableObject {
     }
 
     // MARK: Private
+
+    private nonisolated static let activePortLock = OSAllocatedUnfairLock<Int?>(initialState: nil)
 
     private var env: Environment?
     private var app: Application?

@@ -294,6 +294,14 @@ struct PluginInstallerTests {
         try env.manager.uninstallPlugin(pluginID: "com.example.histsecret", purgeData: true)
         #expect(!env.manager.hasSecret(key: "oldApiKey", pluginID: "com.example.histsecret"))
         #expect(!env.manager.hasSecret(key: "newApiKey", pluginID: "com.example.histsecret"))
+
+        // Retain-data uninstall -> reinstall v2 without oldApiKey -> purgeData still deletes oldApiKey.
+        _ = try env.manager.installArchive(at: v1Zip)
+        try env.manager.setSecret("retained-old-secret", key: "oldApiKey", pluginID: "com.example.histsecret")
+        try env.manager.uninstallPlugin(pluginID: "com.example.histsecret", purgeData: false)
+        _ = try env.manager.installArchive(at: v2Zip)
+        try env.manager.uninstallPlugin(pluginID: "com.example.histsecret", purgeData: true)
+        #expect(!env.manager.hasSecret(key: "oldApiKey", pluginID: "com.example.histsecret"))
     }
 
     @Test("Dev-folder runtime script/icon reads reject symlink escapes")
@@ -522,7 +530,7 @@ final class TestPluginEnvironment {
 
     static func examplesRootURL(filePath: String = #filePath) throws -> URL {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("easydict-plugin-test-fixtures-v2", isDirectory: true)
+        let root = fm.temporaryDirectory.appendingPathComponent("easydict-plugin-test-fixtures-v3", isDirectory: true)
         if fm.fileExists(atPath: root.appendingPathComponent("vocabulary-action/main.js").path) {
             return root
         }
@@ -697,10 +705,7 @@ final class TestPluginEnvironment {
                 "capabilities": ["dictionary"], "supportedLanguages": ["en"]
               }],
               "permissions": {
-                "network": [{
-                  "scope": "public-https", "origin": "https://api.dictionaryapi.dev",
-                  "methods": ["GET"], "paths": ["/api/v2/entries/"]
-                }]
+                "network": true
               },
               "options": [{
                 "key": "maxExamples", "type": "number", "title": "Max Examples",
@@ -752,10 +757,7 @@ final class TestPluginEnvironment {
               "version": "1.0.0", "author": "Easydict", "main": "main.js",
               "services": [{ "id": "custom-translator", "name": "Custom Translator", "capabilities": ["translate"] }],
               "permissions": {
-                "network": [{
-                  "scope": "public-https", "origin": "https://api.example.com",
-                  "methods": ["POST"], "paths": ["/v1/translate"]
-                }]
+                "network": true
               },
               "options": [
                 { "key": "apiKey", "type": "secret", "title": "API Key", "required": true },

@@ -68,8 +68,7 @@ struct PluginPackageInspection: Equatable, Sendable {
     let sourceURL: URL
     let isArchive: Bool
     let iconData: Data?
-    let requestedNetworkScopes: Set<PluginNetworkScope>
-    let requiresLoopbackOrIntranetWarning: Bool
+    let allowsNetwork: Bool
     let requiresDirectSecretReadWarning: Bool
 }
 
@@ -255,8 +254,7 @@ final class PluginInstaller: @unchecked Sendable {
             sourceURL: sourceURL,
             isArchive: isArchive,
             iconData: iconData,
-            requestedNetworkScopes: manifest.requestedNetworkScopes,
-            requiresLoopbackOrIntranetWarning: manifest.requiresLoopbackOrIntranetPermission,
+            allowsNetwork: manifest.allowsNetwork,
             requiresDirectSecretReadWarning: manifest.requiresDirectSecretRead
         )
     }

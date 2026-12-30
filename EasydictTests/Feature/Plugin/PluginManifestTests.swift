@@ -122,48 +122,11 @@ struct PluginManifestTests {
         }
     }
 
-    @Test("Validator enforces network scope rules, secrets signing/allowDirectRead, and option constraints")
+    @Test("Validator enforces boolean network permission, secrets signing/allowDirectRead, and option constraints")
     func testManifestPermissionsAndOptionsValidation() throws {
-        // public-https must use https:// and non-loopback host
-        let publicHTTPRule: [String: Any] = [
-            "scope": "public-https",
-            "origin": "http://api.example.com",
-            "methods": ["POST"],
-        ]
-        #expect(throws: PluginManifestValidationError.self) {
-            try decodeManifest(overrides: [
-                "permissions": ["network": [publicHTTPRule]],
-            ])
-        }
-        // loopback requires reason and explicit port for http://
-        let loopbackNoReasonRule: [String: Any] = [
-            "scope": "loopback",
-            "origin": "http://127.0.0.1:11434",
-            "methods": ["POST"],
-        ]
-        #expect(throws: PluginManifestValidationError.self) {
-            try decodeManifest(overrides: [
-                "permissions": ["network": [loopbackNoReasonRule]],
-            ])
-        }
-        // Valid loopback & intranet rules with reasons pass
         let localManifest = try decodeManifest(overrides: [
             "permissions": [
-                "network": [
-                    [
-                        "scope": "loopback",
-                        "origin": "http://127.0.0.1:11434",
-                        "methods": ["POST"],
-                        "paths": ["/api/generate"],
-                        "reason": "Connect to local Ollama server.",
-                    ],
-                    [
-                        "scope": "intranet",
-                        "origin": "http://192.168.1.50:9000",
-                        "methods": ["POST"],
-                        "reason": "Connect to company gateway.",
-                    ],
-                ],
+                "network": true,
                 "secrets": [
                     "signing": ["hmac-sha256", "md5"],
                     "allowDirectRead": true,
@@ -171,7 +134,7 @@ struct PluginManifestTests {
                 ],
             ],
         ])
-        #expect(localManifest.requiresLoopbackOrIntranetPermission)
+        #expect(localManifest.allowsNetwork)
         #expect(localManifest.requiresDirectSecretRead)
 
         // allowDirectRead without directReadReason fails
@@ -217,6 +180,79 @@ struct PluginManifestTests {
         #expect(throws: PluginManifestValidationError.self) {
             try decodeManifest(overrides: ["options": [numberInvalidBounds]])
         }
+    }
+
+    @Test("Select default fallback, incompatible minAppVersion reload blocking, and offline audio stripping")
+    func testSelectDefaultCompatibilityAndAudioPolicy() throws {
+        let env = try TestPluginEnvironment()
+        defer { env.cleanup() }
+
+        let selectManifest = PluginManifest(
+            id: "com.example.select-default",
+            name: "Select Default",
+            version: "1.0.0",
+            main: "main.js",
+            services: [PluginServiceDefinition(id: "s", name: "S", capabilities: [.translate])],
+            options: [
+                PluginOptionField(
+                    key: "model",
+                    type: .select,
+                    title: "Model",
+                    options: [
+                        PluginSelectChoice(value: "fast", label: "Fast"),
+                        PluginSelectChoice(value: "pro", label: "Pro"),
+                    ]
+                ),
+            ]
+        )
+        #expect(env.manager.optionsStore.resolvedOptions(for: selectManifest)["model"] == .string("fast"))
+
+        let devDir = env.root.appendingPathComponent("compat-dev", isDirectory: true)
+        try FileManager.default.createDirectory(at: devDir, withIntermediateDirectories: true)
+        let v1 = """
+        {
+          "manifestVersion": 1, "apiVersion": 1, "id": "com.example.compat",
+          "name": "Compat", "version": "1.0.0", "main": "main.js",
+          "services": [{ "id": "svc", "name": "Svc", "capabilities": ["translate"] }]
+        }
+        """
+        let v2 = """
+        {
+          "manifestVersion": 1, "apiVersion": 1, "id": "com.example.compat",
+          "name": "Compat", "version": "1.0.1", "minAppVersion": "999.0.0", "main": "main.js",
+          "services": [{ "id": "svc", "name": "Svc", "capabilities": ["translate"] }]
+        }
+        """
+        try Data(v1.utf8).write(to: devDir.appendingPathComponent("manifest.json"))
+        try Data("async function translate(q){return{text:q.text};}".utf8)
+            .write(to: devDir.appendingPathComponent("main.js"))
+        let rec = try env.manager.loadDevelopmentFolder(at: devDir)
+        try env.manager.setEnabled(true, pluginID: rec.id)
+        if case .failure = env.manager.canExecute(pluginID: rec.id, source: .manualQuery) {
+            Issue.record("Expected compatible plugin to be executable before reload")
+        }
+        try Data(v2.utf8).write(to: devDir.appendingPathComponent("manifest.json"))
+        _ = try env.manager.reloadPlugin(pluginID: rec.id)
+        guard case .failure(.pluginIncompatible) = env.manager.canExecute(pluginID: rec.id, source: .manualQuery) else {
+            Issue.record("Expected incompatible plugin to be blocked after reload")
+            return
+        }
+
+        let audioResult = PluginTranslateResult(
+            text: "hello",
+            dictionary: PluginDictionaryResult(
+                word: "hello",
+                phonetics: [PluginWordPhonetic(text: "/həˈloʊ/", audioUrl: "https://example.com/a.mp3")]
+            )
+        )
+        let offline = PluginResultMapper.apply(
+            audioResult,
+            queryText: "hello",
+            from: .english,
+            to: .simplifiedChinese,
+            networkPolicy: PluginNetworkPolicy(allowsNetwork: false)
+        )
+        #expect(offline.dictionaryEntry?.phonetics?.first?.speakURL == nil)
     }
 
     // MARK: Private

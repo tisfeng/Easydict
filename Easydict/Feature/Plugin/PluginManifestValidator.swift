@@ -178,7 +178,6 @@ enum PluginManifestValidator {
     private static let permissionsAllowedKeys: Set<String> = [
         "network", "secrets", "storage", "clipboard", "context", "ui", "services", "vocabulary",
     ]
-    private static let networkRuleAllowedKeys: Set<String> = ["scope", "origin", "methods", "paths", "reason"]
     private static let secretPermissionsAllowedKeys: Set<String> = ["signing", "allowDirectRead", "directReadReason"]
     private static let serviceAllowedKeys: Set<String> = [
         "id",
@@ -215,15 +214,6 @@ enum PluginManifestValidator {
 
         if let permissions = root["permissions"] as? [String: Any] {
             try validateAllowedKeys(permissions, allowed: permissionsAllowedKeys, path: "$.permissions")
-            if let network = permissions["network"] as? [[String: Any]] {
-                for (index, rule) in network.enumerated() {
-                    try validateAllowedKeys(
-                        rule,
-                        allowed: networkRuleAllowedKeys,
-                        path: "$.permissions.network[\(index)]"
-                    )
-                }
-            }
             if let secrets = permissions["secrets"] as? [String: Any] {
                 try validateAllowedKeys(secrets, allowed: secretPermissionsAllowedKeys, path: "$.permissions.secrets")
             }
@@ -433,12 +423,6 @@ enum PluginManifestValidator {
     }
 
     private static func validatePermissions(_ permissions: PluginPermissions) throws {
-        if let networkRules = permissions.network {
-            for (index, rule) in networkRules.enumerated() {
-                try validateNetworkRule(rule, index: index)
-            }
-        }
-
         if let clipboard = permissions.clipboard {
             try validateStringScopeList(
                 clipboard,
@@ -534,132 +518,9 @@ enum PluginManifestValidator {
     }
 }
 
-// MARK: - Network & Option Validation
+// MARK: - Option Validation
 
 extension PluginManifestValidator {
-    private static func validateNetworkRule(_ rule: PluginManifestNetworkRule, index: Int) throws {
-        let prefix = "permissions.network[\(index)]"
-        guard rule.origin.count >= 8, rule.origin.count <= 256,
-              matches(rule.origin, pattern: originPattern),
-              let url = URL(string: rule.origin),
-              let scheme = url.scheme?.lowercased(),
-              let rawHost = url.host,
-              !rawHost.isEmpty
-        else {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).origin",
-                reason: "Must be an exact scheme://host[:port] origin without path or trailing slash."
-            )
-        }
-
-        if let port = url.port, port < 1 || port > 65535 {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).origin",
-                reason: "Port \(port) is out of valid range (1-65535)."
-            )
-        }
-
-        let normalizedHost = PluginNetworkRule.normalizeHost(rawHost)
-        guard !PluginNetworkPolicy.isNonCanonicalIPHost(normalizedHost) else {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).origin",
-                reason: "Host '\(normalizedHost)' uses a non-canonical IP representation."
-            )
-        }
-        switch rule.scope {
-        case .publicHTTPS:
-            guard scheme == "https" else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "public-https scope requires an https:// origin."
-                )
-            }
-            guard !PluginNetworkPolicy.isPrivateOrIntranetHost(normalizedHost) else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "Host '\(normalizedHost)' is loopback/intranet; declare scope 'loopback' or 'intranet'."
-                )
-            }
-        case .loopback:
-            guard PluginNetworkPolicy.isLoopbackHost(normalizedHost) else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "loopback scope requires localhost or 127.x.x.x host."
-                )
-            }
-            if scheme == "http", url.port == nil {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "Plain HTTP loopback rules must specify an explicit port."
-                )
-            }
-            guard let reason = rule.reason else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).reason",
-                    reason: "loopback network rules require a human-readable reason."
-                )
-            }
-            try validateNonBlankString(reason, field: "\(prefix).reason", minLength: 1, maxLength: 200)
-        case .intranet:
-            guard PluginNetworkPolicy.isPrivateOrIntranetHost(normalizedHost),
-                  !PluginNetworkPolicy.isLoopbackHost(normalizedHost)
-            else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "intranet scope requires a private LAN / .local / single-label host."
-                )
-            }
-            if scheme == "http", url.port == nil {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).origin",
-                    reason: "Plain HTTP intranet rules must specify an explicit port."
-                )
-            }
-            guard let reason = rule.reason else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).reason",
-                    reason: "intranet network rules require a human-readable reason."
-                )
-            }
-            try validateNonBlankString(reason, field: "\(prefix).reason", minLength: 1, maxLength: 200)
-        }
-
-        if let reason = rule.reason, reason.count > 200 {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).reason",
-                reason: "Must be at most 200 characters."
-            )
-        }
-
-        guard !rule.methods.isEmpty, Set(rule.methods).count == rule.methods.count else {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).methods",
-                reason: "Must include at least one unique HTTP method."
-            )
-        }
-        for method in rule.methods where !allowedHTTPMethods.contains(method) {
-            throw PluginManifestValidationError.invalidField(
-                field: "\(prefix).methods",
-                reason: "Unsupported HTTP method '\(method)'."
-            )
-        }
-
-        if let paths = rule.paths {
-            guard !paths.isEmpty else {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).paths",
-                    reason: "Paths array must not be empty when provided."
-                )
-            }
-            for path in paths where !path.hasPrefix("/") {
-                throw PluginManifestValidationError.invalidField(
-                    field: "\(prefix).paths",
-                    reason: "Path prefix '\(path)' must start with '/'."
-                )
-            }
-        }
-    }
-
     private static func validateOptions(_ options: [PluginOptionField]) throws {
         var seenKeys = Set<String>()
         for (index, option) in options.enumerated() {

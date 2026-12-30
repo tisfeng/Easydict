@@ -354,6 +354,7 @@ final class RedirectPolicyDelegate: NSObject, URLSessionTaskDelegate, @unchecked
             throw PluginError(code: .httpBlocked, message: "Redirect target URL is missing.")
         }
         try policy.validate(url: targetURL, method: request.httpMethod ?? "GET")
+        try policy.validateResolvedDestination(for: targetURL)
         var sanitized = request
         let newOrigin = PluginNetworkPolicy.normalizedOrigin(for: targetURL)
         if newOrigin != originalOrigin {
@@ -703,6 +704,7 @@ final class PluginHTTPClient: @unchecked Sendable {
         }
 
         try policy.validate(url: url, method: request.method)
+        try policy.validateResolvedDestination(for: url)
 
         var headers = request.headers
         var tracking = InjectedAuthTracking()

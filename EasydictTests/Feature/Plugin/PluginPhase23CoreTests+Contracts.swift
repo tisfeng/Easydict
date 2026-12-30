@@ -215,9 +215,7 @@ extension PluginPhase23CoreTests {
         }
         """
 
-        let policy = PluginNetworkPolicy(
-            rules: [PluginNetworkRule(scheme: "https", host: "api.example.com", allowedMethods: ["GET"])]
-        )
+        let policy = PluginNetworkPolicy(allowsNetwork: true)
         let perms = PluginPermissions(
             ui: ["toast", "text"],
             allowAllBuiltInServices: true,

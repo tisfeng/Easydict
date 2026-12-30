@@ -67,7 +67,8 @@ final class PluginActionDispatcher: @unchecked Sendable {
         guard !pluginManager.disableAllPlugins else { return [] }
 
         var matched: [PluginMatchedAction] = []
-        for record in pluginManager.installedPlugins where record.enabled {
+        for record in pluginManager.installedPlugins
+            where record.enabled && PluginCompatibility.isCompatible(record.manifest) {
             guard let actions = record.manifest.actions, !actions.isEmpty else { continue }
             for action in actions where Self.matches(action, context: context) {
                 matched.append(
@@ -150,7 +151,7 @@ final class PluginActionDispatcher: @unchecked Sendable {
             allowedSigningAlgorithms: (record.manifest.permissions?.secrets?.signing ?? []).map(\.rawValue)
         )
 
-        let networkPolicy = record.manifest.makeNetworkPolicy(approvedScopes: record.approvedNetworkScopeSet)
+        let networkPolicy = record.manifest.makeNetworkPolicy()
         let permissions = pluginManager.effectivePermissions(for: record)
 
         return try await pluginManager.runtime.executeAction(

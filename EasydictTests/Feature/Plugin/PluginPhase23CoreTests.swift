@@ -478,16 +478,7 @@ extension PluginPhase23CoreTests {
         }
         """
 
-        let policy = PluginNetworkPolicy(
-            rules: [
-                PluginNetworkRule(
-                    scheme: "https",
-                    host: "api.example.com",
-                    allowedMethods: ["POST"],
-                    allowedPathPrefixes: ["/v1/"]
-                ),
-            ]
-        )
+        let policy = PluginNetworkPolicy(allowsNetwork: true)
 
         let definition = PluginDefinition(
             id: "com.example.streaming",
@@ -520,12 +511,7 @@ extension PluginPhase23CoreTests {
             }
         }
         """
-        let blockedPolicy = PluginNetworkPolicy(
-            rules: [
-                PluginNetworkRule(scheme: "http", host: "127.0.0.1", port: 8080, allowedMethods: ["GET"]),
-            ],
-            blockedLocalPorts: [8080]
-        )
+        let blockedPolicy = PluginNetworkPolicy(allowsNetwork: true, blockedLocalPorts: [8080])
         let blockedService = PluginQueryService(
             definition: PluginDefinition(
                 id: "com.example.blocked-stream",

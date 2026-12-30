@@ -119,12 +119,9 @@
       "description": "Explicit security permissions requested by the plugin. Default is deny-all.",
       "properties": {
         "network": {
-          "type": "array",
-          "default": [],
-          "description": "Allowed outbound HTTP(S) destinations proxied by the host. Easydict's own Vapor HTTP server port is always blocked.",
-          "items": {
-            "$ref": "#/$defs/networkRule"
-          }
+          "type": "boolean",
+          "default": false,
+          "description": "Allow outbound HTTP/HTTPS network requests proxied by the host. Easydict's own local HTTP server port is always blocked."
         },
         "secrets": {
           "type": "object",
@@ -233,77 +230,6 @@
     "actionContext": {
       "type": "string",
       "enum": ["query-result", "result", "input-text", "selection"]
-    },
-    "networkRule": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["origin", "methods"],
-      "properties": {
-        "scope": {
-          "type": "string",
-          "enum": ["public-https", "loopback", "intranet"],
-          "default": "public-https",
-          "description": "Network access tier. 'loopback' (localhost/127.0.0.1) and 'intranet' (LAN host:port) require explicit user authorization with a prominent install warning."
-        },
-        "origin": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 256,
-          "pattern": "^https?:\\/\\/(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)(?::[1-9][0-9]{0,4})?$",
-          "description": "Exact scheme + host (+ optional port) origin without trailing slash (e.g. https://api.example.com or http://127.0.0.1:11434)."
-        },
-        "methods": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/httpMethod"
-          },
-          "description": "Allowed HTTP methods for this origin."
-        },
-        "paths": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "pattern": "^\\/.*$"
-          },
-          "description": "Optional path prefix allowlist (e.g. ['/v1/translate']). Defaults to all paths under the origin when omitted."
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "description": "Human-readable explanation shown during permission approval (required for loopback/intranet rules)."
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "scope": { "const": "public-https" }
-            }
-          },
-          "then": {
-            "properties": {
-              "origin": {
-                "pattern": "^https:\\/\\/(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)(?::[1-9][0-9]{0,4})?$"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "scope": { "enum": ["loopback", "intranet"] }
-            },
-            "required": ["scope"]
-          },
-          "then": {
-            "required": ["reason"]
-          }
-        }
-      ]
     },
     "serviceDefinition": {
       "type": "object",

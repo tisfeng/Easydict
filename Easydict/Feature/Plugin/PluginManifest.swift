@@ -46,55 +46,29 @@ extension PluginAuthor {
     }
 }
 
-// MARK: - PluginNetworkScope
+// MARK: - PluginCompatibility
 
-enum PluginNetworkScope: String, Codable, CaseIterable, Hashable, Sendable {
-    case publicHTTPS = "public-https"
-    case loopback
-    case intranet
-}
-
-// MARK: - PluginManifestNetworkRule
-
-struct PluginManifestNetworkRule: Codable, Equatable, Sendable {
-    // MARK: Internal
-
-    var scope: PluginNetworkScope = .publicHTTPS
-    var origin: String
-    var methods: [String]
-    var paths: [String]?
-    var reason: String?
-
-    func toPolicyRule() -> PluginNetworkRule? {
-        guard let url = URL(string: origin),
-              let scheme = url.scheme?.lowercased(),
-              let host = url.host,
-              !host.isEmpty
-        else {
-            return nil
-        }
-        return PluginNetworkRule(
-            scheme: scheme,
-            host: host,
-            port: url.port,
-            allowedMethods: Set(methods.map { $0.uppercased() }),
-            allowedPathPrefixes: paths ?? ["/"]
-        )
+enum PluginCompatibility {
+    static var currentAppVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
-    // MARK: Private
+    static func isCompatible(_ manifest: PluginManifest, appVersion: String = currentAppVersion) -> Bool {
+        guard let minVersion = manifest.minAppVersion, !minVersion.isEmpty else { return true }
+        return compareVersions(appVersion, minVersion) != .orderedAscending
+    }
 
-    private enum CodingKeys: String, CodingKey { case scope, origin, methods, paths, reason }
-}
-
-extension PluginManifestNetworkRule {
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.scope = try container.decodeIfPresent(PluginNetworkScope.self, forKey: .scope) ?? .publicHTTPS
-        self.origin = try container.decode(String.self, forKey: .origin)
-        self.methods = try container.decode([String].self, forKey: .methods)
-        self.paths = try container.decodeIfPresent([String].self, forKey: .paths)
-        self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
+    static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let leftParts = lhs.split(separator: ".").map { Int($0) ?? 0 }
+        let rightParts = rhs.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(leftParts.count, rightParts.count)
+        for index in 0 ..< count {
+            let left = index < leftParts.count ? leftParts[index] : 0
+            let right = index < rightParts.count ? rightParts[index] : 0
+            if left < right { return .orderedAscending }
+            if left > right { return .orderedDescending }
+        }
+        return .orderedSame
     }
 }
 
@@ -119,7 +93,7 @@ struct PluginSecretPermissions: Codable, Equatable, Sendable {
 struct PluginPermissions: Codable, Equatable, Sendable {
     // MARK: Internal
 
-    var network: [PluginManifestNetworkRule]?
+    var network: Bool?
     var secrets: PluginSecretPermissions?
     var storage: Bool?
     var clipboard: [String]?
@@ -129,6 +103,7 @@ struct PluginPermissions: Codable, Equatable, Sendable {
     var allowAllBuiltInServices = false
     var vocabulary: [String]?
 
+    var allowsNetwork: Bool { network == true }
     var allowsStorage: Bool { storage == true }
 
     func allowsClipboard(_ scope: String) -> Bool { (clipboard ?? []).contains(scope) }
@@ -180,7 +155,7 @@ struct PluginPermissions: Codable, Equatable, Sendable {
 extension PluginPermissions {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.network = try container.decodeIfPresent([PluginManifestNetworkRule].self, forKey: .network)
+        self.network = try container.decodeIfPresent(Bool.self, forKey: .network)
         self.secrets = try container.decodeIfPresent(PluginSecretPermissions.self, forKey: .secrets)
         self.storage = try container.decodeIfPresent(Bool.self, forKey: .storage)
         self.clipboard = try Self.decodeScopesOrBool(from: container, forKey: .clipboard, trueScopes: ["write"])
@@ -340,7 +315,7 @@ struct PluginManifest: Codable, Equatable, Sendable {
     var hasStreamingService: Bool { services.contains(where: \.isStreaming) }
     var primaryService: PluginServiceDefinition? { services.first }
     var serviceType: ServiceType { ServiceType(rawValue: "plugin.\(id)") }
-    var requestedNetworkScopes: Set<PluginNetworkScope> { Set((permissions?.network ?? []).map(\.scope)) }
+    var allowsNetwork: Bool { permissions?.allowsNetwork ?? false }
 
     var requiresBuiltInServicesPermission: Bool {
         guard let permissions else { return false }
@@ -357,10 +332,6 @@ struct PluginManifest: Codable, Equatable, Sendable {
             || !(permissions.vocabulary ?? []).isEmpty
     }
 
-    var requiresLoopbackOrIntranetPermission: Bool {
-        requestedNetworkScopes.contains(.loopback) || requestedNetworkScopes.contains(.intranet)
-    }
-
     var requiresDirectSecretRead: Bool { permissions?.secrets?.allowDirectRead == true }
     var secretOptionFields: [PluginOptionField] { (options ?? []).filter { $0.type == .secret } }
     var nonSecretOptionFields: [PluginOptionField] { (options ?? []).filter { $0.type != .secret } }
@@ -368,18 +339,9 @@ struct PluginManifest: Codable, Equatable, Sendable {
         secretOptionFields.contains(where: \.isRequired) ? .userProvided : .none
     }
 
-    /// Builds a runtime `PluginNetworkPolicy` filtered to the scopes approved by the user.
-    func makeNetworkPolicy(
-        approvedScopes: Set<PluginNetworkScope> = [.publicHTTPS],
-        blockedLocalPorts: Set<Int>? = nil
-    )
-        -> PluginNetworkPolicy {
-        let effectiveScopes = approvedScopes.union([.publicHTTPS])
-        let rules = (permissions?.network ?? []).compactMap { rule -> PluginNetworkRule? in
-            guard effectiveScopes.contains(rule.scope) else { return nil }
-            return rule.toPolicyRule()
-        }
-        return PluginNetworkPolicy(rules: rules, blockedLocalPorts: blockedLocalPorts)
+    /// Builds a runtime `PluginNetworkPolicy` from `permissions.network`.
+    func makeNetworkPolicy(blockedLocalPorts: Set<Int>? = nil) -> PluginNetworkPolicy {
+        PluginNetworkPolicy(allowsNetwork: allowsNetwork, blockedLocalPorts: blockedLocalPorts)
     }
 
     // MARK: Private

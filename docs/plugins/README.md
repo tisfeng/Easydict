@@ -126,14 +126,10 @@ async function saveToVocabulary(context) {
    - 若签名协议无法用标准原语表达，可在 `permissions.secrets` 显式声明 `allowDirectRead: true` 与 `directReadReason`，安装时将展示醒目安全提示，用户确认后方可调用 `easydict.options.getSecret(key)`。
 3. **内置凭据隔离**：Easydict 内置服务的任何凭据**绝不**向插件暴露。
 
-### 网络权限与本地/内网访问
+### 网络权限与本地服务隔离
 
-- **默认拒绝**：必须在 `permissions.network` 逐条声明 `origin`、`methods`（及可选 `paths`）。HTTP 重定向目标也会重新校验白名单。
-- **访问级别（`scope`）**：
-  - `public-https`（默认）：仅允许公网 `https://` 接口。
-  - `loopback` / `intranet`：支持本地 `localhost` / `127.0.0.1` 或局域网 `host:port`（明文 `http://` 必须显式指定端口），必须填写 `reason`，并在安装授权时展示醒目警告。
-- **硬性封锁 Easydict 本地端口**：无论是否授权 `loopback` 或 `intranet`，宿主网络代理始终拦截指向 Easydict 自身 `VaporServer` 监听端口及本地接口的全部请求。
-- **DNS 解析校验边界**：`PluginNetworkPolicy` 在 `URLSession` 执行 DNS 解析之前校验请求主机名（标准 `URLSession` 代理边界）；对于公网 HTTPS 源，连接建立阶段发生的 DNS rebinding 属于已知限制。
+- **默认离线**：默认禁止所有网络请求；需要联网（包括调用公网 API、自定义中转站或本地 Ollama 等服务）时，在 `permissions` 中声明 `"network": true` 即可，安装弹窗会向用户展示网络访问提示。
+- **硬性封锁 Easydict 本地端口**：无论是否开启 `permissions.network`，宿主网络代理（含重定向与 DNS 解析检查）始终无条件拦截指向 Easydict 自身 `VaporServer` 实际监听端口的本机请求，防止自我递归或绕过授权。
 
 ### 调用来源与启用授权
 
