@@ -15,6 +15,13 @@ import SwiftUI
 private enum AboutInfo {
     static let contributorsURL = AppConstants.repoURL.appending(path: "graphs/contributors")
 
+    /// Sponsorship section in the README of the current interface language.
+    static var sponsorURL: URL {
+        let usesChinese = [AppLanguage.simplifiedChinese, AppLanguage.traditionalChinese].contains(AppLanguage.current)
+        let readme = usesChinese ? "README_ZH.md#%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81" : "README.md#sponsor"
+        return URL(string: "https://github.com/\(AppConstants.repoName)/blob/main/\(readme)")!
+    }
+
     static let copyrightInfo = LocalizedStringResource(
         "NSHumanReadableCopyright",
         defaultValue: "Copyright © 2023-2026 tisfeng. All rights reserved.",
@@ -113,6 +120,13 @@ struct AboutTab: View {
                     symbol: .arrowUpRight
                 ) {
                     NSWorkspace.shared.open(AboutInfo.contributorsURL)
+                }
+
+                AboutActionRow(
+                    titleKey: "setting.about.sponsor",
+                    symbol: .arrowUpRight
+                ) {
+                    NSWorkspace.shared.open(AboutInfo.sponsorURL)
                 }
 
                 AboutActionRow(
