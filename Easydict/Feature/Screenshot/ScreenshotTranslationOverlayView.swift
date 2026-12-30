@@ -205,11 +205,13 @@ private extension ScreenshotTranslationItem {
     static let minimumWidth: CGFloat = 24
 
     func displayRect(in size: CGSize) -> CGRect {
-        let width = max(Self.minimumWidth, boundingBox.width * size.width)
-        let height = max(18, boundingBox.height * size.height)
+        let width = min(size.width, max(Self.minimumWidth, boundingBox.width * size.width))
+        let height = min(size.height, max(18, boundingBox.height * size.height))
+        let x = boundingBox.midX * size.width - width / 2
+        let y = (1 - boundingBox.midY) * size.height - height / 2
         return CGRect(
-            x: boundingBox.midX * size.width - width / 2,
-            y: (1 - boundingBox.midY) * size.height - height / 2,
+            x: min(max(0, x), size.width - width),
+            y: min(max(0, y), size.height - height),
             width: width,
             height: height
         )
