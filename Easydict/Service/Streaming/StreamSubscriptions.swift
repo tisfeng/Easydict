@@ -8,14 +8,23 @@
 
 import Foundation
 
+@MainActor
 final class StreamSubscriptions {
     // MARK: Lifecycle
 
-    private init() {}
+    init(serviceStore: ServiceStore = .shared) {
+        self.serviceStore = serviceStore
+    }
 
     // MARK: Internal
 
     static let shared = StreamSubscriptions()
+
+    private(set) var httpOnlyServices: [ServiceType: CLIService] = [:]
+
+    var httpCLIServiceTypes: Set<ServiceType> = [] {
+        didSet { updateHTTPSubscriptions() }
+    }
 
     /// Rebuilds configuration observers for stream services used by any window.
     ///
@@ -28,10 +37,9 @@ final class StreamSubscriptions {
         for service in services {
             service.cancelSubscribers()
         }
-        let storage = ServiceStore.shared
         let serviceEntries = [QueryWindowType.main, .fixed, .mini]
             .flatMap { windowType in
-                storage.allServiceTypes(windowType).map {
+                serviceStore.allServiceTypes(windowType).map {
                     (typeId: $0, windowType: windowType)
                 }
             }
@@ -42,8 +50,9 @@ final class StreamSubscriptions {
             else {
                 return nil
             }
-            return storage.service(entry.typeId, windowType: entry.windowType) as? StreamService
+            return serviceStore.service(entry.typeId, windowType: entry.windowType) as? StreamService
         }
+        updateHTTPSubscriptions()
         for service in services {
             service.setupSubscribers()
         }
@@ -51,6 +60,23 @@ final class StreamSubscriptions {
 
     // MARK: Private
 
-    // Retain subscribers for the app lifetime, even when no window owns their service.
+    private let serviceStore: ServiceStore
+
+    // Retain one observer per window service identifier.
     private var services: [StreamService] = []
+
+    /// Even disabled window entries already observe their shared CLI preferences.
+    private func updateHTTPSubscriptions() {
+        let missing = httpCLIServiceTypes.subtracting(services.map { $0.serviceType() })
+        for type in httpOnlyServices.keys where !missing.contains(type) {
+            httpOnlyServices.removeValue(forKey: type)?.cancelSubscribers()
+        }
+        for type in missing where httpOnlyServices[type] == nil {
+            guard let cli = QueryServiceFactory.shared.service(withTypeId: type.rawValue) as? CLIService
+            else { continue }
+            cli.windowType = .none
+            cli.setupSubscribers()
+            httpOnlyServices[type] = cli
+        }
+    }
 }

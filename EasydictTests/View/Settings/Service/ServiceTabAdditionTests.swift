@@ -19,16 +19,16 @@ struct ServiceTabAdditionTests {
     // MARK: Internal
 
     @Test("Number unnamed OpenAI instances across windows and preserve surviving numbers")
-    func customOpenAINames() {
-        let snapshot = StorageSnapshot.captureAndReset()
+    func customOpenAINames() throws {
+        let env = try IsolatedServiceEnvironment()
         let uuid = UUID().uuidString
         let manual = serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
         defer {
             Defaults.reset(manual)
-            snapshot.restore()
+            env.cleanup()
         }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(UUID().uuidString)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
@@ -51,21 +51,21 @@ struct ServiceTabAdditionTests {
 
     @Test("A manual OpenAI name takes priority across windows without renumbering unrelated services")
     func manualOpenAINameCollision() throws {
-        let snapshot = StorageSnapshot.captureAndReset()
+        let env = try IsolatedServiceEnvironment()
         let uuid = UUID().uuidString
         let manual = serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
         defer {
             Defaults.reset(manual)
-            snapshot.restore()
+            env.cleanup()
         }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(uuid)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
         let third = "CustomOpenAI#\(UUID().uuidString)"
         storage.setAllServiceTypes([first, second, third], windowType: .fixed)
-        let main = ServiceTabViewModel(windowType: .main)
+        let main = env.makeViewModel(windowType: .main)
         let create = try #require(main.availableServiceItems.first { $0.createsNewInstance })
         let reuse = try #require(main.availableServiceItems.first { $0.id == first })
         #expect(!reuse.createsNewInstance)
@@ -74,7 +74,7 @@ struct ServiceTabAdditionTests {
 
         Defaults[manual] = "\(base) 2"
         storage.refreshCustomOpenAINames()
-        let fixed = ServiceTabViewModel(windowType: .fixed)
+        let fixed = env.makeViewModel(windowType: .fixed)
         #expect(fixed.serviceItems.map(\.name) == ["\(base) 2", "\(base) 4", "\(base) 3"])
         main.refreshServiceNames()
         #expect(main.serviceItems.first?.name == "\(base) 4")
@@ -86,11 +86,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Adding non-CLI services enables them by default")
-    func addingNonCLIServicesEnablesByDefault() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    func addingNonCLIServicesEnablesByDefault() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
@@ -109,11 +109,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Re-adding a previously disabled non-CLI service enables it while keeping enabledQuery")
-    func readdingPreviouslyDisabledNonCLIServiceEnablesItAndKeepsEnabledQuery() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    func readdingPreviouslyDisabledNonCLIServiceEnablesItAndKeepsEnabledQuery() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         let priorConfig = QueryServiceConfiguration(
@@ -138,11 +138,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Adding CLI services keeps them disabled by default")
-    func addingCLIServiceKeepsDisabled() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    func addingCLIServiceKeepsDisabled() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
@@ -160,17 +160,47 @@ struct ServiceTabAdditionTests {
         }
     }
 
-    @Test("ServiceTabViewModel suppresses serviceHasUpdated when adding disabled CLI service")
-    func addDisabledServiceDoesNotPostUpdateNotification() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    @Test("HTTP CLI subscriptions follow window membership and active grants without duplication")
+    func httpCLISubscriptions() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let subscriptions = env.subscriptions
+        subscriptions.reload()
+        let types: Set<ServiceType> = [.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI]
+        subscriptions.httpCLIServiceTypes = types
+        #expect(Set(subscriptions.httpOnlyServices.keys) == types)
+        let codex = try #require(subscriptions.httpOnlyServices[.codexCLI])
+        let claude = try #require(subscriptions.httpOnlyServices[.claudeCode])
+
+        // Even a disabled window entry takes over the model subscription.
+        let storage = env.storage
+        #expect(storage.addServiceType(ServiceType.codexCLI.rawValue, windowType: .mini))
+        subscriptions.reload()
+        #expect(subscriptions.httpOnlyServices[.codexCLI] == nil)
+        #expect(codex.cancellables.isEmpty)
+        #expect(subscriptions.httpOnlyServices[.claudeCode] === claude)
+
+        storage.setAllServiceTypes([], windowType: .mini)
+        subscriptions.reload()
+        let replacement = try #require(subscriptions.httpOnlyServices[.codexCLI])
+        #expect(replacement !== codex)
+        subscriptions.httpCLIServiceTypes = []
+        #expect(subscriptions.httpOnlyServices.isEmpty)
+        #expect(replacement.cancellables.isEmpty)
+    }
+
+    @Test("ServiceTabViewModel suppresses serviceHasUpdated when adding disabled CLI service")
+    func addDisabledServiceDoesNotPostUpdateNotification() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
+
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
 
-        let viewModel = ServiceTabViewModel(windowType: windowType)
+        let viewModel = env.makeViewModel(windowType: windowType)
         let claudeItem = makeServiceListItem(type: .claudeCode, requirement: .agentCLI, isStream: true)
 
         let recorder = NotificationRecorder()
@@ -184,16 +214,16 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("ServiceTabViewModel posts serviceHasUpdated when adding default-enabled non-CLI service")
-    func addEnabledServicePostsUpdateNotification() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    func addEnabledServicePostsUpdateNotification() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
 
-        let viewModel = ServiceTabViewModel(windowType: windowType)
+        let viewModel = env.makeViewModel(windowType: windowType)
         let bingItem = makeServiceListItem(type: .bing, requirement: .none, isStream: false)
 
         let recorder = NotificationRecorder()
@@ -207,11 +237,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("ServiceTabViewModel suppresses serviceHasUpdated when removing or moving disabled services")
-    func removeAndMoveDisabledServicesDoNotPostUpdateNotification() {
-        let snapshot = StorageSnapshot.captureAndReset()
-        defer { snapshot.restore() }
+    func removeAndMoveDisabledServicesDoNotPostUpdateNotification() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
 
-        let storage = ServiceStore.shared
+        let storage = env.storage
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes(
             [ServiceType.youdao.rawValue, ServiceType.bing.rawValue, ServiceType.deepL.rawValue],
@@ -221,7 +251,7 @@ struct ServiceTabAdditionTests {
         storage.setServiceEnabled(false, serviceTypeId: ServiceType.bing.rawValue, windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.deepL.rawValue, windowType: windowType)
 
-        let viewModel = ServiceTabViewModel(windowType: windowType)
+        let viewModel = env.makeViewModel(windowType: windowType)
 
         let recorder = NotificationRecorder()
         let observer = recorder.startObserving()
@@ -266,40 +296,47 @@ struct ServiceTabAdditionTests {
         private var recordedWindowTypes: [Int?] = []
     }
 
-    private struct StorageSnapshot {
-        // MARK: Internal
+    private struct IsolatedServiceEnvironment {
+        // MARK: Lifecycle
 
-        let entries: [String: Any]
-
-        static func captureAndReset() -> StorageSnapshot {
-            let defaults = UserDefaults.standard
-            let allEntries = defaults.dictionaryRepresentation().filter { key, _ in
-                isServiceKey(key)
-            }
-            for key in allEntries.keys {
-                defaults.removeObject(forKey: key)
-            }
-            return StorageSnapshot(entries: allEntries)
+        @MainActor
+        init() throws {
+            let suiteName = "com.izual.Easydict.tests.ServiceTabAddition.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
+            defaults.removePersistentDomain(forName: suiteName)
+            self.suiteName = suiteName
+            self.defaults = defaults
+            self.savedCustomOpenAINameNumbers = Defaults[.customOpenAINameNumbers]
+            self.storage = ServiceStore(userDefaults: defaults)
+            self.subscriptions = StreamSubscriptions(serviceStore: storage)
         }
 
-        func restore() {
-            let defaults = UserDefaults.standard
-            for key in defaults.dictionaryRepresentation().keys
-                where Self.isServiceKey(key) {
-                defaults.removeObject(forKey: key)
-            }
-            for (key, value) in entries {
-                defaults.set(value, forKey: key)
-            }
-            StreamSubscriptions.shared.reload()
+        // MARK: Internal
+
+        let storage: ServiceStore
+        let subscriptions: StreamSubscriptions
+
+        @MainActor
+        func makeViewModel(windowType: QueryWindowType) -> ServiceTabViewModel {
+            ServiceTabViewModel(
+                windowType: windowType,
+                serviceStore: storage,
+                streamSubscriptions: subscriptions
+            )
+        }
+
+        @MainActor
+        func cleanup() {
+            subscriptions.httpCLIServiceTypes = []
+            defaults.removePersistentDomain(forName: suiteName)
+            Defaults[.customOpenAINameNumbers] = savedCustomOpenAINameNumbers
         }
 
         // MARK: Private
 
-        private static func isServiceKey(_ key: String) -> Bool {
-            key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey")
-                || key == Defaults.Keys.customOpenAINameNumbers.name
-        }
+        private let suiteName: String
+        private let defaults: UserDefaults
+        private let savedCustomOpenAINameNumbers: [String: Int]
     }
 
     private func makeServiceListItem(

@@ -12,7 +12,8 @@ import time
 
 import health
 import inbox
-from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION
+from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION, request
+from webhook_relay import VERSION
 
 SKILL = Path(__file__).resolve().parents[1]
 PREFIX = "maintainer-inbox dev tree = "
@@ -23,7 +24,7 @@ def git(*args):
 
 
 def trusted_tree(commit):
-    if (git("branch", "--show-current") != "dev" or git("rev-parse", "HEAD") != commit
+    if (git("rev-parse", "--verify", "refs/heads/dev") != commit or git("rev-parse", "HEAD") != commit
             or git("status", "--porcelain", "--", ".")):
         raise SystemExit("Use a clean maintainer-inbox on the reviewed local dev commit")
     return git("rev-parse", "HEAD:./")
@@ -76,6 +77,8 @@ def install(commit):
         backup = Path(tempfile.mkdtemp(prefix="listener.before-", dir=root))
         for name in files:
             path = target / name
+            if name == "branch_sync.py" and not path.is_symlink() and not path.exists():
+                continue  # First installation of the reviewed listener dependency.
             if path.is_symlink() or not path.is_file():
                 raise SystemExit("Only update an existing regular listener file: " + name)
             (backup / name).write_bytes(path.read_bytes())
@@ -89,7 +92,10 @@ def install(commit):
                            check=True, timeout=15)
         except BaseException:
             for name in files:
-                replace(target / name, (backup / name).read_bytes())
+                if (backup / name).exists():
+                    replace(target / name, (backup / name).read_bytes())
+                else:
+                    (target / name).unlink(missing_ok=True)
             raise
 
 
@@ -102,6 +108,11 @@ def main():
     tree = trusted_tree(args.commit)
     current = health.deployment()
     check_tasks(current, tree)
+    if args.apply:
+        config = json.loads((inbox.ROOT / "relay.json").read_text())
+        receipt = request(config, "pull", {"lookup": []})
+        if not isinstance(receipt, dict) or receipt.get("version") != VERSION:
+            raise SystemExit("Check the deployed relay version before installing the listener")
     if args.apply and not current["loaded"]:
         install(args.commit)
     deadline = time.monotonic() + (90 if args.apply else 0)

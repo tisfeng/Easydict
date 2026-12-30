@@ -56,6 +56,8 @@ extension StreamService {
             }
         }
 
-        return chatStreamTranslate(text, from: from, to: to)
+        return Self.$translationContext.withValue(request.context) {
+            chatStreamTranslate(text, from: from, to: to)
+        }
     }
 }

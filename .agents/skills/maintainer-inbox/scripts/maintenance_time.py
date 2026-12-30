@@ -1,6 +1,6 @@
 """Time policy shared by the listener, patrol and maintenance UI entry."""
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -17,10 +17,21 @@ def shanghai_day(now=None):
     return local.date().isoformat()
 
 
+def window(day):
+    start = day.replace(hour=3, minute=0, second=0, microsecond=0)
+    return start, start.replace(hour=19 if day.weekday() < 5 else 9)
+
+
 def mode(now=None):
     now = now or datetime.now(SHANGHAI)
-    end_hour = 19 if now.weekday() < 5 else 9
-    return "normal" if 3 <= now.hour < end_hour else "quiet"
+    start, end = window(now)
+    return "normal" if start <= now < end else "quiet"
+
+
+def first_full_window(since):
+    queued = datetime.fromisoformat(since).astimezone(SHANGHAI)
+    start, end = window(queued)
+    return window(queued + timedelta(days=1)) if queued > start else (start, end)
 
 
 def trigger():

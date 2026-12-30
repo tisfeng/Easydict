@@ -5,10 +5,13 @@ import json
 import os
 import sqlite3
 import time
+from pathlib import Path
 from uuid import UUID
 
 REPO = "tisfeng/Easydict"
-EVENTS = {"issues", "issue_comment", "pull_request", "pull_request_review",
+VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+SECURITY = {"dependabot_alert", "code_scanning_alert"}
+EVENTS = SECURITY | {"issues", "issue_comment", "pull_request", "pull_request_review",
           "pull_request_review_comment", "pull_request_review_thread", "check_suite", "push"}
 
 
@@ -16,7 +19,7 @@ def select(event, data):
     repo = data["repository"]
     if repo["id"] != 566323731 or repo["full_name"] != REPO:
         raise ValueError("Unexpected repository")
-    if event == "ping":
+    if event == "ping" or event in SECURITY:
         return [0]
     if event not in EVENTS or event != "check_suite" and data["sender"]["login"].lower() in {
             "easydict-bot[bot]", "github-actions[bot]", "issues-translate-bot[bot]", "issues-translate-bot"}:
@@ -35,6 +38,8 @@ def select(event, data):
 
 
 def delay(event, data):
+    if event in SECURITY:
+        return 0
     """Scheduling hints only. Never use relay input to approve a maintenance action."""
     if event == "push":
         return 120
@@ -42,13 +47,11 @@ def delay(event, data):
         return 60
     actor = data["sender"]["login"].lower()
     post = data.get("issue") or data.get("pull_request") or {}
-    if any(label.get("name") == "P0" for label in post.get("labels", [])):
+    if actor == "tisfeng" or any(label.get("name") == "P0" for label in post.get("labels", [])):
         return 0
     note = data.get("comment") or data.get("review") or post
     if actor == "chatgpt-codex-connector[bot]":
         return 60
-    if actor == "tisfeng":
-        return 30
     if note and (note.get("user") or {}).get("login", "").lower() == actor:
         if note.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"):
             return 60
@@ -65,8 +68,11 @@ def deliver(db, event, delivery, raw, signature, secret):
     if numbers:
         db.execute("INSERT OR IGNORE INTO queue VALUES (?,?,?,?,0)",
                    (delivery, event, json.dumps(numbers), int(time.time())))
+        action = "" if event in SECURITY else str(data.get("action", ""))[:40]
+        if (data.get("sender") or {}).get("login", "").lower() == "tisfeng":
+            action = "owner:" + action
         db.execute("INSERT OR IGNORE INTO timing VALUES (?,?,?)",
-                   (delivery, str(data.get("action", ""))[:40], delay(event, data) if event != "ping" else 0))
+                   (delivery, action, delay(event, data) if event != "ping" else 0))
     db.execute("DELETE FROM timing WHERE id IN (SELECT id FROM queue WHERE done=1)")
     db.execute("DELETE FROM queue WHERE done=1 AND created < ?", (int(time.time()) - 30 * 86400,))
 
@@ -76,12 +82,15 @@ def pending(db):
         "SELECT id,event,numbers FROM queue WHERE done=0 ORDER BY rowid LIMIT 100")]
 
 
-def schedule(db, now):
+def schedule(db, now, grouped=False):
     # Group before applying the transport limit. A busy thread cannot hide later ready posts.
     deadlines, starts, rows, priority = {}, {}, [], {}
-    for key, event, raw, created, seconds in db.execute(
-            "SELECT q.id,event,numbers,created,delay FROM queue q LEFT JOIN timing t ON q.id=t.id "
+    owner_events = set()
+    for key, event, raw, created, seconds, action in db.execute(
+            "SELECT q.id,event,numbers,created,delay,t.action FROM queue q LEFT JOIN timing t ON q.id=t.id "
             "WHERE done=0 ORDER BY q.rowid"):
+        if (action or "").startswith("owner:"):
+            owner_events.add(key)
         numbers = json.loads(raw)
         rows.append(dict(id=key, event=event, numbers=numbers))
         if event == "ping":
@@ -96,7 +105,17 @@ def schedule(db, now):
     waiting = {str(n): end for n, end in deadlines.items() if end > now}
     ready = [row for row in rows if row["event"] == "ping"
              or all(str(n) not in waiting for n in row["numbers"])]
-    return dict(ready=ready[:100], waiting=waiting)
+    # Admit urgent threads before applying the page limit. GitHub determines authorship locally.
+    ready.sort(key=lambda row: (row["id"] not in owner_events,
+                                not any(priority.get(n) == 0 for n in row["numbers"])))
+    result = dict(ready=ready[:100], waiting=waiting)
+    if grouped:
+        # Keep every GUID. Only extend the page for posts already in this batch.
+        posts = {n for r in ready[:100] for n in r["numbers"]}
+        result["ready"].extend(r for r in ready[100:] if posts.issuperset(r["numbers"]))
+        result.update(ready=result["ready"][:500], oldest=min(starts.values(), default=None),
+                      backlog=len(rows), version=VERSION)
+    return result
 
 
 def connect(path):
@@ -125,16 +144,24 @@ def application(env, respond):
                 deliver(db, env["HTTP_X_GITHUB_EVENT"], env["HTTP_X_GITHUB_DELIVERY"], raw,
                         env.get("HTTP_X_HUB_SIGNATURE_256", ""), os.environ["HOOK_SECRET"].encode())
             elif route == "pull":
-                timed = json.loads(raw or b"null") == {"schedule": 1}
+                options = json.loads(raw or b"null")
+                lookup = isinstance(options, dict) and "lookup" in options
+                if lookup:
+                    ids = options["lookup"]
+                    if not isinstance(ids, list) or len(ids) > 100:
+                        raise ValueError
+                    result = {"version": VERSION, "known": [i for i in ids if db.execute(
+                        "SELECT 1 FROM queue WHERE id=?", (str(UUID(i)),)).fetchone()]}
+                timed = options in ({"schedule": 1}, {"schedule": 2})
                 deadline = time.monotonic() + 20
-                while True:
-                    result = schedule(db, int(time.time())) if timed else pending(db)
-                    if (any(result.values()) if timed else result) or time.monotonic() >= deadline:
+                while not lookup:
+                    result = schedule(db, int(time.time()), options == {"schedule": 2}) if timed else pending(db)
+                    if ((result["ready"] or result["waiting"]) if timed else result) or time.monotonic() >= deadline:
                         break
                     time.sleep(1)
             elif route == "ack":
                 ids = json.loads(raw)
-                if not isinstance(ids, list) or len(ids) > 100:
+                if not isinstance(ids, list) or len(ids) > 500:
                     raise ValueError
                 keys = [str(UUID(i)) for i in ids]
                 for key in keys:

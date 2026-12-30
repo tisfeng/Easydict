@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import chdir
 from unittest.mock import patch
 
 from test_inbox import inbox, make_item
@@ -20,8 +21,12 @@ class MergeChecks(unittest.TestCase):
                         creditReceipt=dict(verified={"alice": 1, "bob": 2}))
         body = (f"[PR #1]({root}/pull/1) 已合并，下版发布。感谢大家！"
                 f"[共同作者]({root}/commit/{snapshot['merged']})")
-        replies = {"2": body + " @bob @carol", "3": body + " @alice"}
-        self.assertEqual(set(guard.reply_plan(snapshot, author, replies)), {"2", "3"})
+        replies = {"2": f"[PR #1]({root}/pull/1) 已合并，下版发布。",
+                   "1": f"已合并，感谢 @carol 和[共同作者]({root}/commit/{snapshot['merged']}) @bob",
+                   "3": body + " @alice"}
+        self.assertEqual(set(guard.reply_plan(snapshot, author, replies)), {"1", "2", "3"})
+        with self.assertRaisesRegex(ValueError, "Include the PR"):
+            guard.reply_plan(snapshot, author, {"3": body + " @alice"})
         for wrong in (" @alice2", " @alice @bob", " <!-- @alice -->", " `@alice`"):
             with self.assertRaises(ValueError):
                 guard.reply_plan(snapshot, author, {**replies, "3": body + wrong})
@@ -31,7 +36,47 @@ class MergeChecks(unittest.TestCase):
         note = dict(author=dict(login="tisfeng"), body=replies["2"], url="posted")
         with patch.object(inbox, "fetch", return_value=iter([make_item(2, comments=[note])])):
             with self.assertRaisesRegex(ValueError, "Preserve the published"):
-                guard.reply_plan(snapshot, author, {"3": body + " @alice @bob @carol"})
+                guard.reply_plan(snapshot, author, {"1": replies["1"], "3": replies["3"]})
+
+    def test_historical_issue_already_thanked_author(self):
+        body = "[PR #1](https://github.com/tisfeng/Easydict/pull/1) 合并完成，感谢大家和 @alice，下版发布。"
+        snapshot = dict(number=1, issues={"https://github.com/tisfeng/Easydict/issues/2": "OPEN"},
+                        credits=[], replyPlan={"2": inbox.digest(body)}, replyReceipts={"2": "posted"})
+        author = dict(login="alice", __typename="User")
+        guard.reply_plan(snapshot, author, {"1": "已合并到 dev", "2": body})
+        with self.assertRaisesRegex(ValueError, "mentions"):
+            guard.reply_plan(snapshot, author, {"1": "已合并，感谢 @alice", "2": body})
+
+    def test_pr_only_requires_exact_unpublished_merge_result(self):
+        snapshot = dict(number=1, issues={"https://github.com/tisfeng/Easydict/issues/2": "OPEN"},
+                        replyPlan={"1": "pr", "2": "progress"})
+        with self.assertRaisesRegex(ValueError, "Preview all"):
+            guard.verify_replies(snapshot, [])
+        with self.assertRaisesRegex(ValueError, "Preview all"):
+            guard.verify_replies(snapshot, [2], partial={"2": "progress"})
+
+        item = make_item(1, kind="pullRequest", state="MERGED")
+        item["mergeCommit"] = {"oid": "a" * 40}
+        inbox._upsert_item(self.db, item)
+        body = "已合并，感谢 @alice，下一版发布。"
+        action = dict(number=1, op="comment", purpose="result", value=body,
+                      version=inbox.discussion_version(item))
+        snapshot = dict(number=1, merged="a" * 40, issues={}, credits=[])
+        with self.assertRaisesRegex(ValueError, "Preview all"):
+            guard.verify_replies(snapshot, [])
+        snapshot["replyPlan"] = guard.reply_plan(snapshot, dict(login="alice", __typename="User"), {"1": body})
+        inbox.kv_put(self.db, "mergeIssues:1", snapshot)
+        self.assertTrue(inbox.preview(self.db, [action]))
+        for change in (dict(value=body + "改"), dict(purpose="notice")):
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [{**action, **change}])
+        item["mergeCommit"]["oid"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "exact merged"):
+            inbox.guard(self.db, item, action)
+        item["mergeCommit"]["oid"] = snapshot["merged"]
+        item["comments"].append(dict(author=dict(login="tisfeng"), body=body, url="posted"))
+        with self.assertRaisesRegex(ValueError, "Reuse"):
+            inbox.guard(self.db, item, action)
 
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -70,7 +115,7 @@ class MergeChecks(unittest.TestCase):
         source = make_item(2)
         source["author"]["__typename"] = "User"
         inbox._upsert_item(self.db, source)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.object(guard, "ROOT", Path(tmp)):
             def commit(*parents, text="No credits"):
                 return guard.git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                                  "commit-tree", tree, *(arg for p in parents for arg in ("-p", p)), "-m", text).strip()
@@ -123,7 +168,7 @@ class MergeChecks(unittest.TestCase):
                 workflow.run(self.db, dict(request, credits=[], members={}))
 
     def test_history_and_recovery(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.object(guard, "ROOT", Path(tmp)):
             def git(*args):
                 return subprocess.check_output(
                     ["git", "-C", tmp, "-c", "user.name=Test", "-c", "user.email=test@example.org",
@@ -177,6 +222,10 @@ class MergeChecks(unittest.TestCase):
                 workflow.run(self.db, dict(request, method="squash", local=None, message="styles"))
             squash = git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "Fixes #1424")
             changed = dict(pr, state="MERGED", mergeCommit=dict(oid=squash))
+            late = git("commit-tree", "HEAD^{tree}", "-p", squash, "-m", "late")
+            with patch.object(guard, "current", return_value=(dict(changed, mergeCommit=dict(oid=late)), late)):
+                with self.assertRaisesRegex(ValueError, "Squash parent"):
+                    guard.after(self.db, 1)
             with patch.object(guard, "current", return_value=(changed, squash)), patch.object(inbox, "query", return_value=issues):
                 with self.assertRaisesRegex(ValueError, squash):
                     guard.after(self.db, 1, [])
@@ -215,19 +264,27 @@ class MergeChecks(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Preview all"):
                         workflow.run(self.db, dict(post, fixed=[1424]))
                     body = "感谢大家！[PR #1](https://github.com/tisfeng/Easydict/pull/1) 已合并，下版发布。"
-                    workflow.run(self.db, dict(post, replies={"1424": body}))
+                    pr_body = "已合并到 dev。"
+                    workflow.run(self.db, dict(post, replies={"1424": body, "1": pr_body}))
                     with self.assertRaisesRegex(ValueError, "Preview all"):
                         workflow.run(self.db, dict(post, fixed=[]))
                     note = dict(author=dict(login="easydict-bot", __typename="Bot"), body=body, url=url + "#issuecomment-5")
                     target = make_item(1424, comments=[note])
-                    with patch.object(inbox, "fetch", side_effect=lambda *_: iter([target])):
+                    thread = make_item(1, kind="pullRequest", state="MERGED")
+                    with patch.object(inbox, "fetch", side_effect=lambda kind, n: iter([thread if kind == "pullRequest" else target])):
                         with self.assertRaisesRegex(ValueError, "Preview the exact"):
                             inbox.guard(self.db, target, dict(op="comment", purpose="result", value=body + "改"))
+                        with self.assertRaisesRegex(ValueError, "Reuse"):
+                            inbox.guard(self.db, target, dict(op="comment", purpose="result", value=body))
                         note["body"] = "edited"
                         with self.assertRaisesRegex(ValueError, "Missing verified"):
                             workflow.run(self.db, dict(post, fixed=[1424]))
                         note["body"] = inbox.coord.INTRO + body + "\n\n<!-- maintainer-inbox:abc -->"
+                        with self.assertRaisesRegex(ValueError, "Missing verified.*thread 1$"):
+                            workflow.run(self.db, dict(post, fixed=[1424]))
+                        thread["comments"].append(dict(note, body=pr_body, url="pr-receipt"))
                         result = workflow.run(self.db, dict(post, fixed=[1424]))
+                        self.assertEqual(result["replyReceipts"]["1"], "pr-receipt")
                         self.assertEqual(result["replyReceipts"]["1424"], note["url"])
                     self.assertEqual(inbox.kv_get(self.db, "mailReview:1424")["event"], "fixed")
                 self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])

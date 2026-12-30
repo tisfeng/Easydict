@@ -24,9 +24,13 @@ def deployment():
                             capture_output=True, text=True, timeout=5)
     directory = Path(__file__).resolve().parent
     drift = []
+    checkout = []
     for name in LISTENER_FILES:
         installed = root / "listener" / name
-        if installed.is_symlink() or not installed.is_file() or installed.read_bytes() != (directory / name).read_bytes():
+        expected = subprocess.check_output(["git", "show", f"refs/heads/dev:./{name}"], cwd=directory)
+        if (directory / name).read_bytes() != expected:
+            checkout.append(name)
+        if installed.is_symlink() or not installed.is_file() or installed.read_bytes() != expected:
             drift.append(name)
     match = re.search(r"^\s*pid = (\d+)$", launch.stdout, re.M)
     pid = int(match[1]) if match else None
@@ -36,7 +40,7 @@ def deployment():
         receipt = None
     running = launch.returncode == 0 and "state = running" in launch.stdout
     loaded = bool(running and pid and not drift and isinstance(receipt, dict)
-                  and receipt.get("pid") == pid and receipt.get("version") == listener_version(directory))
+                  and receipt.get("pid") == pid and receipt.get("version") == listener_version(root / "listener"))
     if not relay_path.is_file():
         return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
                     legacyScheduledActive=[],
@@ -83,6 +87,7 @@ def deployment():
         pass
     expected_roles = {"daily"} if daily_id else set()
     return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
+                checkoutDiffersFromDev=checkout,
                 missing=sorted(expected_roles - schedules.keys()), legacyScheduledActive=legacy_active,
                 running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
 
@@ -116,7 +121,12 @@ def ledger(db):
         elif record["status"] == "verified" and record.get("url"):
             replies.append((record["at"], record["url"]))
     audit = workflow.audit(db)
-    return dict(conflictReady=[v["number"] for v in audit["conflictReady"]],
+    security = workflow.security_alerts.status(db)
+    return dict(recovery=workflow.recovery.status(db, now),
+                security=dict(checked=security.get("checked"), errors=security.get("errors"),
+                              analysis=security.get("analysis"), open=len(security["alerts"]),
+                              tasks=len(security["tasks"])),
+                conflictReady=[v["number"] for v in audit["conflictReady"]],
                 conflictAlerts=[v["number"] for v in audit["conflictAlerts"]],
                 schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,

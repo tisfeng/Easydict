@@ -13,14 +13,20 @@ import Foundation
 final class ServiceStore {
     // MARK: Lifecycle
 
-    private init() {
-        self.userDefaults = .standard
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
         setup()
     }
 
     // MARK: Internal
 
     static let shared = ServiceStore()
+
+    @MainActor private(set) lazy var httpTranslationAccess = HTTPTranslationAccess(
+        defaults: userDefaults,
+        domain: Bundle.main.bundleIdentifier ?? AppConstants.bundleID,
+        savedIDs: serviceIDsAcrossWindows()
+    )
 
     /// Returns added service type identifiers for the given window.
     /// - Parameter windowType: Window type to query.
@@ -40,10 +46,12 @@ final class ServiceStore {
     /// - Parameters:
     ///   - allServiceTypes: Ordered service type identifiers.
     ///   - windowType: Target window type.
+    @MainActor
     func setAllServiceTypes(_ allServiceTypes: [String], windowType: QueryWindowType) {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
         userDefaults.set(allServiceTypes, forKey: allServiceTypesKey)
         refreshCustomOpenAINames()
+        httpTranslationAccess.refresh(savedIDs: serviceIDsAcrossWindows())
     }
 
     /// Keep duplicates so each caller can apply its own ordering and membership rules.

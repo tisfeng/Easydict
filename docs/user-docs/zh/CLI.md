@@ -68,9 +68,12 @@ done
 | `-o, --output <path>` | 将译文或 JSON 结果保存到指定文件 |
 | `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--copy` | 将译文同步复制到剪贴板 |
-| `--record` | 将本次翻译记入生词本 |
+| `--record` | 将本次翻译记入生词本。请先在“设置 → 通用 → 应用集成”中开启“生词本” |
 | `--favorite` / `--fav` | 将本次翻译直接保存到应用内收藏（单服务模式） |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
+
+生词本默认关闭。未开启时，`--record` 不会保存记录。正式版的默认文件为
+`~/Library/Application Support/com.izual.Easydict/Vocabulary/words.jsonl`。如果在“应用集成”中另选了目录，记录会写入该目录下的 `words.jsonl`。
 
 多服务翻译会保留每个服务的结果或错误。至少一个服务成功时退出码为 `0`，全部失败或 `--all` 对应窗口未启用任何服务时返回非零退出码。使用 `--anki` 时，制卡失败会保留译文并返回非零退出码。
 

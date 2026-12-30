@@ -51,6 +51,7 @@ ADMITTED = "PR admitted"
 INVITED = "PR invited"
 PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
+OWNER_LABEL = "owner priority"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -141,7 +142,7 @@ def _read_only(method, path, payload):
 def _retry_response(status, parsed):
     return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
-def api(path, payload=None, method=None, *, bearer=None):
+def api(path, payload=None, method=None, *, bearer=None, with_links=False):
     global _HTTP_CONN
     req_path = "/" + path.lstrip("/")
     http_method = method or ("POST" if payload is not None else "GET")
@@ -188,7 +189,7 @@ def api(path, payload=None, method=None, *, bearer=None):
         return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
-    return parsed
+    return (parsed, resp.headers.get("Link", "")) if with_links else parsed
 
 def graphql_error(errors):
     return "; ".join(str(e.get("message") or e) for e in errors if isinstance(e, dict)) or str(errors)
@@ -322,6 +323,29 @@ def pr_signal(pr):
     return digest([coord.codex_summary(pr), pr["headRefOid"], pr["baseRefOid"], pr.get("isDraft"), pr["body"],
                    pr.get("reviewDecision"), pr.get("commits"), threads,
                    [c for c in pr["comments"] + pr["reviews"] if human(c)]])
+
+
+def review_input(pr):
+    """Queue identity only. Keep the full pr_signal for approvals, invitations and merges."""
+    fields = ("id", "url", "authorAssociation", "body", "updatedAt", "state", "path")
+
+    def note(c):
+        author = c.get("author") or {}
+        return [author.get("login"), author.get("__typename"), *(c.get(k) for k in fields),
+                *((c.get(k) or {}).get("oid") for k in ("commit", "originalCommit")),
+                (c.get("replyTo") or {}).get("id")]
+
+    def notes(items):
+        return [note(c) for c in items if (c.get("author") or {}).get("__typename") != "Bot"
+                and not _is_noise_bot_comment(c)
+                and (c.get("author") or {}).get("login") not in ("easydict-bot", "easydict-bot[bot]")]
+
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    ci = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+    threads = [[t.get("id"), t["isResolved"], notes(t.get("comments", []))] for t in pr["reviewThreads"]]
+    return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("baseRefName"), pr.get("isDraft"),
+                   pr.get("title"), pr["body"], pr.get("reviewDecision"), ci, coord.codex_summary(pr),
+                   notes(pr["comments"]), notes(pr["reviews"]), threads])
 
 
 def fingerprint(item, strict=False):
@@ -646,6 +670,38 @@ def attention(db, item):
     return direction_context(db, item)["action"]
 
 
+def owner_labeled(item):
+    return any(label["name"].casefold() == OWNER_LABEL for label in item["labels"])
+
+
+def owner_pending(db, item):
+    # An explicit outcome takes precedence while its label removal is still pending.
+    goal = kv_get(db, f"ownerGoal:{item['number']}")
+    return not goal.get("outcome") if goal else owner_labeled(item)
+
+
+def owner_first(db, item):
+    return (item["state"] == "OPEN" and not protected(db, item)
+            and (attention(db, item) == "owner-review" or owner_pending(db, item)))
+
+
+def queue_rank(db, item):
+    return (not owner_first(db, item), min(classification(item)[1], default="P3"))
+
+
+def end_owner_goal(db, item, outcome):
+    key = f"ownerGoal:{item['number']}"
+    if owner_labeled(item):
+        kv_put(db, key, dict(kv_get(db, key, {}), outcome=outcome))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+
+
+def closed_owner_cleanup(item, action):
+    return (item["kind"] == "issue" and item["state"] == "CLOSED"
+            and action.get("op") == "unlabel" and action.get("value") == OWNER_LABEL)
+
+
 def manual_pause(db, item):
     return pause_reason(db, item, manual=True)
 
@@ -672,7 +728,7 @@ def pause_reason(db, item, *, directed=False, manual=False):
 
 
 def retry_due(pending):
-    return pending.get("retryAfter", 0) <= time.time()
+    return not pending.get("awaitChange") and pending.get("retryAfter", 0) <= time.time()
 
 
 def awaiting_pr(db, item):
@@ -692,6 +748,7 @@ def verification_needs_decision(item, decision):
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
+    ready = []
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
         JOIN kv ON kv.key='uiPending:' || items.number
@@ -712,7 +769,8 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                                     or not retry_due(kv_get(db, f"uiPending:{n}"))):
             continue
         if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
-            yield n
+            ready.append((queue_rank(db, item), n))
+    yield from (n for _, n in sorted(ready))
 
 
 def ui_labeled(item):
@@ -760,6 +818,20 @@ def latest_decision(db, number):
     return json.loads(row[0]) if row else {}
 
 
+def merge_reply_url(item, expected):
+    for comment in reversed(item["comments"]):
+        if not _sender(comment):
+            continue
+        body = re.sub(r"\s*<!-- (?:maintainer-inbox|easydict-linked-pr):[^>]+-->\s*$", "", comment["body"])
+        if digest(coord.without_intro(body).strip()) == expected:
+            return comment["url"]
+
+
+def merge_result(item, action):
+    return (item["kind"] == "pullRequest" and item["state"] == "MERGED"
+            and action.get("op") == "comment" and action.get("purpose") == "result")
+
+
 def guard(db, item, action, *, matched=False, operation=None):
     # Release follow-up has its own verified close path (outreach.close_released).
     op = action.get("op")
@@ -786,6 +858,10 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Maintenance paused: " + reason)
     if matched or not op:
         return
+    if label == OWNER_LABEL and owner_pending(db, item) != (op == "label"):
+        raise ValueError("Owner priority changed; refresh the goal and label")
+    if label == UI_LABEL.casefold() and bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
+        raise ValueError("UI queue changed; recheck verification before updating the label")
     if (not manual_trigger() and awaiting_pr(db, item)
             and (op in ("reserve", "ui-pending", "ui-defer", "handoff")
                  or (op == "label" and action["value"] == UI_LABEL))):
@@ -797,13 +873,27 @@ def guard(db, item, action, *, matched=False, operation=None):
             and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
         raise ValueError("Skip routine acknowledgements; specify public comment purpose")
 
+    if merge_result(item, action):
+        number = item["number"]
+        merge = kv_get(db, f"mergeIssues:{number}", {})
+        expected = merge.get("replyPlan", {}).get(str(number))
+        body = coord.without_intro(action.get("value") or "").strip()
+        if (not merge.get("merged") or merge["merged"] != (item.get("mergeCommit") or {}).get("oid")
+                or expected != digest(body) or action.get("report") is not None):
+            raise ValueError("Preview the exact merged PR reply with merge-after first")
+        if merge_reply_url(item, expected):
+            raise ValueError("Reuse the published PR reply")
     if item["kind"] == "issue" and op == "comment" and action.get("purpose") == "result":
         body = coord.without_intro(action.get("value") or "").strip()
         for pr in re.findall(rf"https://github\.com/{REPO}/pull/([0-9]+)\b", body):
             merge = kv_get(db, "mergeIssues:" + pr, {})
-            if (merge and not merge.get("verifiedAt") and item["url"] in merge["issues"]
-                    and (merge.get("merged") or "已合并" in body)
-                    and merge.get("replyPlan", {}).get(str(item["number"])) != digest(body)):
+            if not merge or item["url"] not in merge["issues"]:
+                continue
+            planned = merge.get("replyPlan", {}).get(str(item["number"]))
+            if planned == digest(body) and merge_reply_url(item, planned):
+                raise ValueError("Reuse the published Issue reply")
+            if (not merge.get("verifiedAt") and (merge.get("merged") or "已合并" in body)
+                    and planned != digest(body)):
                 raise ValueError("Preview the exact Issue replies with merge-after first")
     added = {label} if op == "label" else set()
     if op == "labels":
@@ -995,13 +1085,30 @@ def review_label_echo(db, old, item, fields):
 
 def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
+    if fetched and item["kind"] == "pullRequest":
+        import branch_sync
+        if (branch_sync.ci(item) == "SUCCESS"
+                and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
+            db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
+            task = kv_get(db, f"task:{number}") or {}
+            if task.get("step") == "finish" and task.get("stage") == "ci":
+                kv_put(db, f"task:{number}", dict(task, stage="review"))
+        if branch_sync.accept_echo(db, item):
+            return False
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")
+            pending.pop("awaitChange", None)
             pending.pop("blocker", None)
+            pending["progressAt"] = now_iso()
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
+        if owner_labeled(item) or kv_get(db, f"ownerGoal:{number}"):
+            end_owner_goal(db, item, item["state"])
+    # Respect a manual removal, including after a completed delivery.
+    if fetched and old and owner_labeled(old) and not owner_labeled(item):
+        db.execute("DELETE FROM kv WHERE key=?", (f"ownerGoal:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
@@ -1083,7 +1190,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and patrol.get("deliveries"):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
@@ -1108,7 +1215,12 @@ def sync_result(db, changed, gone, targets=None, *, all_holds=False):
         pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
     import pr_admission
+    # A closing keyword may already have removed the associated issue from the open queue.
+    missing = sorted(n for n in set(changed) if kv_get(db, f"linkTransition:{n}") == "MERGED"
+                     and not kv_get(db, f"mergeIssues:{n}") and (pr := get_item(db, n))
+                     and pr["state"] == "MERGED" and not protected(db, pr))
     return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending,
+                missingMergeSnapshot=missing,
                 prInvitations=pr_admission.refresh_invitations(db))
 
 
@@ -1117,6 +1229,11 @@ def sync_numbers(db, numbers, *, all_holds=False):
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
     return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
+
+
+def review_evidence(db, n):
+    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (n,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
 
 
 def evidence_members(evidence):
@@ -1320,6 +1437,10 @@ def _row_to_summary(db, row, today_str):
     (num, kind, state, title, desc, _url, created_at, version, synced_at, labels_j, body_j, cmt_j,
      grp_n, grp_r, dec_s, dec_u, pending_m, wake, inflight, delta_j, ev_j, item_j) = row
     labels = json.loads(labels_j)
+    # Keep the decision history, but a merged PR no longer awaits product approval.
+    if (kind == "pullRequest" and state == "MERGED" and dec_s == "shown" and pending_m
+            and latest_decision(db, num).get("expectedState") == "needs decision"):
+        pending_m = False
     active = bool(wake or (dec_u and dec_u <= today_str) or not dec_s or inflight or pending_m)
     awaiting = state == "OPEN" and (dec_s == "release" or any(lbl.casefold() == "fixed in next release" for lbl in labels))
     ev_current = False
@@ -1365,6 +1486,8 @@ def _list_rows(db, args):
         item["chat"] = current_task(db, item["number"]).get("thread")
     if getattr(args, "daily", False) or not getattr(args, "all", False):
         items = [r for r in items if not protected(db, get_item(db, r["number"]))]
+    if not getattr(args, "daily", False):
+        items.sort(key=lambda r: queue_rank(db, get_item(db, r["number"])))
     if getattr(args, "daily", False):
         items = [r for r in items if r["kind"] != "issue" or decision_current(db, r["number"])]
         return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
@@ -1375,7 +1498,8 @@ def _list_rows(db, args):
         return [r for r in items if ({r["decision"] or "unassigned"} | ({"active"} if r["active"] else set()) | ({"inflight"} if r["inflight"] else set())) & wanted]
     if getattr(args, "all", False):
         return items
-    return [r for r in items if r["active"] or (getattr(args, "queue", False) and r["decision"] == "shown")]
+    queue = getattr(args, "queue", False)
+    return [r for r in items if r["active"] or (queue and r["state"] != "MERGED" and r["decision"] == "shown")]
 
 def _validate_entries(entries):
     if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
@@ -1429,7 +1553,8 @@ def record(db, command, entries):
                 if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
                         raise ValueError("Explain why the author is required")
-                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), at=now_iso(), authorBlocker=blocker,
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), reviewed=review_input(item),
+                                                   at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
             if (kv_get(db, f"conflictFollowup:{num}") and progress in ("public", "unchanged")
                     and entry.get("expectedState") in classification(item)[0]):
@@ -1587,6 +1712,11 @@ def finish_action(db, rec):
                (action["number"], action["token"]))
     _save_action(db, rec)
     db.commit()
+    if action["op"] == "close" and rec["status"] in ("done", "already_satisfied"):
+        import closed_pr_labels
+        rec["closedPRLabels"] = closed_pr_labels.on_close(db, action["number"])
+        _save_action(db, rec)
+        db.commit()
 
 
 def explanation_urls(item):
@@ -1671,6 +1801,10 @@ def preview(db, entries):
         if not item:
             raise ValueError(f"Unknown item {num}")
         expected_state = "CLOSED" if entry.get("op") in ("quality-reopen", "quality-tag") else "OPEN"
+        if closed_owner_cleanup(item, entry):
+            expected_state = "CLOSED"
+        if merge_result(item, entry):
+            expected_state = "MERGED"
         if item.get("state") != expected_state or not version_matches(item, entry.get("version")):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
@@ -1712,6 +1846,13 @@ def preview(db, entries):
         elif op in ("comment", "label", "unlabel"):
             guard(db, item, entry)
             raw = entry.get("value")
+            if op == "comment" and "report" in entry:
+                import pr_review
+                import review_report
+                if item["kind"] != "pullRequest" or raw is not None:
+                    raise ValueError("Supply report instead of value for a PR review")
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"], db=db,
+                                            automatic=not manual_trigger())
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
@@ -1811,7 +1952,7 @@ def apply_one(db, token):
             quality.verified_author(item, action["closure"])
         elif action["op"] == "quality-tag":
             quality.verified_author(item, action["quality"])
-        elif item["state"] != "OPEN":
+        elif item["state"] != "OPEN" and not merge_result(item, action) and not closed_owner_cleanup(item, action):
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
@@ -1845,6 +1986,9 @@ def apply_one(db, token):
             if action.get("sender") != comment_bot.SLUG:
                 raise ValueError("Refresh legacy preview before sending as easydict-bot")
             _check_owner_notice(db, item, action)
+            if kind == "pullRequest" and op == "comment" and "<!-- easydict-review:" in action["value"]:
+                import review_report
+                review_report.check_publication(item, action["value"], automatic=not manual_trigger())
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)

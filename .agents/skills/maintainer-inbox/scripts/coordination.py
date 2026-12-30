@@ -47,17 +47,43 @@ def signals(item):
     return sorted(result, key=lambda v: (v["updated"] or "", v["url"]))
 
 
-def review_record(note):
+def review_state(note):
     if not bot(note, CODEX):
         return
     marker = re.search(r"<!-- codex-review-state:v1 (.+?) -->", note.get("body") or "")
     if marker:
         try:
-            data = json.loads(marker[1])["code_review"]
-        except (ValueError, KeyError, TypeError):
+            data = json.loads(marker[1])
+        except ValueError:
             return
         if isinstance(data, dict):
             return data
+
+
+def review_record(note):
+    data = (review_state(note) or {}).get("code_review")
+    return data if isinstance(data, dict) else None
+
+
+def routine_summary(note, heads):
+    """Only the connector's structured progress or clean result for these revisions."""
+    state = review_state(note)
+    if not state or "code_review" not in state or not state.keys() <= {"code_review", "security_review"}:
+        return False
+    for key, review in state.items():
+        if not isinstance(review, dict):
+            return False
+        if key == "security_review" and all(value is None for value in review.values()):
+            continue
+        if review.get("commit_sha") not in heads:
+            return False
+        status = review.get("status")
+        if status not in ("running", "queued", "pending", "completed"):
+            return False
+        for field in ("has_any_findings", "has_unresolved_findings"):
+            if review.get(field) is not False and not (status != "completed" and review.get(field) is None):
+                return False
+    return True
 
 
 def codex_summary(pr):
@@ -149,6 +175,32 @@ def record_direction(db, item, req, control):
         raise policy.Blocked("Manual direction required")
     notes = core.human_inputs(db, item)
     source = next((v for v in notes if v["url"] == req.get("source")), None)
+    goal = req.get("ownerGoal")
+    if goal is not None:
+        allowed = ("deliver-pr",) if item["kind"] == "issue" else ("fix", "merge")
+        if (item["state"] != "OPEN" or control or not source or source["kind"] != "owner"
+                or canonical != "accepted" or req.get("responsible", "bot") != "bot"
+                or goal not in (*allowed, "cancel")):
+            raise ValueError("Expected a verified owner instruction and applicable goal")
+        if goal == "cancel":
+            canonical = "assessed"
+            core.end_owner_goal(db, item, "cancelled")
+        else:
+            previous = core.kv_get(db, f"ownerGoal:{n}", {})
+            # A requested fix can be an intermediate step toward an outstanding merge.
+            if not (goal == "fix" and previous.get("goal") == "merge" and not previous.get("outcome")):
+                record = dict(goal=goal, source=source, at=core.now_iso())
+                if goal == "merge":
+                    if (previous.get("source") == source and previous.get("goal") == goal
+                            and (previous.get("head") or previous.get("outcome"))):
+                        record = previous  # Replaying an instruction cannot move its authorization.
+                    else:
+                        import pr_review
+                        head, base = req.get("orderHead", ""), req.get("orderBase", "")
+                        if not pr_review.incremental(head, base, item["headRefOid"], item["baseRefOid"]):
+                            raise ValueError("Verify the head and base at the time of the owner instruction")
+                        record.update(head=head, base=base)
+                core.kv_put(db, f"ownerGoal:{n}", record)
     if releasing and item["kind"] == "pullRequest":
         core.release_local_review(db, item)
     reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()
