@@ -21133,6 +21133,12 @@
             "value" : "Objekt JSON zlúčený do tela požiadavky na najvyššej úrovni, vedľa \"model\"; polia už nastavené aplikáciou majú prednosť."
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ระบบจะเพิ่มฟิลด์จากออบเจ็กต์ JSON นี้ลงในเนื้อหาคำขอที่ระดับเดียวกับ \"model\" หากชื่อฟิลด์ซ้ำกัน ระบบจะใช้ค่าที่แอปกำหนดไว้"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21221,6 +21227,12 @@
             "value" : "Neplatný objekt JSON"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ออบเจ็กต์ JSON ไม่ถูกต้อง"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21304,6 +21316,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{\"enable_thinking\": false}"
+          }
+        },
+        "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "{\"enable_thinking\": false}"
@@ -21395,6 +21413,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dodatočné telo (JSON)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "พารามิเตอร์เพิ่มเติม (JSON)"
           }
         },
         "tr" : {
@@ -25055,6 +25079,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Napríklad: low, medium, high"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เช่น low, medium, high"
           }
         },
         "tr" : {
