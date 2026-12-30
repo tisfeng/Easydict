@@ -26,6 +26,7 @@ import branch_update
 import branch_sync
 import reviewer_invites
 import pr_review
+import review_report
 import website_dependencies
 import merge_issues
 import mail_evidence
@@ -469,9 +470,9 @@ def next_action(db, pr, branch=None, *, unknown=False):
             return (state, "author" if state in ("protected", "no_permission") else "bot")
         if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
             return "refresh", "bot"
-    if not short or short.get("stage") == "merge":
+    if not short or short.get("stage") in ("ci", "merge"):
         progress = branch_sync.sync_progress(db, pr)
-        if progress == "check_handoff" and not short:
+        if progress == "check_handoff" and short.get("stage") != "merge":
             return "check_handoff", "maintainer"
         if progress == "verify_sync":
             ci = branch_sync.ci(pr)
@@ -514,7 +515,11 @@ def next_action(db, pr, branch=None, *, unknown=False):
             if action == "merge" and branch and branch["mergeStateStatus"] == "BEHIND":
                 return "update", "bot"
             return action, "bot"
-        return ("review" if short["stage"] == "ci" else short["stage"]), "bot"
+        if short["stage"] != "ci":
+            return short["stage"], "bot"
+        if merge_readiness(db, pr) == "merge":
+            return "prepare_merge", "bot"
+        return "review", "bot"
     ev = pr_review.evidence(db, n)
     if (reviewer_invites.accepted(pr, task, ev) and ev.get("signal") == core.pr_signal(pr)
             and reviewer_invites.reviewable(pr)):
@@ -847,6 +852,30 @@ def current_note(db, pr):
     return note if note and note["reviewed"] == core.review_input(pr) else None
 
 
+def review_outcome(db, item):
+    """Surface missing public results even after a private handoff. Never clear a hold."""
+    n = item["number"]
+    task = kv_get(db, f"task:{n}", {})
+    if (task.get("trigger") not in ("webhook", "auto") or task.get("manualTask")
+            or task.get("step") != "finish" or task.get("result") == "static_review"
+            or not task.get("thread") or item["baseRefName"] != "dev" or item.get("isDraft")
+            or core.hard_hold(db, item) or core.manual_review(db, item) or core.pause_reason(db, item)):
+        return None
+    ev = pr_review.evidence(db, n)
+    if (ev.get("independent_review") != task["thread"] or ev.get("signal") != core.pr_signal(item)
+            or any(r.get("head") != item["headRefOid"] or r.get("base") != item["baseRefOid"]
+                   for r in (task, ev))):
+        return None
+    route = pr_review.assess(ev)["route"]
+    approved = route == "approval" and pr_review.approved(item, ev)
+    status = review_report.outcome(ev, route, {"pass"}, approved=approved)
+    if status in ("pass", "risk") and not reviewer_invites.accepted(item, task, ev):
+        return "recheck"
+    if review_report.latest_outcome(item) == status:
+        return None
+    return {"pass": "publish_and_check_merge", "risk": "publish_and_request_owner"}.get(status, "publish_status")
+
+
 def progress(db, branches=None, *, unknown=()):
     by_number = {b["number"]: b for b in branches or []}
     result = {}
@@ -855,6 +884,8 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
+        if action not in ("inflight", "deferred", "reconcile", "refresh") and (outcome := review_outcome(db, item)):
+            result[n]["reviewOutcome"] = outcome
         if action in ("recheck", "verify_sync"):
             ev = pr_review.evidence(db, n)
             if ev.get("head") and ev.get("base"):
@@ -1435,6 +1466,8 @@ def merge_gate(db, item, message):
         raise ValueError("Live PR state or activity changed")
     if not pr_review.candidate(live, ev, live=True):
         raise ValueError("Current assessment and maintainer approval required")
+    if not manual_trigger() and review_report.latest_outcome(live) != "pass":
+        raise ValueError("Publish and verify the bot review on the current head before automatic merge")
     return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
 
 
@@ -1719,6 +1752,8 @@ def run(db, req):
                 or {n, kv_get(db, f"task:{n}").get("issue")}.intersection(active)):
             raise ValueError("Re-review required before merge")
         task_info = kv_get(db, f"task:{n}")
+        if req["stage"] in ("manual", "done") and not manual_trigger() and review_outcome(db, item):
+            raise ValueError("Publish the current review before ending follow-up")
         if (req["stage"] == "manual" and task_info.get("stage") == "ci"
                 and kv_get(db, f"follow:{n}", {}).get("stage") == "ci"):
             task_info["stage"] = "manual"

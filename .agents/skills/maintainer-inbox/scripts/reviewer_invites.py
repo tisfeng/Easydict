@@ -231,7 +231,7 @@ def run(db, req, item):
         if op == "invite" and not review_report.published(item):
             if not isinstance(req.get("report"), dict):
                 raise ValueError("Preview the public review report before inviting")
-            report = review_report.current(item, ev, req["report"])
+            report = review_report.current(item, ev, req["report"], automatic=not core.manual_trigger())
         elif ev["risk"] == "feature":
             question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
     live = next(core.fetch("pullRequest", n))

@@ -75,7 +75,7 @@
   - 审查结果由独立对话回传，主会话通过 `flow finish` 结束任务（`stage` 可选 `merge` / `fix` / `ci` / `manual`），并按[审查线程处理](outreach.md#审查线程处理)回复与解决已确认修复的线程。
   - 出现反复信号（有效修订 ≥3 轮、有效提交 ≥15、开放 ≥30 天有争议或连续回归）时转专项复核，给出明确收敛建议（继续、简化、拆分、重设计、维护者接手或关闭）。有效修订和提交均排除已证明的纯同步。原始提交数达到阈值时先取全 base..head 对象，预检和最终门禁统一核对，历史缺失或数量不符先补取，未核实的合并仍计入。
 - **技术邀审**：
-  - 当 PR 已通过独立审查、CI 全绿且本地验证完备，仅剩技术取舍或最终评审时，记录完整 `evidence` 并 `decide` 标记 `pending_manual:true`。
+  - 当 PR 已通过独立审查、CI 全绿且本地验证完备，仍需人工决断时，记录完整 `evidence` 并 `decide` 标记 `pending_manual:true`。
   - 传 `flow` `reviewers`（`focus` 至多 8 个核心路径）筛选近一年相关且具写权限的真人维护者，核实后执行 `invite`（`approved:true` + 简短中文 `question`），由 `easydict-bot` 正式 Request review 并主讨论一次 `@` 提醒。
   - 48 小时无响应可 `remind` 一次，72 小时可 `backup` 补邀一人；不公开敏感或紧急风险，直接私下汇报维护者。
 
@@ -97,23 +97,30 @@
 - `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
-- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时私下告知维护者，不重复分配任务。
+- 无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时单独发布报告并 @tisfeng，不重复分配任务。
 - 收到决定时先读完整上下文与后续意见。仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
 - **tisfeng 在 GitHub 正式批准当前 head** 即默认同意产品方案和实现，含空正文或仅写 LGTM。保留评审全文（空正文可省 quote），核实无未满足条件或后续反对后，`product` 和 `implementation` 默认均为 true。不再邀审、追问或等待产品决定。即使还在等 CI 或 Codex，也先记录决定，按新版本更新 evidence、decide 并撤销已解决的产品待办，保留其他阻塞。已开 GitHub 自动合并时跟踪实际结果，不重复发起合并。
 - 普通评论和其他维护者的批准仍须明确记录 `implementation:true`，新功能还须明确认可产品并记 `product:true`。普通评论不因来自 tisfeng 自动构成批准。
 - `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 继续处理，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
-- 旧邀审后的新 head 需要再次批准时，`reconfirm` 当轮按 PR、head 私下告知维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
+- 旧邀审后的新 head 需要再次批准时，`reconfirm` 在新 head 的公开报告中提醒维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
 
 ### 表格评审评论
+
+自动维护同步后、每次正式评审后和结束前检查 `flow status` 的 `progress.*.reviewOutcome`，同时处理已有人工等待的漏报。遵守禁言、人工接管、暂停、只读与同日提醒去重。仅本地初评不发布。当前 head、base、讨论或 CI 有变化先增量复核。用 easydict-bot 在 PR 发布并回读，不能仅记 private。写入受阻时保留待办和重试条件，结果未知先对账。
+
+- `publish_and_check_merge`：说明通过、实际风险和仍待核实的条件。历史人工等待逐条核查来源，若仅因误认为本轮一律禁止合并，核实无其他阻塞后更新 decide，解除该项误记，按第 5 节当轮推进。不得自动撤销真实人工限制。
+- `publish_and_request_owner`：写明取舍、推荐及待决定的问题，由模板 @tisfeng。可随首次邀审发布，邀审不可用或需先结束 CI 跟进时单发报告。收到有效批准后更新公开结论。
+- `publish_status`：说明未通过或待验证项、责任人和下一步。状态变化时补充新结论，同一 head 同一结论复用。检查失败、线程未解决或其他门禁阻塞时说明具体原因及恢复条件，保留跟进，不得宣称已经合并。
+- `recheck`：报告与独立评审不符，先核实并纠正记录，禁止提前发布通过结论。
 
 1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要}`，只输出 Markdown。分数和权重沿用评审记录，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
 2. `public` 传四项短评 need、approach、implementation、verification，非空 checks 数组及 conclusion（结论、下一步，复审时说明旧问题解决情况）。每项检查写 name、status、detail。pass ✅ 通过、fail ❌ 失败、risk ⚠️ 需决策、pending ⏳ 必验待办、optional ⚪ 非阻塞缺口。只列实际相关项，超过五项自动折叠。维度无证据用 null，显示 —，不得当作通过。低分或阻塞必填 fix，说明位置、影响和建议。
 3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation 说明推荐选项和理由。技术通过仍显示待维护者批准，已有决定时改为说明处理结果。
-4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已发布同一 head 的报告则复用，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
+4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已有报告时用普通评论流程补充变化的结论，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
 
 ## 5. 自动合并
 
-仅在维护者明确持续授权的自动任务中可执行（普通 `review-pr` 不授权合并；手动合并按 [`SKILL.md`](../SKILL.md#验收与合并)）：
+维护者已持续授权收件箱自动维护对符合下列条件的 PR 执行合并，包括由 Issue 自动开发的 PR。交付 PR 的子任务授权止于建 PR，后续由主维护独立评审、核验与合并（普通 `review-pr` 不授权合并；手动合并按 [`SKILL.md`](../SKILL.md#验收与合并)）：
 
 1. **适用范围**：目标 `dev`、非草稿。单一低风险 `docs/localization/cleanup/isolated-fix/dependency` 当轮推进。复杂修复与新功能须再通过上方人工门禁。敏感服务、重构、其他依赖、工程/CI、权限、安全、隐私或争议改动交人工，混合改动按最高风险分流。
    - **Dependabot 官网依赖**：定期更新和告警修复按实际差异判定。仅 GitHub Bot `dependabot` 修改 `website/package-lock.json`，可同时修改同目录 `package.json` 中已有依赖的版本。直接依赖和原路径升级限稳定版补丁和次版本（0.x 仅补丁），保留版本范围前缀。缺 Git 对象先 fetch 核定版本再检查。

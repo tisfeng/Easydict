@@ -1845,7 +1845,8 @@ def preview(db, entries):
                 import review_report
                 if item["kind"] != "pullRequest" or raw is not None:
                     raise ValueError("Supply report instead of value for a PR review")
-                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"])
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"],
+                                            automatic=not manual_trigger())
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
@@ -1981,8 +1982,7 @@ def apply_one(db, token):
             _check_owner_notice(db, item, action)
             if kind == "pullRequest" and op == "comment" and "<!-- easydict-review:" in action["value"]:
                 import review_report
-                if review_report.marker(item) not in action["value"] or review_report.published(item):
-                    raise ValueError("Stale or already published review. Refresh the preview.")
+                review_report.check_publication(item, action["value"], automatic=not manual_trigger())
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)

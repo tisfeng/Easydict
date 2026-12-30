@@ -91,7 +91,7 @@ PR 准入、关联变化、关闭、重开和合并后，按[关联进展](refer
 
 1. **取证与审查**：用 `review-pr` 的 `pr_review_api.py collect` 收集线程与 CI，核对同一 head/base 快照的准确 diff 并配合 `review` 审查；推送更新、授权审查或复审后按[审查线程处理](references/outreach.md#审查线程处理)逐条处理并确认结果。
 2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，不因 dev 有新提交就从头审查整个 PR。
-   - 获准公开评审时用[表格评审评论](references/pr-workflow.md#表格评审评论)生成正文，邀审与普通评审共用模板。只读任务仅在本地渲染。
+   - 自动维护完成正式评审后，必须用 Bot 在 PR 发布[表格评审评论](references/pr-workflow.md#表格评审评论)，说明当前状态和下一步。核查 `flow status` 的 `progress.*.reviewOutcome` 补漏。低风险通过后当轮核验并自动合并，其他风险通过后在报告中 @tisfeng 决断。已有有效批准按批准规则处理。遵守人工限制和禁言，只读任务仅在本地渲染。
 3. **合并与防提前关单**：
    - 自动合并须满足[合并条件](references/pr-workflow.md#5-自动合并)且全部必需检查通过。新功能按[批准规则](references/pr-workflow.md#统一评审报告)核实产品与实现决定。
    - 手动合并须获明确批准。维护者已同意当前版本，审查、本地编译和必要验证通过，且仅 GitHub 的 Build (macOS) 仍在排队或运行时，直接本地合并并推送，不为等待该构建额外同步分支。记录待完成检查及管理员权限使用。简单文档更正沿用项目例外。明确要求等待、检查失败或缺失、冲突、其他阻塞及无人值守不适用。

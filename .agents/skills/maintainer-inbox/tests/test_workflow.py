@@ -1211,24 +1211,46 @@ class MaintenancePolicy(unittest.TestCase):
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:102")["step"], "expired")
         self.assertFalse(inbox.development_active(inbox.kv_get(self.db, "prDevelopment:102")))
 
-    def test_merge_gate_rejects_live_no_bot_or_new_comment_with_same_shas(self):
-        pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False)
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+    def test_ci_pass_requires_public_outcome_before_automatic_merge(self):
+        pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False,
+                  commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)
         flow.run(self.db, dict(op="reserve", number=103))
         flow.run(self.db, dict(op="bind", number=103, thread="review"))
         flow.run(self.db, dict(op="finish", number=103, thread="review", result="pass",
-                               stage="merge", head=pr["headRefOid"], base=pr["baseRefOid"]))
-        ev = dict(number=103, version=inbox.discussion_version(pr), head=pr["headRefOid"], base=pr["baseRefOid"],
+                               stage="ci", head=pr["headRefOid"], base=pr["baseRefOid"]))
+        version = inbox.discussion_version(pr)
+        ev = dict(number=103, version=version, head=pr["headRefOid"], base=pr["baseRefOid"],
                   scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
                   independent_review="review", risk="docs", reason="checked", credits=[],
                   scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
                   blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
+        inbox.record(self.db, "evidence", [dict(ev, risk="manual")])
+        self.assertEqual(flow.review_outcome(self.db, pr), "publish_and_request_owner")
+        pending = dict(pr, comments=[dict(author=dict(login="easydict-bot", __typename="Bot"),
+                                         body="<!-- easydict-outcome:pending -->" + flow.review_report.marker(pr))])
+        inbox.record(self.db, "evidence", [dict(ev, scenarios=[dict(status="pending")])])
+        self.assertIsNone(flow.review_outcome(self.db, pending))
+        inbox.record(self.db, "evidence", [dict(ev, scenarios=[dict(status="fail")])])
+        self.assertEqual(flow.review_outcome(self.db, pending), "publish_status")
         inbox.record(self.db, "evidence", [ev])
+        self.assertEqual(flow.progress(self.db)[103]["reviewOutcome"], "publish_and_check_merge")
+        self.assertIsNone(flow.review_outcome(self.db, dict(pr, body="changed")))
+        self.assertIsNone(flow.review_outcome(self.db, dict(pr, labels=[dict(name="no bot")])))
+        with self.assertRaisesRegex(ValueError, "Publish"):
+            flow.run(self.db, dict(op="follow", number=103, stage="manual", version=version))
+        self.assertEqual(flow.next_action(self.db, pr)[0], "prepare_merge")
+        flow.run(self.db, dict(op="follow", number=103, stage="merge", version=version))
+
         checks = [dict(name=n, state="SUCCESS") for n in ("Build (macOS)", "GitGuardian Security Checks")]
         info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha=pr["headRefOid"]),
                     base=dict(sha=pr["baseRefOid"]), commits=1, commit=dict(sha=pr["baseRefOid"]))
         with patch.object(inbox, "api", return_value=info), \
              patch.object(flow.subprocess, "check_output", return_value=json.dumps(checks)):
+            with patch.object(inbox, "fetch", return_value=iter([pr])):
+                with self.assertRaisesRegex(ValueError, "Publish"):
+                    flow.merge_gate(self.db, pr, None)
             live_no_bot = dict(pr, labels=[dict(name="no bot")])
             with patch.object(inbox, "fetch", return_value=iter([live_no_bot])):
                 with self.assertRaisesRegex(ValueError, "Live PR state"):
