@@ -6,11 +6,27 @@
 
 ## 语言与结构
 
-- **语言与模式**：**默认使用双语（`bilingual`）**（本地语言区块 + 空行 + 70 个 `-` + 空行 + 英文区块，不加 `Chinese:`/`English:` 标签）；**允许用户覆盖**（用户明确指定单语或处于纯英文对话时用 `english`）。
-- **正文结构**：简单或琐碎改动允许**仅写清晰标题**或极简自由说明；非琐碎改动推荐说明背景、变更与影响（中文常用 `背景：`、`变更：`、`影响：`，英文常用 `context: `、`change: `、`impact: `，小改动无需写满三段）。
+- **语言与模式**：默认双语（`bilingual`），依次写中文区块、空行、70 个 `-`、空行、英文区块，不加语言标签。用户明确指定单语或处于纯英文对话时用 `english`。
 - **标题**：`type(scope): subject`（`<= 80` 字符，无句末标点），英文 subject 用祈使式小写。
   - 双语区块的 `type`、`scope`、`!`、`BREAKING CHANGE:` 及 `References:` URL 列表与顺序须一致。
   - 仅不兼容变更使用 `!` 或区块末尾 `BREAKING CHANGE:` footer。
+
+## 正文
+
+标题后空一行，固定按下表写前三段。复杂提交有实质设计取舍时，最后追加第四段，不为凑数重复前文。
+
+| 中文 | 英文 | 内容 |
+| --- | --- | --- |
+| 背景： | Context: | 原有行为、问题或约束，为什么要改 |
+| 变更： | Changes: | 具体改了什么，关键行为如何实现 |
+| 影响： | Impact: | 对用户、调用方或维护者的结果，兼容性与剩余限制 |
+| 设计取舍： | Trade-offs: | 选择依据、考虑过的替代方案与接受的代价 |
+
+段间空一行。中文全角冒号后紧接正文，英文标签按表中大小写，半角冒号后加一个空格。每段可写多句、自然折行，不限字数。续行不得另起标签，不接受自造标签或无标签正文。常规验证不单列，有长期价值的结论写入影响。
+
+双语区块的标签、顺序、段数和语义须逐段对应。脚本校验结构，起草者对照 diff 核实语义与取舍。
+
+只有纯拼写、排版等无需上下文的琐碎修改才可显式使用 `--short`，每个语言区块仅写标题，相关署名等元数据仍按下文处理。不按改动行数判断，一行行为变更也须写正文。默认拒绝仅标题，简短模式拒绝正文。
 
 ## 外部引用与共同作者
 
@@ -26,11 +42,13 @@
 ```text
 fix(files): 原子写入后同步失效缓存哈希
 
-背景：连续写入文件时仅更新内容而未刷新版本号与缓存哈希，导致后续读取命中旧快照。
+背景：原 PR 复现了连续写入后读到旧快照的问题。写入时只更新了内容，版本号和缓存哈希仍指向旧数据。
 
 变更：在原子写入提交前同步更新版本与内容哈希，并保留既有并发锁边界。
 
-影响：连续写读不再命中过期内容；沿用原 PR 作者定位的复现路径并保留其共同作者署名。
+影响：连续写入后读取可得到最新内容。
+
+设计取舍：为避免读线程在写入后异步刷新完成前命中旧值，选择在锁内同步更新哈希，代价是持锁时间增加。
 
 References:
 - 原 PR 复现分析: https://github.com/example/project/pull/123
@@ -39,11 +57,15 @@ References:
 
 fix(files): invalidate cached hash after atomic write
 
-context: Rapid consecutive writes updated file contents without refreshing the version or cached hash, causing subsequent reads to hit stale snapshots.
+Context: The original PR reproduced stale reads after consecutive writes.
+Writes updated the content but left the version and cached hash unchanged.
 
-change: Update the version and content hash before committing the atomic write while preserving existing concurrency locking.
+Changes: Update the version and content hash before committing the atomic write under the existing lock.
 
-impact: Consecutive write-read sequences no longer hit stale content; retain co-author attribution for the original PR author's reproduction analysis.
+Impact: Reads after consecutive writes return the latest content.
+
+Trade-offs: Refresh the hash under the lock to prevent stale reads during an asynchronous refresh.
+This holds the lock longer.
 
 References:
 - Original PR reproduction analysis: https://github.com/example/project/pull/123
@@ -76,6 +98,14 @@ Co-authored-by: Alice <12345678+alice@users.noreply.github.com>
 ```bash
 python3 "<git-commit-skill-dir>/scripts/validate-commit-message.py" --file - --mode <english|bilingual> <<'EOF'
 <commit message>
+EOF
+```
+
+英文简短模式示例（双语简短模式仍须保留两个标题与分隔线）：
+
+```bash
+python3 "<git-commit-skill-dir>/scripts/validate-commit-message.py" --file - --mode english --short <<'EOF'
+docs(readme): correct a spelling mistake
 EOF
 ```
 
