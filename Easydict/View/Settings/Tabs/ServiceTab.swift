@@ -36,7 +36,10 @@ struct ServiceTab: View {
                 serviceColumns
             }
         }
-        .onReceive(serviceHasUpdatedNotification) { _ in
+        .onReceive(Self.serviceHasUpdatedNotification) { _ in
+            viewModel.updateServices()
+        }
+        .onReceive(Self.pluginsDidChangeNotification) { _ in
             viewModel.updateServices()
         }
         .onAppear {
@@ -55,6 +58,14 @@ struct ServiceTab: View {
 
     // MARK: Private
 
+    private static let serviceHasUpdatedNotification = NotificationCenter.default
+        .publisher(for: .serviceHasUpdated)
+        .receive(on: DispatchQueue.main)
+
+    private static let pluginsDidChangeNotification = NotificationCenter.default
+        .publisher(for: .pluginsDidChange)
+        .receive(on: DispatchQueue.main)
+
     @Environment(\.locale) private var locale
     @ObservedObject private var server = VaporServer.shared
     @State private var httpService: QueryService?
@@ -63,10 +74,6 @@ struct ServiceTab: View {
     @Default(.hideMainWindow) private var hideMainWindow
     @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
     @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
-
-    private let serviceHasUpdatedNotification = NotificationCenter.default
-        .publisher(for: .serviceHasUpdated)
-        .receive(on: DispatchQueue.main)
 
     private var httpAddress: String? { showHTTP ? server.listener?.address : nil }
 
@@ -122,6 +129,8 @@ private struct WindowServicePane: View {
         } detail: {
             if let service = viewModel.selectedService {
                 ServiceDetailView(service: service)
+            } else if let unavailableItem = viewModel.selectedUnavailablePluginItem {
+                UnavailablePluginDetailView(item: unavailableItem)
             } else {
                 WindowConfigurationView(windowType: viewModel.windowType)
             }

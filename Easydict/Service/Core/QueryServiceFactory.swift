@@ -41,6 +41,38 @@ struct QueryServiceMetadata {
     let allowsMultipleInstances: Bool
 }
 
+// MARK: - DynamicServiceRegistration
+
+/// Registration descriptor for dynamically added services (such as JavaScript plugins).
+public struct DynamicServiceRegistration: Sendable {
+    // MARK: Lifecycle
+
+    public init(
+        serviceType: ServiceType,
+        title: String,
+        apiKeyRequirement: ServiceAPIKeyRequirement = .none,
+        isStream: Bool = false,
+        allowsMultipleInstances: Bool = false,
+        makeService: @escaping @Sendable () -> QueryService
+    ) {
+        self.serviceType = serviceType
+        self.title = title
+        self.apiKeyRequirement = apiKeyRequirement
+        self.isStream = isStream
+        self.allowsMultipleInstances = allowsMultipleInstances
+        self.makeService = makeService
+    }
+
+    // MARK: Public
+
+    public let serviceType: ServiceType
+    public let title: String
+    public let apiKeyRequirement: ServiceAPIKeyRequirement
+    public let isStream: Bool
+    public let allowsMultipleInstances: Bool
+    public let makeService: @Sendable () -> QueryService
+}
+
 // MARK: - ServiceRegistration
 
 private struct ServiceRegistration {
@@ -72,14 +104,33 @@ private struct ServiceRegistration {
 // MARK: - QueryServiceFactory
 
 /// A registry that maps `ServiceType` identifiers to their corresponding `QueryService` subclasses.
-final class QueryServiceFactory {
-    // MARK: Internal
+public final class QueryServiceFactory {
+    // MARK: Public
 
     /// Shared singleton instance.
-    static let shared = QueryServiceFactory()
+    public static let shared = QueryServiceFactory()
+
+    public func registerDynamicService(_ registration: DynamicServiceRegistration) {
+        dynamicLock.withLock {
+            dynamicRegistrations[registration.serviceType] = registration
+            if !dynamicRegistrationOrder.contains(registration.serviceType) {
+                dynamicRegistrationOrder.append(registration.serviceType)
+            }
+        }
+    }
+
+    public func unregisterDynamicService(serviceType: ServiceType) {
+        dynamicLock.withLock {
+            dynamicRegistrations.removeValue(forKey: serviceType)
+            dynamicRegistrationOrder.removeAll { $0 == serviceType }
+        }
+    }
+
+    // MARK: Internal
 
     var allServiceTypes: [ServiceType] {
-        serviceRegistrations.map(\.serviceType)
+        let dynamicTypes = dynamicLock.withLock { dynamicRegistrationOrder }
+        return serviceRegistrations.map(\.serviceType) + dynamicTypes
     }
 
     var allServiceTypeIDs: [String] {
@@ -89,13 +140,32 @@ final class QueryServiceFactory {
     func service(withTypeId typeIdIfHave: String) -> QueryService? {
         let identifier = ServiceIdentifier(typeIdIfHave)
 
-        guard let serviceClass = registration(for: identifier.serviceType)?.serviceClass else {
-            return nil
+        if let serviceClass = registration(for: identifier.serviceType)?.serviceClass {
+            let service = serviceClass.init()
+            service.uuid = identifier.uuid
+            return service
         }
 
-        let service = serviceClass.init()
-        service.uuid = identifier.uuid
-        return service
+        if let dynamic = dynamicRegistration(for: identifier.serviceType) {
+            let service = dynamic.makeService()
+            service.uuid = identifier.uuid
+            return service
+        }
+
+        return nil
+    }
+
+    /// Resolves a built-in service by case-insensitive public ID (e.g. `"google"` -> `.google`,
+    /// `"apple"` -> `.apple`, `"bing"` -> `.bing`). Strictly excludes dynamic/plugin services.
+    func builtInService(matchingPublicID rawID: String) -> QueryService? {
+        guard let registration = builtInRegistration(matchingPublicID: rawID) else {
+            return nil
+        }
+        return registration.serviceClass.init()
+    }
+
+    func builtInServiceType(matchingPublicID rawID: String) -> ServiceType? {
+        builtInRegistration(matchingPublicID: rawID)?.serviceType
     }
 
     func services(fromTypes types: [String]) -> [QueryService] {
@@ -103,31 +173,49 @@ final class QueryServiceFactory {
     }
 
     func isStreamService(typeIdIfHave: String) -> Bool {
-        guard let serviceClass = registration(for: ServiceIdentifier(typeIdIfHave).serviceType)?.serviceClass else {
-            return false
+        let serviceType = ServiceIdentifier(typeIdIfHave).serviceType
+        if let serviceClass = registration(for: serviceType)?.serviceClass {
+            return serviceClass is StreamService.Type
         }
-        return serviceClass is StreamService.Type
+        return dynamicRegistration(for: serviceType)?.isStream ?? false
     }
 
     func metadata(withTypeId typeIdIfHave: String) -> QueryServiceMetadata? {
         let identifier = ServiceIdentifier(typeIdIfHave)
-        guard let registration = registration(for: identifier.serviceType) else { return nil }
-
-        return QueryServiceMetadata(
-            serviceType: registration.serviceType,
-            uuid: identifier.uuid,
-            title: title(
-                for: registration.serviceType,
+        if let registration = registration(for: identifier.serviceType) {
+            return QueryServiceMetadata(
+                serviceType: registration.serviceType,
                 uuid: identifier.uuid,
-                fallbackKey: registration.titleKey
-            ),
-            apiKeyRequirement: registration.apiKeyRequirement,
-            isStream: registration.serviceClass is StreamService.Type,
-            allowsMultipleInstances: registration.allowsMultipleInstances
-        )
+                title: title(
+                    for: registration.serviceType,
+                    uuid: identifier.uuid,
+                    fallbackKey: registration.titleKey
+                ),
+                apiKeyRequirement: registration.apiKeyRequirement,
+                isStream: registration.serviceClass is StreamService.Type,
+                allowsMultipleInstances: registration.allowsMultipleInstances
+            )
+        }
+
+        if let dynamic = dynamicRegistration(for: identifier.serviceType) {
+            return QueryServiceMetadata(
+                serviceType: dynamic.serviceType,
+                uuid: identifier.uuid,
+                title: dynamic.title,
+                apiKeyRequirement: dynamic.apiKeyRequirement,
+                isStream: dynamic.isStream,
+                allowsMultipleInstances: dynamic.allowsMultipleInstances
+            )
+        }
+
+        return nil
     }
 
     // MARK: Private
+
+    private let dynamicLock = NSLock()
+    private var dynamicRegistrations: [ServiceType: DynamicServiceRegistration] = [:]
+    private var dynamicRegistrationOrder: [ServiceType] = []
 
     private let serviceRegistrations: [ServiceRegistration] = [
         .init(.appleDictionary, AppleDictionaryService.self, "service.apple_dictionary.name", apiKeyRequirement: .none),
@@ -171,6 +259,22 @@ final class QueryServiceFactory {
 
     private func registration(for serviceType: ServiceType) -> ServiceRegistration? {
         serviceRegistrations.first { $0.serviceType == serviceType }
+    }
+
+    private func builtInRegistration(matchingPublicID rawID: String) -> ServiceRegistration? {
+        let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("plugin.") else {
+            return nil
+        }
+        return serviceRegistrations.first {
+            $0.serviceType.rawValue.caseInsensitiveCompare(trimmed) == .orderedSame
+        }
+    }
+
+    private func dynamicRegistration(for serviceType: ServiceType) -> DynamicServiceRegistration? {
+        dynamicLock.withLock {
+            dynamicRegistrations[serviceType]
+        }
     }
 
     private func title(for serviceType: ServiceType, uuid: String, fallbackKey: String) -> String {

@@ -95,7 +95,7 @@ final class ResultHeaderView: NSView {
     func display(_ row: ResultRowState) {
         self.row = row
         let service = row.service
-        icon.image = NSImage(named: service.iconName())
+        icon.image = service.serviceIcon().resolveNSImage(maxPixelSize: 32)
         name.stringValue = service.name()
         name.toolTip = name.stringValue
         updateModel()

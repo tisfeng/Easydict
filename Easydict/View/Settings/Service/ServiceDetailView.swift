@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - ServiceDetailView
@@ -63,4 +64,64 @@ struct ServiceRowDragPreview: View, PreferenceKey {
     static func reduce(value: inout Self?, nextValue: () -> Self?) {
         value = nextValue() ?? value
     }
+}
+
+// MARK: - UnavailablePluginDetailView
+
+struct UnavailablePluginDetailView: View {
+    // MARK: Internal
+
+    let item: ServiceListItem
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemSymbol: .puzzlepieceExtension)
+                        .font(.system(size: 24))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(verbatim: item.name)
+                                .font(.headline)
+                            PluginBadge(titleKey: "plugin.unavailable.badge", tint: .orange)
+                        }
+
+                        Text("plugin.unavailable.detail \(item.type.pluginID ?? item.id)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 4)
+
+                HStack {
+                    Button("plugin.manager.open_button") {
+                        isShowingPluginManager = true
+                    }
+
+                    Spacer()
+
+                    if viewModel.canRemoveSelectedServices {
+                        Button("plugin.unavailable.remove_from_window", role: .destructive) {
+                            viewModel.removeSelectedServices()
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $isShowingPluginManager) {
+            PluginManagerView()
+                .environment(\.locale, locale)
+        }
+    }
+
+    // MARK: Private
+
+    @State private var isShowingPluginManager = false
+    @Environment(\.locale) private var locale
+    @EnvironmentObject private var viewModel: ServiceTabViewModel
 }

@@ -55,6 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.isFileURL {
+            if url.pathExtension.lowercased() == "edictplugin" {
+                PluginManager.shared.handleOpenedPluginPackageURL(url)
+            }
+        }
+    }
+
     // MARK: Private
 
     private var subscriptions = Set<AnyCancellable>()

@@ -12,6 +12,20 @@ import SwiftUI
 // MARK: - AddServiceSheet
 
 struct AddServiceSheet: View {
+    // MARK: Lifecycle
+
+    init(
+        availableServiceItems: [ServiceListItem],
+        addServices: @escaping ([ServiceListItem]) -> (),
+        onInstallPlugin: (() -> ())? = nil,
+        onManagePlugins: (() -> ())? = nil
+    ) {
+        self.availableServiceItems = availableServiceItems
+        self.addServices = addServices
+        self.onInstallPlugin = onInstallPlugin
+        self.onManagePlugins = onManagePlugins
+    }
+
     // MARK: Internal
 
     let availableServiceItems: [ServiceListItem]
@@ -50,6 +64,25 @@ struct AddServiceSheet: View {
                                 }
                             }
                         }
+
+                        if !pluginServiceItems.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("setting.service.group.plugins")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(.primary)
+
+                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
+                                    ForEach(pluginServiceItems) { item in
+                                        AddServiceTile(
+                                            item: item,
+                                            isSelected: selectedTypeIds.contains(item.id)
+                                        ) {
+                                            toggleSelection(item)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     .padding(.trailing, 2)
                 }
@@ -58,6 +91,18 @@ struct AddServiceSheet: View {
             Divider()
 
             HStack {
+                if let onInstallPlugin {
+                    Button("plugin.manager.action.install") {
+                        onInstallPlugin()
+                    }
+                }
+
+                if let onManagePlugins {
+                    Button("plugin.manager.open_button") {
+                        onManagePlugins()
+                    }
+                }
+
                 Spacer()
                 Button("common.cancel") {
                     dismiss()
@@ -84,6 +129,9 @@ struct AddServiceSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    private let onInstallPlugin: (() -> ())?
+    private let onManagePlugins: (() -> ())?
+
     private var gridColumns: [GridItem] {
         [GridItem(.adaptive(minimum: 144), spacing: 12)]
     }
@@ -94,9 +142,14 @@ struct AddServiceSheet: View {
         }
     }
 
+    private var pluginServiceItems: [ServiceListItem] {
+        availableServiceItems.filter(\.isPlugin)
+    }
+
     private var requirementGroups: [ServiceGroup] {
-        ServiceAPIKeyRequirement.addSheetOrder.compactMap { requirement in
-            let items = availableServiceItems.filter {
+        let builtInItems = availableServiceItems.filter { !$0.isPlugin }
+        return ServiceAPIKeyRequirement.addSheetOrder.compactMap { requirement in
+            let items = builtInItems.filter {
                 $0.requirement == requirement
             }
             guard !items.isEmpty else {
@@ -131,7 +184,7 @@ private struct AddServiceTile: View {
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 24)
                 } else {
-                    ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
+                    ServiceIconView(type: item.type, iconSize: 22, containerSize: 24)
                 }
 
                 Group {

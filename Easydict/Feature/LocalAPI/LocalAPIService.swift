@@ -51,6 +51,8 @@ final class LocalAPIService: @unchecked Sendable {
 
     /// HTTP resolves the exact authorized service before entering the shared API.
     func translate(request: TranslationRequest, service: QueryService) async throws -> LocalTranslationOutput {
+        try rejectUnauthorizedPluginService(service, source: .externalAPI)
+
         if let appleDictionary = service as? AppleDictionaryService, let names = request.appleDictionaryNames {
             appleDictionary.appleDictionaryNames = names
         }
@@ -88,6 +90,8 @@ final class LocalAPIService: @unchecked Sendable {
         service: QueryService
     ) async throws
         -> LocalStreamTranslation {
+        try rejectUnauthorizedPluginService(service, source: .externalAPI)
+
         guard let streamService = service as? StreamService else {
             let message =
                 "\(request.serviceType) is not stream service, which does not support 'streamTranslate'. Please use 'translate' instead."
@@ -118,6 +122,8 @@ final class LocalAPIService: @unchecked Sendable {
             )
         }
 
+        try rejectUnauthorizedCLIPluginService(service)
+
         if let appleDictionary = service as? AppleDictionaryService, let names = payload.appleDictionaryNames {
             appleDictionary.appleDictionaryNames = names
         }
@@ -142,6 +148,7 @@ final class LocalAPIService: @unchecked Sendable {
             request: request,
             stream: payload.stream,
             recordVocabulary: payload.recordVocabulary,
+            invocationSource: .cli,
             onChunk: onChunk
         )
 
@@ -516,9 +523,15 @@ extension LocalAPIService {
         request: TranslationRequest,
         stream: Bool,
         recordVocabulary: Bool,
+        invocationSource: PluginInvocationSource = .externalAPI,
         onChunk: @Sendable (String) async throws -> ()
     ) async throws
         -> (LocalTranslationOutput, QueryResult?) {
+        if invocationSource == .cli {
+            try rejectUnauthorizedCLIPluginService(service)
+        } else {
+            try rejectUnauthorizedPluginService(service, source: invocationSource)
+        }
         if let streamService = service as? StreamService, streamService.usesStreamingTransport {
             let output = try await streamTranslateAggregated(
                 streamService: streamService,

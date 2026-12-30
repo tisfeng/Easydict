@@ -11,7 +11,7 @@ import Foundation
 
 // MARK: - ServiceAPIKeyRequirement
 
-public enum ServiceAPIKeyRequirement: Equatable {
+public enum ServiceAPIKeyRequirement: Equatable, Sendable {
     /// No API key is needed; all requests can be made without authentication.
     case none
     /// API key is required, but the service provider offers a built-in key for users to use out of the box.
@@ -258,6 +258,11 @@ open class QueryService {
     /// Returns the bundled asset name used to represent this service.
     open func iconName() -> String {
         serviceType().rawValue
+    }
+
+    /// Returns the unified icon representation for this service (built-in asset, plugin PNG, or SF Symbol).
+    open func serviceIcon() -> ServiceIcon {
+        .asset(iconName())
     }
 
     open func serviceTypeWithUniqueIdentifier() -> String {

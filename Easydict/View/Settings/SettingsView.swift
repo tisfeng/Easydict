@@ -123,9 +123,25 @@ struct SettingsView: View {
         .background(WindowAccessor(window: $window))
         .onAppear {
             configureWindowFrame()
+            drainPendingPluginPackages()
         }
         .onChange(of: window) {
             configureWindowFrame()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .openPluginPackage)
+                .receive(on: DispatchQueue.main)
+        ) { notification in
+            if let url = notification.userInfo?[UserInfoKey.pluginPackageURL] as? URL {
+                _ = PluginManager.shared.consumePendingOpenedPackageURLs()
+                presentPluginInstall(for: url)
+            } else {
+                drainPendingPluginPackages()
+            }
+        }
+        .sheet(item: $pendingInstallPackage) { item in
+            PluginInstallView(sourceURL: item.url)
+                .environment(\.locale, locale)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification, object: window)
@@ -141,6 +157,11 @@ struct SettingsView: View {
 
     // MARK: Private
 
+    private struct PendingInstallPackage: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
     private static let settingsWindowWidth: CGFloat = 960
     private static let settingsWindowHeight: CGFloat = 720
     private static let screenEdgeInset: CGFloat = 20
@@ -148,6 +169,8 @@ struct SettingsView: View {
 
     @State private var showHTTP = false
     @State private var window: NSWindow?
+    @State private var pendingInstallPackage: PendingInstallPackage?
+    @Environment(\.locale) private var locale
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
 
@@ -214,6 +237,18 @@ struct SettingsView: View {
             window.minSize = newRect.size
             window.maxSize = newRect.size
         }
+    }
+
+    private func drainPendingPluginPackages() {
+        let urls = PluginManager.shared.consumePendingOpenedPackageURLs()
+        if let first = urls.last {
+            presentPluginInstall(for: first)
+        }
+    }
+
+    private func presentPluginInstall(for url: URL) {
+        settingsSelectedTab = SettingsTab.service.rawValue
+        pendingInstallPackage = PendingInstallPackage(url: url)
     }
 }
 

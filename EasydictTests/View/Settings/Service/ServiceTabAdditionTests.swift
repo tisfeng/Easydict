@@ -268,6 +268,44 @@ struct ServiceTabAdditionTests {
         #expect(viewModel.serviceItems.map(\.id) == [ServiceType.youdao.rawValue, ServiceType.deepL.rawValue])
     }
 
+    @Test("Unavailable plugin service stays visible as placeholder and survives reordering")
+    func unavailablePluginPlaceholderSurvivesReordering() throws {
+        let env = try IsolatedServiceEnvironment()
+        defer { env.cleanup() }
+
+        let storage = env.storage
+        let windowType = QueryWindowType.fixed
+        let missingPluginID = "plugin.com.example.missing-translator"
+        storage.setAllServiceTypes(
+            [ServiceType.youdao.rawValue, missingPluginID, ServiceType.deepL.rawValue],
+            windowType: windowType
+        )
+
+        let viewModel = env.makeViewModel(windowType: windowType)
+        #expect(viewModel.serviceItems.map(\.id) == [
+            ServiceType.youdao.rawValue,
+            missingPluginID,
+            ServiceType.deepL.rawValue,
+        ])
+        let placeholder = viewModel.serviceItems[1]
+        #expect(placeholder.isPlugin)
+        #expect(placeholder.isPluginUnavailable)
+        #expect(placeholder.name == "com.example.missing-translator")
+
+        // Moving DeepL above Youdao must preserve the unavailable plugin in persisted order.
+        viewModel.moveServices(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(storage.allServiceTypes(windowType) == [
+            ServiceType.deepL.rawValue,
+            ServiceType.youdao.rawValue,
+            missingPluginID,
+        ])
+
+        // Selecting the unavailable plugin exposes selectedUnavailablePluginItem instead of nil fallback.
+        viewModel.selectItems([.service(missingPluginID)])
+        #expect(viewModel.selectedService == nil)
+        #expect(viewModel.selectedUnavailablePluginItem?.id == missingPluginID)
+    }
+
     // MARK: Private
 
     private final class NotificationRecorder: @unchecked Sendable {

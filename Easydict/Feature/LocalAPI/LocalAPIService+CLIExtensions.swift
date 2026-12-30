@@ -81,11 +81,13 @@ extension LocalAPIService {
                     )
 
                     do {
+                        try self.rejectUnauthorizedCLIPluginService(service)
                         let (output, _) = try await self.executeTranslation(
                             service: service,
                             request: request,
                             stream: false,
                             recordVocabulary: payload.recordVocabulary,
+                            invocationSource: .cli,
                             onChunk: { _ in }
                         )
                         return (
@@ -198,6 +200,7 @@ extension LocalAPIService {
             request: request,
             stream: payload.stream,
             recordVocabulary: false,
+            invocationSource: .cli,
             onChunk: onChunk
         )
 
@@ -408,6 +411,8 @@ extension LocalAPIService {
             )
         }
 
+        try rejectUnauthorizedCLIPluginService(service)
+
         let (resolvedFrom, resolvedTo) = try await resolveLanguages(
             text: payload.text,
             sourceLanguage: payload.sourceLanguage,
@@ -427,6 +432,7 @@ extension LocalAPIService {
             request: request,
             stream: false,
             recordVocabulary: false,
+            invocationSource: .cli,
             onChunk: { _ in }
         )
 
@@ -452,6 +458,29 @@ extension LocalAPIService {
             AnkiConnectClient.shared.addNote(with: result) { success, message in
                 continuation.resume(returning: CLIActionResult(ok: success, message: message))
             }
+        }
+    }
+
+    func rejectUnauthorizedPluginService(_ service: QueryService, source: PluginInvocationSource) throws {
+        if let pluginService = service as? PluginQueryService,
+           case let .failure(authError) = PluginManager.shared.canExecute(
+               pluginID: pluginService.pluginID,
+               source: source
+           ) {
+            throw QueryError(type: .unsupportedServiceType, message: authError.localizedDescription)
+        }
+    }
+
+    func rejectUnauthorizedCLIPluginService(_ service: QueryService) throws {
+        if let pluginService = service as? PluginQueryService,
+           case let .failure(authError) = PluginManager.shared.canExecute(
+               pluginID: pluginService.pluginID,
+               source: .cli
+           ) {
+            throw LocalAPIError(
+                code: .unsupportedService,
+                message: authError.localizedDescription
+            )
         }
     }
 
