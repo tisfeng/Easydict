@@ -37,7 +37,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 
 ## 手动 PR 协调
 
-用户指定单个 PR 审查、修复、更新或处理线程时，按[手动单个 PR](.agents/skills/maintainer-inbox/references/tasks-and-verification.md#手动单个-pr)先登记，完成后同步进度并交回。只读查询、方案和普通讨论不占用任务。
+用户指定单个 PR 审查、修复、更新或处理线程时，按[手动单个 PR](.agents/skills/maintainer-inbox/references/tasks-and-verification.md#手动单个-pr)先登记，完成后更新进度并结束本次任务。只读查询、方案和普通讨论不占用任务。
 
 ## GitHub 评论身份
 

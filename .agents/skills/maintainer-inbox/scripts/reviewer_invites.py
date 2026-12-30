@@ -6,6 +6,8 @@ from pathlib import PurePosixPath
 import time
 
 import inbox as core
+import pr_review
+import review_report
 
 ROOT = "repos/" + core.REPO
 
@@ -106,9 +108,12 @@ def accepted(item, review, evidence):
 
 
 def gate(db, item, operation=None):
-    if core.restriction(db, item, operation) or core.ui_blocked(db, item):
+    if core.restriction(db, item, operation) or core.ui_blocked(db, item) or pr_review.owner_review(item):
         return False
     n = item["number"]
+    prior = core.kv_get(db, f"invitation:{n}", {})
+    if prior.get("status") == "done" and prior.get("head") != item["headRefOid"]:
+        return False
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state,evidence_json FROM items WHERE number=?", (n,)).fetchone()
     commits = item.get("commits", {}).get("nodes", [])
@@ -118,6 +123,7 @@ def gate(db, item, operation=None):
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
             and waiting["signal"] == ev.get("signal") == core.pr_signal(item)
             and review.get("stage") == "manual" and accepted(item, review, ev)
+            and pr_review.assess(ev)["route"] == "approval"
             and all(isinstance(ev.get(k), str) and ev[k].strip()
                     for k in ("need", "approach", "implementation", "verification"))
             and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
@@ -138,7 +144,7 @@ def selection(candidates, requested, reviewed, removed):
     involved = requested | reviewed
     missing = max(0, 2 - len(involved))
     targets = [u for u in names if u not in involved][:missing]
-    return sorted(involved), targets if len(targets) == missing else []
+    return sorted(involved), targets if not removed or len(targets) == missing else []
 
 
 def followup_targets(prior, candidates, requested, reviewed, removed, now, *, purpose="review", responders=()):
@@ -155,6 +161,13 @@ def followup_targets(prior, candidates, requested, reviewed, removed, now, *, pu
     if elapsed >= 48 * 3600 and not prior.get("reminder"):
         return sorted(original), []
     return [], []
+
+
+def invitation_body(mentions, prior, current):
+    body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
+    if prior.get("report") and not review_report.published(current):
+        body += "\n\n" + prior["report"]
+    return body
 
 
 def run(db, req, item):
@@ -209,16 +222,25 @@ def run(db, req, item):
         targets = prior["targets"]
     else:
         question = req.get("question", "").strip()
-        if not targets or len(involved) + len(targets) < 2 or targets != req.get("targets"):
+        if not targets or targets != req.get("targets"):
             raise ValueError("Insufficient, duplicate or changed reviewers")
         if not question:
             raise ValueError("Provide a public technical question for reviewers")
+        ev = pr_review.evidence(db, n)
+        report = None
+        if op == "invite" and not review_report.published(item):
+            if not isinstance(req.get("report"), dict):
+                raise ValueError("Preview the public review report before inviting")
+            report = review_report.current(item, ev, req["report"])
+        elif ev["risk"] == "feature":
+            question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
-            or info["mergeable_state"] not in ("clean", "blocked")
-            or info["head"]["sha"] != item["headRefOid"] or info["base"]["sha"] != item["baseRefOid"]
+            or info["mergeable_state"] not in ("clean", "blocked", "behind")
+            or info["head"]["sha"] != item["headRefOid"]
+            or (info["mergeable_state"] != "behind" and info["base"]["sha"] != item["baseRefOid"])
             or info.get("auto_merge") or info["draft"] or info["state"] != "open"):
         raise ValueError("PR changed or blocked")
     if not prior or op == "remind":
@@ -238,7 +260,7 @@ def run(db, req, item):
             core.kv_put(db, key, prior)
             return prior
         token = core.comment_bot.installation_token(core.api, core.ROOT, "pullRequest")
-        prior = dict(targets=targets, purpose=purpose, question=question, status="pending", at=int(time.time()),
+        prior = dict(targets=targets, purpose=purpose, question=question, report=report, status="pending", at=int(time.time()),
                      head=item["headRefOid"], base=item["baseRefOid"])
         core.kv_put(db, key, prior)
         db.commit()
@@ -263,7 +285,7 @@ def run(db, req, item):
             if not gate(db, current, op):
                 raise ValueError("Recheck PR before mentioning reviewers")
             core._upsert_item(db, current)
-            body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
+            body = invitation_body(mentions, prior, current)
             action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body,
                                             version=core.fingerprint(current, True))])[0]["action"]
             prior.update(comment=action["token"], mentions=mentions)

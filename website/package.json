@@ -11,13 +11,13 @@
     "check:smoke": "playwright test"
   },
   "dependencies": {
-    "astro": "7.5.2"
+    "astro": "7.5.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.6",
     "@playwright/test": "1.66.1",
     "typescript": "^6.0.3",
-    "wrangler": "4.176.0"
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "svgo": {

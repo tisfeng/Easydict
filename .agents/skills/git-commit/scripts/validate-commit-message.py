@@ -20,9 +20,13 @@ FOOTER_LIKE_RE = re.compile(
     re.I,
 )
 BREAKING_FOOTER_RE = re.compile(r"^BREAKING CHANGE: \S")
-BODY_LABEL_LIKE_RE = re.compile(r"^(?:context|change|impact|result):", re.I)
-ENGLISH_LABELS = ("context: ", "change: ", "impact: ")
-CHINESE_LABELS = ("背景：", "变更：", "影响：",)
+ENGLISH_LABELS = ("Context: ", "Changes: ", "Impact: ", "Trade-offs: ")
+CHINESE_LABELS = ("背景：", "变更：", "影响：", "设计取舍：")
+# Reserve heading syntax without treating ports, times or C++ names as headings.
+WRAPPED_LABEL_RE = re.compile(
+    r"^(?:context|changes?|impact|trade-offs):|^[^\W\d_][\w-]*(?:[ \t]+[\w-]+)*[ \t]*(?:：|:(?=\s|$))",
+    re.I,
+)
 REF_HEADING_LIKE_RE = re.compile(r"^[ \t]*references?[ \t]*:", re.I)
 REF_ITEM_RE = re.compile(r"^- (?:(?P<label>\S(?:.*\S)?): )?(?P<url>https?://\S+)$")
 CO_AUTHOR_LIKE_RE = re.compile(r"^[ \t]*co-authored-by[ \t]*:", re.I)
@@ -42,7 +46,7 @@ class Header:
     breaking: bool
     has_breaking_footer: bool = False
     subject: str = field(default="", compare=False)
-    body_labels: tuple[str, ...] = field(default=(), compare=False)
+    section_count: int = field(default=0, compare=False)
 
 
 def normalize_message(text: str) -> str:
@@ -101,7 +105,24 @@ def strip_references(block: str) -> tuple[str, list[str]]:
     return "\n".join(lines[: idx - 1]), urls
 
 
-def validate_block(block: str, name: str, allowed_label_sets: tuple[tuple[str, str, str], ...]) -> Header:
+def validate_body(body: list[str], name: str, labels: tuple[str, ...], short: bool) -> None:
+    if short:
+        if body:
+            raise ValidationError(f"{name}: --short allows no body paragraphs")
+        return
+    if len(body) not in (3, 4):
+        raise ValidationError(f"{name}: expected 3 or 4 labeled paragraphs separated by blank lines")
+    for paragraph, label in zip(body, labels):
+        first, *continuations = paragraph.splitlines()
+        if not first.startswith(label) or len(first) == len(label) or first[len(label)].isspace():
+            raise ValidationError(f"{name}: expected {label!r} immediately followed by text")
+        for line in continuations:
+            line = line.lstrip()
+            if WRAPPED_LABEL_RE.match(line) or FOOTER_LIKE_RE.match(line):
+                raise ValidationError(f"{name}: unexpected label on a continuation line: {line[:30]!r}")
+
+
+def validate_block(block: str, name: str, labels: tuple[str, ...], short: bool) -> Header:
     paragraphs = [p for p in re.split(r"\n[ \t]*\n+", block) if p]
     if not paragraphs:
         raise ValidationError(f"{name}: block is empty")
@@ -122,24 +143,15 @@ def validate_block(block: str, name: str, allowed_label_sets: tuple[tuple[str, s
             if idx != len(content) - 1:
                 raise ValidationError(f"{name}: BREAKING CHANGE footer must be the final paragraph")
             has_breaking_footer = True
-        elif FOOTER_LIKE_RE.match(para) and not BODY_LABEL_LIKE_RE.match(para):
+        elif FOOTER_LIKE_RE.match(para):
             raise ValidationError(f"{name}: unsupported or malformed footer paragraph")
 
     body = content[:-1] if has_breaking_footer else content
-    labels: tuple[str, ...] = ()
-    if body:
-        for para in body:
-            if BODY_LABEL_LIKE_RE.match(para):
-                if not any(para.startswith(lbl) and len(para) > len(lbl) and not para[len(lbl)].isspace() for ls in allowed_label_sets for lbl in ls):
-                    raise ValidationError(f"{name}: unsupported or malformed body label in {para[:30]!r}")
-        matched_set = next((ls for ls in allowed_label_sets if body[0].startswith(ls[0])), None)
-        if matched_set is not None:
-            labels = matched_set
-
-    return Header(m.group("type"), m.group("scope"), m.group("breaking") == "!", has_breaking_footer, subject, labels)
+    validate_body(body, name, labels, short)
+    return Header(m.group("type"), m.group("scope"), m.group("breaking") == "!", has_breaking_footer, subject, len(body))
 
 
-def validate_message(message: str, mode: str) -> None:
+def validate_message(message: str, mode: str, *, short: bool = False) -> None:
     message = normalize_message(message)
     if re.match(r"^[ \t]*\n", message):
         raise ValidationError("subject must be the first line of the message")
@@ -151,7 +163,7 @@ def validate_message(message: str, mode: str) -> None:
         body, _ = strip_references(message)
         if any(DIVIDER_RE.fullmatch(l) for l in body.splitlines()):
             raise ValidationError("english message must not contain a language separator")
-        validate_block(body, "English block", (ENGLISH_LABELS,))
+        validate_block(body, "English block", ENGLISH_LABELS, short)
         return
 
     lines = message.rstrip("\n").split("\n")
@@ -167,16 +179,18 @@ def validate_message(message: str, mode: str) -> None:
     local_raw, eng_raw = "\n".join(lines[: idx - 1]), "\n".join(lines[idx + 2 :])
     local_body, local_urls = strip_references(local_raw)
     eng_body, eng_urls = strip_references(eng_raw)
-    local_hdr = validate_block(local_body, "Local-language block", (CHINESE_LABELS, ENGLISH_LABELS))
-    eng_hdr = validate_block(eng_body, "English block", (ENGLISH_LABELS,))
+    local_hdr = validate_block(local_body, "Chinese block", CHINESE_LABELS, short)
+    eng_hdr = validate_block(eng_body, "English block", ENGLISH_LABELS, short)
 
     if local_hdr != eng_hdr:
         raise ValidationError("language blocks must use matching type, scope, breaking marker, and BREAKING CHANGE footer")
+    if local_hdr.section_count != eng_hdr.section_count:
+        raise ValidationError("language blocks must have matching section counts")
     if local_hdr.subject == eng_hdr.subject:
         raise ValidationError("language blocks must use distinct local-language and English subjects")
     if HAN_RE.search(eng_hdr.subject) or not ASCII_RE.search(eng_hdr.subject):
         raise ValidationError("English block: subject must contain English text without Han characters")
-    if local_hdr.body_labels == CHINESE_LABELS and not HAN_RE.search(local_hdr.subject):
+    if not HAN_RE.search(local_hdr.subject):
         raise ValidationError("Local-language block: Chinese subject must contain Han characters")
     if local_urls != eng_urls:
         raise ValidationError("language blocks must use matching References URLs in the same order")
@@ -186,10 +200,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate the commit-message structure.")
     parser.add_argument("--file", required=True, help="UTF-8 message file path or '-' for stdin")
     parser.add_argument("--mode", required=True, choices=("english", "bilingual"))
+    parser.add_argument("--short", action="store_true", help="Require title-only blocks for trivial edits")
     args = parser.parse_args()
     try:
         raw = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
-        validate_message(raw, args.mode)
+        validate_message(raw, args.mode, short=args.short)
     except (ValidationError, OSError, UnicodeError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

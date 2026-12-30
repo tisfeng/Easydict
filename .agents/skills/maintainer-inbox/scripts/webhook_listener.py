@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
 from webhook_relay import EVENTS
@@ -23,6 +24,7 @@ WAKE_RESERVATION = 1800
 QUEUE_TIMEOUT = 60
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
+    "branch_sync.py",
     "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
     "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
 )
@@ -33,16 +35,20 @@ def listener_version(directory):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时间，所有进程及派工传 "
+MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对话和上海时间，所有进程及分配的任务都要传入 "
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节并执行 flow pr-admission（传本轮 id）。"
-           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并回读。"
-           "待指派由 flow end 静默复查，检查 assignments 回执；资格不足不催促、不重发通知。"
-           "逐一处理 prInvitations，邀请回执后再次读取队列，处理交接标签和实测清理直至无可执行项，预览核对后 approved 执行并回读，结果不明先对账。人工分工 ack 不能代替授权。"
-           "所有派工传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
-           "按 PR 流程推进 conflictReady，UI 延期仅限制前台。核对 conflictAlerts，新增交付阻塞在本对话私报并给出建议。无待办时静默结束。")
+           "同步后、每完成一项和结束前执行 flow owner-check（传本轮 id），先处理 ownerPriority，再处理 P0 和其他事项。"
+           "核实 tisfeng 对当前提交的正式批准后默认产品与实现均通过，不再邀审或重复确认，保留其他门禁。"
+           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并确认结果。"
+           "flow end 会静默复查待指派的任务。检查 assignments 的结果，资格不足时不催促、不重发通知。"
+           "逐一处理 prInvitations，确认邀请结果后重新读取队列，更新交接标签，按规则清理实测队列，直到没有可执行项。"
+           "核对预览后用 approved 执行并确认结果。结果不明时先查实际状态。人工分工 ack 不能代替授权。"
+           "分配任务时传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
+           "按 PR 流程处理所有冲突（含 conflictReady），UI 延期仅限制前台。等待产品决定不阻止独立的冲突修复，保留待办，不自动合并。核对 conflictAlerts，若有新的交付阻塞，在本对话私下说明原因并给出建议。"
+           "汇报时用自然中文说明具体问题、处理结果和下一步，保留常用专业术语。无待办时静默结束。")
 
 
 def request(config, action, payload=None):
@@ -89,7 +95,9 @@ def batch(rows):
             if row["event"] != "ping":
                 numbers.add(n)
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
-    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes)
+    events = {n: sorted({row["event"] for row in rows if n in row["numbers"]}) for n in numbers}
+    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes,
+                events={str(n): kinds for n, kinds in events.items()})
 
 
 def allowed(config, now):
@@ -136,6 +144,8 @@ def follow_due(db, now, fallback=1800):
         if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
             continue
         record = json.loads(raw)
+        if record.get("stage") == "merge" and branch_sync.sync_progress(db, item) == "verify_sync":
+            continue  # The next independent patrol checks the new base before merging.
         next_check = record.get("nextCheck")
         if next_check is not None:
             if next_check <= now:
@@ -242,6 +252,15 @@ def daily_full_due(db, now):
     return now >= kv_get(db, "dailyFullRetry", 0)
 
 
+def handle_branches(db, config, event):
+    try:
+        return branch_sync.handle(db, event, lambda: enabled(config))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError,
+            http.client.HTTPException, subprocess.SubprocessError) as exc:
+        print("branch sync needs reconciliation", type(exc).__name__, flush=True)
+        return False
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config):
@@ -262,10 +281,28 @@ def dispatch(config):
             print("Event dispatch deferred: patrol already active", flush=True)
             return None
         pending = kv_get(db, "webhook")
+        # On upgrade, inherit outstanding cooldowns without writing to GitHub at startup.
+        if not db.execute("SELECT 1 FROM kv WHERE key='syncAfter'").fetchone():
+            deadlines = (branch_sync.cooldown_until(db, get_item(db, n)) for n, in db.execute(
+                "SELECT number FROM items WHERE state='OPEN' AND kind='pullRequest'"))
+            kv_put(db, "syncAfter", min((t for t in deadlines if t > now), default=None))
+        retry = kv_get(db, "syncAfter")
+        if not pending and retry and now >= retry:
+            if not handle_branches(db, config, dict(numbers=[], pushes=True)):
+                kv_put(db, "syncAfter", now + WAKE_RESERVATION)
+                kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
+            return None
         if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
+            if handle_branches(db, config, pending):
+                kv_put(db, "webhook", dict(pending, completed=True))
+                print("branch events handled locally", pending["numbers"], flush=True)
+                return None
+            if not enabled(config):
+                return False
+            now = time.time()
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
-            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核验回执。"
+            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核对执行结果。"
         elif daily_full and kv_get(db, "webhookVerified"):
             message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
@@ -291,6 +328,18 @@ def dispatch(config):
 def acknowledge(config, ids):
     if request(config, "ack", ids) != {"acked": ids}:
         raise ValueError("Unconfirmed batch")
+
+
+def note_arrivals(db, rows):
+    if not patrol_active(db) or not rows:
+        return
+    event = batch(rows)
+    current = kv_get(db, "patrol")
+    claimed = set(current.get("deliveries", []))
+    arrivals = {key: row["numbers"] for key, row in zip(event["ids"], rows)
+                if key not in claimed and row["event"] not in ("ping", "check_suite", "push")}
+    if arrivals != current.get("arrivals", {}):
+        kv_put(db, "patrol", dict(current, arrivals=arrivals))
 
 
 def tick(config):
@@ -322,6 +371,10 @@ def tick(config):
             time.sleep(5)
     else:
         rows = response  # older relay during rollback
+    if rows:
+        with locked() as db:
+            if enabled(config):
+                note_arrivals(db, rows)
     if pending and (pending.get("batched") or time.time() < pending["after"]):
         time.sleep(5)
         return
@@ -343,6 +396,7 @@ def tick(config):
 
 
 def main():
+    os.environ.update(EASYDICT_MAINTENANCE="1", EASYDICT_MAINTENANCE_TRIGGER="webhook")
     os.umask(0o077)
     with (ROOT / "listener.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

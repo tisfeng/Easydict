@@ -30,8 +30,10 @@ struct ServiceItems: View {
 
     var body: some View {
         ForEach(viewModel.serviceItems) { item in
-            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id)))
-                .tag(ServiceTabSelection.service(item.id))
+            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id))) {
+                viewModel.setServiceEnabled(!item.enabled, for: item)
+            }
+            .tag(ServiceTabSelection.service(item.id))
         }
         .onMove { source, destination in
             viewModel.moveServices(fromOffsets: source, toOffset: destination)
@@ -45,19 +47,41 @@ struct ServiceItems: View {
 
 // MARK: - ServiceItemView
 
-private struct ServiceItemView: View {
+struct ServiceItemView: View {
     // MARK: Internal
 
     let item: ServiceListItem
     let isSelected: Bool
+    var isHTTP = false
+    let toggleEnabled: () -> ()
 
     var body: some View {
-        HStack(spacing: 4) {
+        if item.type == .customOpenAI {
+            let identifier = ServiceIdentifier(item.id)
+            CustomServiceName(uuid: identifier.uuid) { name in
+                row(name: name, shortID: identifier.shortID)
+            }
+        } else {
+            row(name: item.name, shortID: "")
+        }
+    }
+
+    // MARK: Private
+
+    private var toggleLabel: LocalizedStringKey {
+        isHTTP ? "setting.http.allow" : "setting.service.window_only"
+    }
+
+    private func row(name: String, shortID: String) -> some View {
+        let toggleName = shortID.isEmpty ? name : name + " " + shortID
+        return HStack(spacing: 4) {
             HStack {
                 ServiceIcon(type: item.type, iconSize: 18, containerSize: 22)
-                Text(verbatim: item.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if isHTTP, item.type == .customOpenAI {
+                    CustomServiceInstanceName(id: item.id, name: name, shortID: shortID)
+                } else {
+                    Text(verbatim: name).lineLimit(1)
+                }
             }
             .layoutPriority(1)
 
@@ -71,7 +95,7 @@ private struct ServiceItemView: View {
             Button {
                 toggleEnabled()
             } label: {
-                Toggle(item.name, isOn: .constant(item.enabled))
+                Toggle(toggleName, isOn: .constant(item.enabled))
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.mini)
@@ -79,19 +103,65 @@ private struct ServiceItemView: View {
             }
             .buttonStyle(.borderless)
             .frame(width: 40, alignment: .center)
+            .help(toggleLabel)
+            .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + toggleName))
+            .accessibilityValue(Text(item.enabled ? "setting.sheet.enabled" : "setting.sheet.disabled"))
         }
         .listRowSeparator(.hidden)
         .listRowInsets(.init())
         .padding(.vertical, 8)
         .contentShape(Rectangle())
     }
+}
+
+// MARK: - CustomServiceName
+
+/// Observe just this instance, including HTTP-only services with no window subscribers.
+struct CustomServiceName<Content: View>: View {
+    // MARK: Lifecycle
+
+    init(uuid: String, @ViewBuilder content: @escaping (String) -> Content) {
+        self.uuid = uuid
+        self._name = .init(serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: ""))
+        self.content = content
+    }
+
+    // MARK: Internal
+
+    var body: some View {
+        _ = numbers[uuid] // Refresh when a window renumbers unnamed instances.
+        return content(name.isEmpty ? CustomOpenAIService.defaultName(for: uuid) : name)
+    }
 
     // MARK: Private
 
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
+    private let uuid: String
+    @Default private var name: String
+    @Default(.customOpenAINameNumbers) private var numbers
+    private let content: (String) -> Content
+}
 
-    private func toggleEnabled() {
-        viewModel.setServiceEnabled(!item.enabled, for: item)
+extension ServiceIdentifier {
+    var shortID: String { uuid.isEmpty ? "" : "#" + uuid.suffix(8) }
+}
+
+// MARK: - CustomServiceInstanceName
+
+struct CustomServiceInstanceName: View {
+    let id: String
+    let name: String
+    let shortID: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: name).lineLimit(1)
+            if !shortID.isEmpty {
+                Text(verbatim: shortID)
+                    .font(.caption.monospaced())
+                    .fixedSize()
+            }
+        }
+        .help(id)
     }
 }
 
@@ -99,6 +169,11 @@ private struct ServiceItemView: View {
 
 struct ServiceListControls: View {
     // MARK: Internal
+
+    let canRemove: Bool
+    let availableItems: () -> [ServiceListItem]
+    let addServices: @MainActor ([ServiceListItem]) -> ()
+    let removeAction: () -> ()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -116,9 +191,9 @@ struct ServiceListControls: View {
                 symbol: .minus,
                 label: "setting.service.button.remove"
             ) {
-                viewModel.removeSelectedServices()
+                removeAction()
             }
-            .disabled(!viewModel.canRemoveSelectedServices)
+            .disabled(!canRemove)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 30)
@@ -132,8 +207,7 @@ struct ServiceListControls: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .sheet(isPresented: $isShowingAddServiceSheet) {
-            AddServiceSheet()
-                .environmentObject(viewModel)
+            AddServiceSheet(availableServiceItems: availableItems(), addServices: addServices)
                 .environment(\.locale, locale)
         }
     }
@@ -142,7 +216,6 @@ struct ServiceListControls: View {
 
     @State private var isShowingAddServiceSheet = false
     @Environment(\.locale) private var locale
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
 }
 
 // MARK: - ServiceListControlButton
