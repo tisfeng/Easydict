@@ -26,6 +26,7 @@ enum AppLanguage: String, CaseIterable {
     case slovak = "sk"
     case urdu = "ur"
     case turkish = "tr"
+    case thai = "th"
 
     // MARK: Internal
 
@@ -66,6 +67,8 @@ enum AppLanguage: String, CaseIterable {
             "اردو"
         case .turkish:
             "Türkçe"
+        case .thai:
+            "ภาษาไทย"
         }
     }
 
