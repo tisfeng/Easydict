@@ -20,6 +20,7 @@ import pr_admission
 import invitation_state
 import issue_pr
 import recovery
+import security_alerts
 import policy
 import branch_update
 import branch_sync
@@ -245,6 +246,11 @@ def patrol(db, req):
                 and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
                 and (resume or (daily_due and current["full"]))):
             recovery.prepare(db, current, incremental)
+        related = (current.get("deliveries") and (event.get("security") or
+                   any(t.get("pr") in current["numbers"] for t in security_alerts.status(db)["tasks"].values())))
+        if not current["full"] and (related
+                or current.get("recovery") or (kv_get(db, "securityRetry") or float("inf")) <= now):
+            current["securityErrors"] = security_alerts.sync(db)["errors"]
         current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
                                  if warning["deadline"] <= current["started"]
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
@@ -382,6 +388,7 @@ def digest(db):
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 issuePRs=list(issue_pr.pending(db)),
                 issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
+                security=security_alerts.status(db),
                 recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
@@ -908,6 +915,7 @@ def status(db):
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
+                security=security_alerts.status(db),
                 recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
@@ -1468,6 +1476,8 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
+    if op == "security":
+        return security_alerts.run(db, req)
     if op in ("begin", "end", "reset") or (op == "touch" and "number" not in req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
@@ -1494,6 +1504,7 @@ def run(db, req):
         if current and (current["id"] != req.get("id") or not current["full"]):
             raise ValueError("Not the active full patrol")
         result = scan(db)
+        result["security"] = security_alerts.sync(db)
         if current:
             kv_put(db, "patrol", dict(kv_get(db, "patrol"), scanned=True))
         return result

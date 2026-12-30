@@ -874,7 +874,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         ]
         self.seed()
         with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
-            self.invoke("scan")
+            flow.scan(self.db)
             sync.assert_called_once_with(self.db, [1], all_holds=True)
         with self.assertRaises(ValueError):
             self.invoke("gate")

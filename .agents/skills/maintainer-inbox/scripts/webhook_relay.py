@@ -10,7 +10,8 @@ from uuid import UUID
 
 REPO = "tisfeng/Easydict"
 VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-EVENTS = {"issues", "issue_comment", "pull_request", "pull_request_review",
+SECURITY = {"dependabot_alert", "code_scanning_alert"}
+EVENTS = SECURITY | {"issues", "issue_comment", "pull_request", "pull_request_review",
           "pull_request_review_comment", "pull_request_review_thread", "check_suite", "push"}
 
 
@@ -18,7 +19,7 @@ def select(event, data):
     repo = data["repository"]
     if repo["id"] != 566323731 or repo["full_name"] != REPO:
         raise ValueError("Unexpected repository")
-    if event == "ping":
+    if event == "ping" or event in SECURITY:
         return [0]
     if event not in EVENTS or event != "check_suite" and data["sender"]["login"].lower() in {
             "easydict-bot[bot]", "github-actions[bot]", "issues-translate-bot[bot]", "issues-translate-bot"}:
@@ -37,6 +38,8 @@ def select(event, data):
 
 
 def delay(event, data):
+    if event in SECURITY:
+        return 0
     """Scheduling hints only. Never use relay input to approve a maintenance action."""
     if event == "push":
         return 120
@@ -65,7 +68,7 @@ def deliver(db, event, delivery, raw, signature, secret):
     if numbers:
         db.execute("INSERT OR IGNORE INTO queue VALUES (?,?,?,?,0)",
                    (delivery, event, json.dumps(numbers), int(time.time())))
-        action = str(data.get("action", ""))[:40]
+        action = "" if event in SECURITY else str(data.get("action", ""))[:40]
         if (data.get("sender") or {}).get("login", "").lower() == "tisfeng":
             action = "owner:" + action
         db.execute("INSERT OR IGNORE INTO timing VALUES (?,?,?)",

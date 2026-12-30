@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
-from webhook_relay import EVENTS
+from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode, shanghai_day
 
 WAKE_RESERVATION = 1800
@@ -36,6 +36,7 @@ def listener_version(directory):
 
 
 MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对话和上海时间，所有进程及分配的任务都要传入 "
+           "检查 flow status 的 security，按 references/security.md 复用开发对话，私下跟进，禁止公开告警详情。"
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
@@ -98,7 +99,8 @@ def batch(rows):
                 numbers.add(n)
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
     events = {n: sorted({row["event"] for row in rows if n in row["numbers"]}) for n in numbers}
-    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes,
+    security = any(row["event"] in SECURITY for row in rows)
+    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=bool(pushes), pushes=pushes, security=security,
                 events={str(n): kinds for n, kinds in events.items()})
 
 
@@ -188,6 +190,8 @@ def gmail_due(db, now):
 
 
 def due(db, now):
+    if (kv_get(db, "securityRetry") or float("inf")) <= now:
+        return True
     if kv_get(db, "prInvitationPending"):
         return True
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
@@ -297,7 +301,7 @@ def dispatch(config):
                 kv_put(db, "branchRetry", dict(numbers=[], due=now, attempt=0))
             return None
         if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
-            if handle_branches(db, config, pending):
+            if not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
                 print("branch events handled locally", pending["numbers"], flush=True)
                 return None
@@ -347,7 +351,7 @@ def note_arrivals(db, rows):
     current = kv_get(db, "patrol")
     claimed = set(current.get("deliveries", []))
     arrivals = {key: row["numbers"] for key, row in zip(event["ids"], rows)
-                if key not in claimed and row["event"] not in ("ping", "check_suite", "push")}
+                if key not in claimed and row["event"] not in SECURITY | {"ping", "check_suite", "push"}}
     if arrivals != current.get("arrivals", {}):
         kv_put(db, "patrol", dict(current, arrivals=arrivals))
 
@@ -421,7 +425,7 @@ def tick(config, boot):
         return
     event = batch(rows)
     print("received", len(rows), event["numbers"], flush=True)
-    if not event["numbers"] and not event["scan"]:
+    if not event["numbers"] and not event["scan"] and not event["security"]:
         acknowledge(config, event["ids"])
         print("ping acknowledged", flush=True)
         return

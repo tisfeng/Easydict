@@ -121,7 +121,11 @@ def ledger(db):
         elif record["status"] == "verified" and record.get("url"):
             replies.append((record["at"], record["url"]))
     audit = workflow.audit(db)
+    security = workflow.security_alerts.status(db)
     return dict(recovery=workflow.recovery.status(db, now),
+                security=dict(checked=security.get("checked"), errors=security.get("errors"),
+                              analysis=security.get("analysis"), open=len(security["alerts"]),
+                              tasks=len(security["tasks"])),
                 conflictReady=[v["number"] for v in audit["conflictReady"]],
                 conflictAlerts=[v["number"] for v in audit["conflictAlerts"]],
                 schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
