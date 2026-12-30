@@ -184,16 +184,8 @@ final class LocalAPIService: @unchecked Sendable {
 
     // MARK: - Vocabulary Recording
 
-    /// Appends a completed non-streaming query to the vocabulary notebook when it has content.
     func recordVocabularyEntry(service: QueryService, result: QueryResult) {
-        guard result.error == nil else { return }
-        let text = result.queryText
-        let shouldRecord = !service.isStream() || result.isStreamFinished
-        let hasContent = !text.isEmpty
-            && (result.dictionaryEntry != nil
-                || !(result.translatedText ?? "").isEmpty
-                || !(result.htmlString ?? "").isEmpty)
-        guard shouldRecord, hasContent else { return }
+        guard !service.isStream() || result.isStreamFinished else { return }
         VocabularyNotebookService.shared.append(queryModel: result.queryModel, result: result)
     }
 

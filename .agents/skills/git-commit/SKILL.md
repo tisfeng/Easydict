@@ -50,7 +50,7 @@ description: 起草、创建（含大改动多提交拆分）或汇报 Angular-s
 ### 单提交模式（默认）
 
 1. 读取[提交信息契约](references/commit-message.md)起草消息，并在回复中以 `text` 代码围栏展示完整待用消息（仅预览至此结束，确认模式等待批准）。
-2. 完成暂存与范围复验后，用 `validate-commit-message.py --file - --mode ...` 校验消息（候选或内容变更时重新展示）。
+2. 完成暂存与范围复验后，用 `validate-commit-message.py --file - --mode <bilingual|english>` 校验三段或四段正文。仅无需上下文的琐碎修改可显式加 `--short` 只写标题。候选或内容变更时重新展示。
 3. 运行 `git commit -F - <<'EOF'`，随后读取以下信息：
    - `git rev-parse HEAD`
    - `git show -s --format=%B HEAD`
@@ -78,7 +78,7 @@ description: 起草、创建（含大改动多提交拆分）或汇报 Angular-s
    1. 核对索引为空。
    2. 执行 `git add -- <group-paths>`。
    3. 用 `git diff --cached --name-only --no-renames` 核对索引与该组完全一致。
-   4. `validate-commit-message.py --file - --mode ...` 校验。
+   4. 按单提交模式校验本批消息，逐批判断是否适用 `--short`。
    5. `git commit -F - <<'EOF'`。
    6. 核对实际消息、文件清单与 `git status --short`。
 3. 任一批遇漂移、冲突、索引不符或 hook 改写/引入额外改动时立即停止后续批次，不自动 amend，按[统计与提交回执](references/reporting.md)汇总汇报。

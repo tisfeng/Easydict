@@ -11,12 +11,8 @@ import Foundation
 
 // MARK: - VocabularyNotebookService
 
-/// Appends completed query results to the local `words.jsonl` file consumed by an
-/// external review program and synced via Syncthing.
-///
-/// The service is view-free: write failures are surfaced through a
-/// `Notification.Name.vocabularyNotebookWriteFailed` notification instead of an
-/// `NSAlert`, keeping the write logic decoupled from UI.
+/// Appends one JSON object per line to `words.jsonl` for external review tools.
+/// Defaults to the app's Application Support/Vocabulary folder unless the user selects a directory.
 final class VocabularyNotebookService {
     // MARK: Lifecycle
 
@@ -26,24 +22,19 @@ final class VocabularyNotebookService {
 
     static let shared = VocabularyNotebookService()
 
-    /// Appends one query record. No-op when the feature is disabled, the
-    /// text is empty, or the query failed (`result.error != nil`).
+    /// Call only after the query has completed.
     func append(queryModel: QueryModel, result: QueryResult) {
-        guard Defaults[.enableVocabularyNotebook] else {
-            return
-        }
-
-        guard result.error == nil else {
-            return
-        }
+        guard Defaults[.enableVocabularyNotebook], result.error == nil else { return }
 
         // `result.queryText` is captured during query preprocessing. `queryModel` is
         // shared with the UI and its text can change while this result is still
         // completing, which would pair a newer input with the current result.
         let text = result.queryText
-        guard !text.isEmpty else {
-            return
-        }
+        guard !text.isEmpty else { return }
+        let translatedText = result.translatedText
+        let dictionaryEntry = result.dictionaryEntry
+        guard dictionaryEntry != nil || translatedText?.isEmpty == false || result.htmlString?.isEmpty == false
+        else { return }
 
         let directory = AppPathManager.current.vocabularyDirectory(customPath: Defaults[.vocabularyNotebookDirectory])
 
@@ -57,9 +48,9 @@ final class VocabularyNotebookService {
             text: text,
             sourceLanguage: sourceLanguage.code,
             targetLanguage: targetLanguage.code,
-            translatedText: result.translatedText,
+            translatedText: translatedText,
             timestamp: Date(),
-            dictionaryEntry: result.dictionaryEntry
+            dictionaryEntry: dictionaryEntry
         )
 
         appendQueue.async { [weak self] in

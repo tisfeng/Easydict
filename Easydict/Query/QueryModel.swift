@@ -14,9 +14,10 @@ import Foundation
 open class QueryModel {
     // MARK: Lifecycle
 
-    /// Initializes a new query model and starts observing defaults.
-    init() {
-        startObservingDefaults()
+    init(observeLanguageDefaults: Bool = true) {
+        if observeLanguageDefaults {
+            startObservingDefaults()
+        }
     }
 
     // MARK: Internal

@@ -152,10 +152,7 @@ final class QueryResults {
         if record, config.enableQueryRecords, let historyID {
             QueryRecordManager.shared.updateTranslatedResult(result, for: historyID, in: .history)
         }
-        if result.dictionaryEntry != nil || result.translatedText?.isEmpty == false || result.htmlString?
-            .isEmpty == false {
-            VocabularyNotebookService.shared.append(queryModel: model, result: result)
-        }
+        VocabularyNotebookService.shared.append(queryModel: model, result: result)
         if config.autoCopyFirstTranslatedText { row.copyWhenReady() }
     }
 
