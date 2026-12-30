@@ -22,10 +22,16 @@ enum ServiceTabSelection: Hashable {
 class ServiceTabViewModel: ObservableObject {
     // MARK: Lifecycle
 
-    init(windowType: QueryWindowType = .fixed) {
+    init(
+        windowType: QueryWindowType = .fixed,
+        serviceStore: ServiceStore = .shared,
+        streamSubscriptions: StreamSubscriptions? = nil
+    ) {
         self.windowType = windowType
-        self.serviceItems = Self.loadServiceItems(windowType)
-        self.availableServiceItems = Self.loadAvailableServiceItems(windowType)
+        self.serviceStore = serviceStore
+        self.streamSubscriptions = streamSubscriptions ?? .shared
+        self.serviceItems = Self.loadServiceItems(windowType, serviceStore: serviceStore)
+        self.availableServiceItems = Self.loadAvailableServiceItems(windowType, serviceStore: serviceStore)
     }
 
     // MARK: Internal
@@ -80,8 +86,8 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func refreshServiceNames() {
-        serviceItems = Self.loadServiceItems(windowType)
-        availableServiceItems = Self.loadAvailableServiceItems(windowType)
+        serviceItems = Self.loadServiceItems(windowType, serviceStore: serviceStore)
+        availableServiceItems = Self.loadAvailableServiceItems(windowType, serviceStore: serviceStore)
     }
 
     func updateServices() {
@@ -97,12 +103,12 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func moveServices(fromOffsets: IndexSet, toOffset: Int) {
-        let previousEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = serviceStore.enabledServiceTypeIDs(windowType)
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
         let serviceTypes = serviceItems.map(\.id)
-        ServiceStore.shared.setAllServiceTypes(serviceTypes, windowType: windowType)
+        serviceStore.setAllServiceTypes(serviceTypes, windowType: windowType)
 
         postServiceUpdateNotificationIfEnabledServicesChanged(
             from: previousEnabledTypeIds,
@@ -120,7 +126,7 @@ class ServiceTabViewModel: ObservableObject {
             let serviceTypeId = item.createsNewInstance
                 ? "\(item.type.rawValue)#\(UUID().uuidString)"
                 : item.id
-            guard ServiceStore.shared.addServiceType(
+            guard serviceStore.addServiceType(
                 serviceTypeId,
                 windowType: targetWindow
             ) else {
@@ -134,7 +140,7 @@ class ServiceTabViewModel: ObservableObject {
         if windowType == targetWindow {
             setSelection([.service(selectedTypeId)])
         }
-        let enabledTypeIds = Set(ServiceStore.shared.enabledServiceTypeIDs(targetWindow))
+        let enabledTypeIds = Set(serviceStore.enabledServiceTypeIDs(targetWindow))
         if addedTypeIds.contains(where: { enabledTypeIds.contains($0) }) {
             NotificationCenter.default.postServiceUpdateNotification(windowType: targetWindow)
         }
@@ -146,12 +152,12 @@ class ServiceTabViewModel: ObservableObject {
         let selectedItems = selectedServiceItems
         guard !selectedItems.isEmpty, selectedItems.count < serviceItems.count else { return }
 
-        let previousEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = serviceStore.enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
         let remainingTypeIds = serviceItems
             .map(\.id)
             .filter { !selectedTypeIds.contains($0) }
-        ServiceStore.shared.setAllServiceTypes(
+        serviceStore.setAllServiceTypes(
             remainingTypeIds,
             windowType: windowType
         )
@@ -191,14 +197,14 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func setServiceEnabled(_ enabled: Bool, for item: ServiceListItem) {
-        let previousEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = serviceStore.enabledServiceTypeIDs(windowType)
         if selectedService?.serviceTypeWithUniqueIdentifier() == item.id {
             selectedService?.enabled = enabled
             if let selectedService {
-                ServiceStore.shared.setService(selectedService, windowType: windowType)
+                serviceStore.setService(selectedService, windowType: windowType)
             }
         } else {
-            ServiceStore.shared.setServiceEnabled(
+            serviceStore.setServiceEnabled(
                 enabled,
                 serviceTypeId: item.id,
                 windowType: windowType
@@ -215,6 +221,8 @@ class ServiceTabViewModel: ObservableObject {
 
     // MARK: Private
 
+    private let serviceStore: ServiceStore
+    private let streamSubscriptions: StreamSubscriptions
     private var selectedItem: ServiceTabSelection? = .windowConfiguration
     private var selectionUpdateGeneration = 0
 
@@ -224,22 +232,36 @@ class ServiceTabViewModel: ObservableObject {
         }
     }
 
-    private static func loadServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
-        serviceItems(from: ServiceStore.shared.allServiceTypes(windowType), windowType: windowType)
+    private static func loadServiceItems(
+        _ windowType: QueryWindowType,
+        serviceStore: ServiceStore
+    )
+        -> [ServiceListItem] {
+        serviceItems(
+            from: serviceStore.allServiceTypes(windowType),
+            windowType: windowType,
+            serviceStore: serviceStore
+        )
     }
 
-    private static func loadAvailableServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
+    private static func loadAvailableServiceItems(
+        _ windowType: QueryWindowType,
+        serviceStore: ServiceStore
+    )
+        -> [ServiceListItem] {
         serviceItems(
-            from: ServiceStore.shared.availableServiceTypeIDs(windowType: windowType),
+            from: serviceStore.availableServiceTypeIDs(windowType: windowType),
             windowType: windowType,
-            forAddition: true
+            forAddition: true,
+            serviceStore: serviceStore
         )
     }
 
     private static func serviceItems(
         from serviceTypeIds: [String],
         windowType: QueryWindowType,
-        forAddition: Bool = false
+        forAddition: Bool = false,
+        serviceStore: ServiceStore
     )
         -> [ServiceListItem] {
         serviceTypeIds.compactMap { typeId in
@@ -249,7 +271,7 @@ class ServiceTabViewModel: ObservableObject {
             let createsNewInstance = forAddition
                 && metadata.allowsMultipleInstances
                 && metadata.uuid.isEmpty
-            let info = ServiceStore.shared.serviceInfo(
+            let info = serviceStore.serviceInfo(
                 withType: metadata.serviceType,
                 serviceId: metadata.uuid,
                 windowType: windowType
@@ -277,7 +299,7 @@ class ServiceTabViewModel: ObservableObject {
             selectedService = nil
             return
         }
-        selectedService = ServiceStore.shared.service(serviceID, windowType: windowType)
+        selectedService = serviceStore.service(serviceID, windowType: windowType)
     }
 
     private func orderedSelection(
@@ -311,7 +333,7 @@ class ServiceTabViewModel: ObservableObject {
         from previousEnabledTypeIds: [String],
         windowType: QueryWindowType
     ) {
-        let currentEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
+        let currentEnabledTypeIds = serviceStore.enabledServiceTypeIDs(windowType)
         guard currentEnabledTypeIds != previousEnabledTypeIds else { return }
         NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
     }
@@ -320,6 +342,6 @@ class ServiceTabViewModel: ObservableObject {
         // Stream configuration observers cover all window memberships, so any
         // window can add or remove a service that changes the observed union.
         guard items.contains(where: { $0.isStream }) else { return }
-        StreamSubscriptions.shared.reload()
+        streamSubscriptions.reload()
     }
 }

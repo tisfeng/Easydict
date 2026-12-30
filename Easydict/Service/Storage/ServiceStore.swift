@@ -13,8 +13,8 @@ import Foundation
 final class ServiceStore {
     // MARK: Lifecycle
 
-    private init() {
-        self.userDefaults = .standard
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
         setup()
     }
 

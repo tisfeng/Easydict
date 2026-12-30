@@ -108,10 +108,13 @@ def remember_credits(db, number, head, credits, withdrawals=None, *, preparing=F
     return withdrawn
 
 
-def before(db, number, base, head, *, credits, local=None, message=None, withdrawals=None):
-    pr, _tip = current(number)
-    if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
+def before(db, number, base, head, *, credits, local=None, message=None, withdrawals=None, integration=None):
+    pr, tip = current(number)
+    if (pr["state"], tip, pr["headRefOid"]) != ("OPEN", base, head):
         raise ValueError("PR or target changed")
+    if local is None:
+        import pr_review
+        pr_review.verify_integration(head, tip, integration)
     commits = messages(base, head)
     total = pr["commits"]["totalCount"]
     if not commits or (total <= 250 and len(commits) != total):
@@ -139,6 +142,8 @@ def before(db, number, base, head, *, credits, local=None, message=None, withdra
                     count=len(commits), checkedAt=inbox.now_iso())
     if local:
         snapshot["refspec"] = f"{local}:refs/heads/{pr['baseRefName']}"
+    else:
+        snapshot["tree"] = git("merge-tree", "--write-tree", base, head).strip()
     inbox.kv_put(db, f"mergeIssues:{number}", snapshot)
     return snapshot
 
@@ -195,16 +200,17 @@ def published_reply(key, digest, pr):
     return inbox.merge_reply_url(item, digest)
 
 
-def verify_replies(snapshot, fixed):
+def verify_replies(snapshot, fixed, *, partial=None):
     plan = snapshot.get("replyPlan", {})
     pr = str(snapshot["number"])
-    required = {key for key in plan if key != pr and snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
+    required = {key for key in plan if key != pr and key not in (partial or {})
+                and snapshot["issues"][f"https://github.com/{inbox.REPO}/issues/{key}"] == "OPEN"}
     if pr not in plan or {str(n) for n in fixed} != required:
         raise ValueError("Preview all PR and fixed Issue replies before completion")
     receipts = {}
     for key, digest in plan.items():
         receipts[key] = published_reply(key, digest, pr)
-        if not receipts[key]:
+        if not receipts[key] or (partial and key in partial and receipts[key] != partial[key]):
             raise ValueError(f"Missing verified merge reply on thread {key}")
     return receipts
 
@@ -227,6 +233,9 @@ def after(db, number, fixed=None, replies=None):
         raise ValueError("Merged head changed")
     git("merge-base", "--is-ancestor", merged, tip)
     git("merge-base", "--is-ancestor", snapshot["base"], merged)
+    if snapshot.get("tree") and git("show", "-s", "--format=%T %P", merged).split() != [
+            snapshot["tree"], snapshot["base"]]:
+        raise ValueError("Squash parent or tree changed; recheck actual integration before reporting")
     original = snapshot["issues"]
     numbers = {int(url.rsplit("/", 1)[1]) for url in original}
     latest = states(numbers)
@@ -273,7 +282,15 @@ def after(db, number, fixed=None, replies=None):
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
             if n not in snapshot.get("fixed", []):
                 inbox.queue_mail_review(db, int(n), "fixed")
-        receipts = verify_replies(snapshot, fixed)
+        # A progress notification on a continuing Issue is not a release commitment.
+        import issue_pr
+        partial = {}
+        for issue in snapshot.get("replyPlan", {}):
+            link = inbox.kv_get(db, issue_pr.key(issue, number)) or {}
+            if (link.get("coverage") == "partial" and link.get("event") in ("merged", "unchanged")
+                    and link.get("signature") == issue_pr.signature(pr, True)):
+                partial[issue] = link.get("receipt")
+        receipts = verify_replies(snapshot, fixed, partial=partial)
         snapshot.update(fixed=fixed, replyReceipts=receipts, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)
     return snapshot

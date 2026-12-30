@@ -11,6 +11,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import inbox as core
+import maintenance_time
 import issue_quality as quality
 import coordination as coord
 from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
@@ -18,11 +19,14 @@ import contribution
 import pr_admission
 import invitation_state
 import issue_pr
+import recovery
+import security_alerts
 import policy
 import branch_update
 import branch_sync
 import reviewer_invites
 import pr_review
+import review_report
 import website_dependencies
 import merge_issues
 import mail_evidence
@@ -55,12 +59,9 @@ def entries(db, prefix):
         yield key[len(prefix):], json.loads(value)
 
 
-def scan(db):
-    # Do not advance the cursor before all pages and snapshots are committed.
-    end = int(time.time())
-    start = kv_get(db, "gitThrough", end - 86400)
+def incremental(start):
     since = datetime.fromtimestamp(start - 300, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    numbers = set((kv_get(db, "patrol") or {}).get("numbers", []))
+    numbers = set()
     for route, field in (("issues", None), ("issues/comments", "issue_url"),
                          ("pulls/comments", "pull_request_url")):
         page = 1
@@ -71,6 +72,14 @@ def scan(db):
             if len(rows) < 100:
                 break
             page += 1
+    return numbers
+
+
+def scan(db):
+    # Do not advance the cursor before all pages and snapshots are committed.
+    end = int(time.time())
+    numbers = incremental(kv_get(db, "gitThrough", end - 86400))
+    numbers.update((kv_get(db, "patrol") or {}).get("numbers", []))
     # Include review/CI changes on existing PRs even without a notification.
     branches = []
     open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", branches)
@@ -233,6 +242,16 @@ def patrol(db, req):
                 raise ValueError("Unknown or stale webhook wake")
             needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
+        resume = kv_get(db, "recovery") or {}
+        if (policy.trigger() in ("auto", "webhook") and os.getenv("EASYDICT_MAINTENANCE") == "1"
+                and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
+                and (resume or (daily_due and current["full"]))):
+            recovery.prepare(db, current, incremental)
+        related = (current.get("deliveries") and (event.get("security") or
+                   any(t.get("pr") in current["numbers"] for t in security_alerts.status(db)["tasks"].values())))
+        if not current["full"] and (related
+                or current.get("recovery") or (kv_get(db, "securityRetry") or float("inf")) <= now):
+            current["securityErrors"] = security_alerts.sync(db)["errors"]
         current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
                                  if warning["deadline"] <= current["started"]
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
@@ -259,9 +278,13 @@ def patrol(db, req):
     pending = pr_admission.refresh_invitations(db)
     blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in current["numbers"]]
     unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
-    if (blocked or unsynced) and req.get("completed") is True:
+    incomplete = bool(current.get("recovery") and (
+        (current.get("numbers") and req.get("handled") != current["numbers"])
+        or (current["full"] and not current.get("scanned"))))
+    if (blocked or unsynced or incomplete) and req.get("completed") is True:
         req = dict(req, completed=False)
     assignments = []
+    recovery.finish(db, current, req)
     retired = []
     if (req.get("completed") is True and policy.trigger() in ("auto", "webhook")
             and os.getenv("EASYDICT_MAINTENANCE") == "1"
@@ -276,7 +299,7 @@ def patrol(db, req):
     if current.get("deliveries"):
         event = kv_get(db, "webhook")
         if event and current["deliveries"] == event["ids"]:
-            if (req.get("completed") is True and req.get("handled") == event["numbers"]
+            if (req.get("completed") is True and req.get("handled") == current["numbers"]
                     and (not current["full"] or current.get("scanned"))):
                 kv_put(db, "webhook", dict(event, completed=True))
             else:
@@ -286,7 +309,7 @@ def patrol(db, req):
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
                 assignments=assignments, closedPRLabels=retired,
                 issuePRs=list(issue_pr.pending(db)),
-                unsynced=unsynced, status="blocked" if blocked or unsynced else "ended", **audit(db))
+                unsynced=unsynced, status="blocked" if blocked or unsynced or incomplete else "ended", **audit(db))
 
 
 def verification_action(pending):
@@ -366,7 +389,8 @@ def digest(db):
     return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 issuePRs=list(issue_pr.pending(db)),
                 issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
-                pendingAssignments=issue_pr.assignment_queue(db),
+                security=security_alerts.status(db),
+                recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -403,7 +427,7 @@ def merge_readiness(db, pr, *, live=False):
             or core.codex_state(db, pr) == "findings"
             or pr_review.many_commits(pr["headRefOid"], pr["baseRefOid"], pr["commits"].get("totalCount", 0))):
         return "check_handoff"
-    if not pr_review.candidate(pr, ev, live=live):
+    if not pr_review.candidate(pr, ev, live=live, db=db):
         return "verify_approval" if pr_review.assess(ev)["route"] == "approval" else "review"
     return "merge"
 
@@ -444,11 +468,9 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if branch["mergeable"] == "CONFLICTING":
             state = branch_update.eligibility(db, branch)
             return (state, "author" if state in ("protected", "no_permission") else "bot")
-        if branch["mergeStateStatus"] != "BEHIND" and branch_update.base_tip(branch) != pr["baseRefOid"]:
-            return "refresh", "bot"
-    if not short or short.get("stage") == "merge":
+    if not short or short.get("stage") in ("ci", "merge"):
         progress = branch_sync.sync_progress(db, pr)
-        if progress == "check_handoff" and not short:
+        if progress == "check_handoff" and short.get("stage") != "merge":
             return "check_handoff", "maintainer"
         if progress == "verify_sync":
             ci = branch_sync.ci(pr)
@@ -488,10 +510,16 @@ def next_action(db, pr, branch=None, *, unknown=False):
     if short:
         if short["stage"] == "merge":
             action = merge_readiness(db, pr)
-            if action == "merge" and branch and branch["mergeStateStatus"] == "BEHIND":
-                return "update", "bot"
+            if action == "merge" and branch:
+                if branch["mergeStateStatus"] == "BEHIND":
+                    return "update", "bot"
+                if branch_update.base_tip(branch) != pr["baseRefOid"]:
+                    return "verify_base", "bot"
             return action, "bot"
-        return ("review" if short["stage"] == "ci" else short["stage"]), "bot"
+        if short["stage"] != "ci":
+            return short["stage"], "bot"
+        ready = merge_readiness(db, pr)
+        return ("prepare_merge" if ready == "merge" else ready), "bot"
     ev = pr_review.evidence(db, n)
     if (reviewer_invites.accepted(pr, task, ev) and ev.get("signal") == core.pr_signal(pr)
             and reviewer_invites.reviewable(pr)):
@@ -500,7 +528,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if (route == "manual" and ev.get("risk") == "manual" and not ev.get("dependency_blocker")
                 and website_dependencies.in_scope(pr, {f["path"] for f in pr["files"]})):
             return "recheck", "bot"
-        if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev)):
+        if route == "candidate" or (route == "approval" and pr_review.approved(pr, ev, db=db)):
             if merge_readiness(db, pr) == "merge":
                 return "prepare_merge", "bot"
             return "check_handoff", "maintainer"
@@ -540,6 +568,34 @@ def next_action(db, pr, branch=None, *, unknown=False):
     return "review", "bot"
 
 
+def ui_followup(item, pending, eligible, now):
+    """Plan only. Patrol uses the normal preview/apply path after checking the live discussion."""
+    n = item["number"]
+    plan = {}
+    if bool(pending) != core.ui_labeled(item):
+        plan["label"] = dict(number=n, version=core.discussion_version(item),
+                             op="label" if pending else "unlabel", value=core.UI_LABEL)
+    if not eligible or not pending or pending.get("awaitChange"):
+        return plan
+    since = pending.get("since")
+    try:
+        baseline = pending.get("progressAt") or since
+        if pending.get("retryAfter") and pending["retryAfter"] > datetime.fromisoformat(baseline).timestamp():
+            baseline = datetime.fromtimestamp(pending["retryAfter"], maintenance_time.SHANGHAI).isoformat()
+        start, end = maintenance_time.first_full_window(baseline)
+    except (ValueError, TypeError):
+        return dict(plan, checkSince=True)
+    if now >= end:
+        plan["overdueSince"] = end.isoformat()
+    elif now < start and pending.get("quiet") and not pending.get("retryAfter") and maintenance_time.mode(now) == "quiet":
+        marker = f"<!-- ui-wait:{core.digest(since)} -->"
+        if not any(core._sender(c) == core.comment_bot.SLUG and marker in c.get("body", "")
+                   for c in item["comments"]):
+            plan["quietNotice"] = (f"当前处于静默时段，界面实测将于北京时间 {start:%m 月 %d 日 %H:%M} "
+                                   f"后自动安排，无需人工介入。\n\n{marker}")
+    return plan
+
+
 def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
@@ -553,10 +609,20 @@ def audit(db):
     active = set(active_tasks(db))
     review_due, backlog = [], []
     locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
+    candidates = list(core.verification_candidates(db, include_blocked=True))
+    eligible = set(candidates)
+    now = datetime.now(maintenance_time.SHANGHAI)
+    followup = {}
     for n, item in open_items(db):
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
         states, priorities = core.classification(item)
         decision = latest.get(n, {})
+        if ((n in queued or core.ui_labeled(item)) and n not in locked and not core.protected(db, item)
+                and not core.pause_reason(db, item) and not core.awaiting_pr(db, item)):
+            plan = ui_followup(item, kv_get(db, f"uiPending:{n}"),
+                               n in eligible and not core.verification_needs_decision(item, decision), now)
+            if plan:
+                followup[n] = plan
         for name, values in (("Status", states), ("Priority", priorities)):
             if len(values) != 1:
                 gaps[("missing" if not values else "conflicting") + name].append(n)
@@ -577,7 +643,7 @@ def audit(db):
             review_due.append(n)
             if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
                     and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
-                backlog.append((min(priorities), decision.get("date", ""), item["createdAt"], n))
+                backlog.append((core.queue_rank(db, item), decision.get("date", ""), item["createdAt"], n))
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
@@ -596,7 +662,6 @@ def audit(db):
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
     # A UI retry deadline only controls foreground work. Keep all other eligibility checks.
-    candidates = list(core.verification_candidates(db, include_blocked=True))
     verify_first = []
     foreground = mode() == "normal"
     alerts = []
@@ -635,9 +700,10 @@ def audit(db):
         if manual or tree or blocker or time.time() - age["since"] >= 21600:
             alerts.append(dict(entry, tree=tree, blocker=blocker, pendingManual=manual,
                                retryAfter=verification.get("retryAfter") if current else None))
-    ready.sort(key=lambda row: ("uiDeferredUntil" in row, row["since"], row["number"]))
+    ready.sort(key=lambda row: (core.queue_rank(db, core.get_item(db, row["number"])),
+                                "uiDeferredUntil" in row, row["since"], row["number"]))
     alerts.sort(key=lambda row: (not row["blocker"], row["since"], row["number"]))
-    return dict(pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
+    return dict(uiFollowup=followup, pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready, conflictAlerts=alerts)
 
@@ -734,15 +800,34 @@ def priority(db, actions):
 
     def order(n):
         item = core.get_item(db, n)
-        return (not core.owner_first(db, item), not any(l["name"] == "P0" for l in item["labels"]),
-                rank.get(actions[n]["action"], 4), n)
+        return (core.queue_rank(db, item), rank.get(actions[n]["action"], 4), n)
 
     return sorted(actions, key=order)
 
 
 def owner_priority(db):
-    # Include both issues and PRs. An acknowledgement consumes only the observed input.
-    return [n for n, item in open_items(db) if core.owner_first(db, item)]
+    # Read new instructions (including cancellations) before resuming older work.
+    return sorted((n for n, item in open_items(db) if core.owner_first(db, item)),
+                  key=lambda n: core.attention(db, core.get_item(db, n)) != "owner-review")
+
+
+def owner_queue(db):
+    goals, changes = {}, []
+    for key, goal in entries(db, "ownerGoal:"):
+        n = int(key)
+        item = core.get_item(db, n)
+        if not item or core.protected(db, item) or core.pause_reason(db, item):
+            continue
+        wanted = not goal.get("outcome")
+        if item["state"] == "OPEN" and wanted:
+            goals[n] = goal
+        if wanted == core.owner_labeled(item):
+            continue
+        action = dict(number=n, version=core.discussion_version(item),
+                      op="label" if wanted else "unlabel", value=core.OWNER_LABEL)
+        if item["state"] == "OPEN" or core.closed_owner_cleanup(item, action):
+            changes.append(action)
+    return dict(ownerPriority=owner_priority(db), ownerGoals=goals, ownerLabelChanges=changes)
 
 
 def owner_check(db, req):
@@ -759,12 +844,36 @@ def owner_check(db, req):
         current = kv_get(db, "patrol")
         current["checked"] = list(arrivals)
         kv_put(db, "patrol", current)
-    return dict(synced=numbers, missingMergeSnapshot=missing, ownerPriority=owner_priority(core.Report(db)))
+    return dict(synced=numbers, missingMergeSnapshot=missing, **owner_queue(core.Report(db)))
 
 
 def current_note(db, pr):
     note = kv_get(db, f"reviewNote:{pr['number']}")
     return note if note and note["reviewed"] == core.review_input(pr) else None
+
+
+def review_outcome(db, item):
+    """Surface missing public results even after a private handoff. Never clear a hold."""
+    n = item["number"]
+    task = kv_get(db, f"task:{n}", {})
+    if (task.get("trigger") not in ("webhook", "auto") or task.get("manualTask")
+            or task.get("step") != "finish" or task.get("result") == "static_review"
+            or not task.get("thread") or item["baseRefName"] != "dev" or item.get("isDraft")
+            or core.hard_hold(db, item) or core.manual_review(db, item) or core.pause_reason(db, item)):
+        return None
+    ev = pr_review.evidence(db, n)
+    if (ev.get("independent_review") != task["thread"] or ev.get("signal") != core.pr_signal(item)
+            or any(r.get("head") != item["headRefOid"] or r.get("base") != item["baseRefOid"]
+                   for r in (task, ev))):
+        return None
+    route = pr_review.assess(ev)["route"]
+    approved = route == "approval" and pr_review.approved(item, ev, db=db)
+    status = review_report.outcome(ev, route, {"pass"}, approved=approved)
+    if status in ("pass", "risk") and not reviewer_invites.accepted(item, task, ev):
+        return "recheck"
+    if review_report.latest_outcome(item) == status:
+        return None
+    return {"pass": "publish_and_check_merge", "risk": "publish_and_request_owner"}.get(status, "publish_status")
 
 
 def progress(db, branches=None, *, unknown=()):
@@ -775,6 +884,8 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
+        if action not in ("inflight", "deferred", "reconcile", "refresh") and (outcome := review_outcome(db, item)):
+            result[n]["reviewOutcome"] = outcome
         if action in ("recheck", "verify_sync"):
             ev = pr_review.evidence(db, n)
             if ev.get("head") and ev.get("base"):
@@ -830,12 +941,13 @@ def status(db):
     notes = {n: note for n, item in open_items(db, "pullRequest") if (note := current_note(db, item))}
     missing = [n for n in actions if n not in notes and
                (not reports.get(n, {}).get("current") or reports[n]["route"] == "complete_report")]
-    return dict(priority=priority(db, actions), ownerPriority=owner_priority(db),
+    return dict(priority=priority(db, actions), **owner_queue(db),
                 assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
-                pendingAssignments=issue_pr.assignment_queue(db),
+                security=security_alerts.status(db),
+                recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
@@ -991,6 +1103,9 @@ def handoff(db, req, issue):
     review.update(issue=issue, head=req["head"], base=req["base"], step="queued", at=now_iso())
     kv_put(db, f"task:{issue}", dev)
     kv_put(db, f"task:{pr}", review)
+    source = core.get_item(db, issue)
+    if core.owner_pending(db, source) and not info.get("draft") and not item.get("isDraft"):
+        core.end_owner_goal(db, source, item["url"])
     release(db, issue, dev)
     return follow(db, pr, "review")
 
@@ -1295,7 +1410,7 @@ def check_credits(db, evidence, message):
     return credits
 
 
-def merge_gate(db, item, message):
+def merge_gate(db, item, message, integration=None):
     if core.ui_blocked(db, item):
         raise ValueError("Pending UI verification")
     core.guard(db, item, {})
@@ -1314,7 +1429,7 @@ def merge_gate(db, item, message):
     if (kv_get(db, f"follow:{n}", {}).get("stage") != "merge"
             or not reviewer_invites.accepted(item, kv_get(db, f"task:{n}", {}), ev)
             or (ev.get("head"), ev.get("base")) != (item["headRefOid"], item["baseRefOid"])
-            or not pr_review.candidate(item, ev)):
+            or not pr_review.candidate(item, ev, db=db)):
         raise ValueError("Current independent review and merge stage required")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
@@ -1341,7 +1456,7 @@ def merge_gate(db, item, message):
     if (not {"GitGuardian Security Checks", "Build (macOS)"} <= {c["name"] for c in checks}
             or any(c["state"] != "SUCCESS" for c in checks)
             or (live["headRefOid"], live["baseRefOid"]) != (ev["head"], ev["base"])
-            or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
+            or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != (integration or {}).get("tip", ev["base"])):
         raise ValueError("Checks incomplete or activity changed")
     if (core.hard_hold(db, live) or core.pause_reason(db, live)
             or core.codex_state(db, live) == "findings"
@@ -1349,9 +1464,12 @@ def merge_gate(db, item, message):
             or any(l["name"] == "needs decision" for l in live["labels"])
             or not core.version_matches(live, core.discussion_version(item))):
         raise ValueError("Live PR state or activity changed")
-    if not pr_review.candidate(live, ev, live=True):
+    if not pr_review.candidate(live, ev, live=True, db=db):
         raise ValueError("Current assessment and maintainer approval required")
-    return merge_issues.before(db, n, ev["base"], ev["head"], credits=credits, message=message)
+    if not manual_trigger() and review_report.latest_outcome(live) != "pass":
+        raise ValueError("Publish and verify the bot review on the current head before automatic merge")
+    return merge_issues.before(db, n, (integration or {}).get("tip", ev["base"]), ev["head"],
+                               credits=credits, message=message, integration=integration)
 
 
 def safe_path(path):
@@ -1367,6 +1485,11 @@ def safe_files(item, evidence):
     paths = {f["path"] for f in item["files"]}
     if evidence.get("risk") == "dependency":
         return website_dependencies.eligible(item, paths)
+    project = "Easydict.xcodeproj/project.pbxproj"
+    if project in paths:
+        return (evidence.get("risk") == "localization" and all(map(safe_path, paths - {project}))
+                and any(p.endswith(".xcstrings") for p in paths)
+                and pr_review.localization_project(item, project))
     if all(map(safe_path, paths)):
         return True
     # Extra paths are allowed only alongside independently verified factual guidance.
@@ -1392,6 +1515,10 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
+    if op == "integration":
+        return pr_review.integration(req["head"], req["tip"]) or {"current": True}
+    if op == "security":
+        return security_alerts.run(db, req)
     if op in ("begin", "end", "reset") or (op == "touch" and "number" not in req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
@@ -1418,6 +1545,7 @@ def run(db, req):
         if current and (current["id"] != req.get("id") or not current["full"]):
             raise ValueError("Not the active full patrol")
         result = scan(db)
+        result["security"] = security_alerts.sync(db)
         if current:
             kv_put(db, "patrol", dict(kv_get(db, "patrol"), scanned=True))
         return result
@@ -1454,7 +1582,7 @@ def run(db, req):
             raise ValueError("Contribution source changed, refresh before merging")
         return merge_issues.before(db, n, req["base"], req["head"],
                                    credits=contribution.prepare(db, req), local=req.get("local"),
-                                   message=req.get("message"), withdrawals=req.get("withdrawals"))
+                                   message=req.get("message"), withdrawals=req.get("withdrawals"), integration=req.get("integration"))
     if op == "merge-after":
         result = merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
         if result.get("verifiedAt") or result.get("status") == "closed-without-merge":
@@ -1562,8 +1690,13 @@ def run(db, req):
             raise ValueError("Closed item")
         previous = kv_get(db, f"uiPending:{n}", {})
         # A renewed assessment replaces the old deferral, including legacy review fields.
-        pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous
+        pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous.copy()
         pending.update(reason=reason, version=ver, since=pending.get("since") or now_iso())
+        if previous.get("progressAt"):
+            pending["progressAt"] = previous["progressAt"]
+        pending.pop("quiet", None)
+        if mode() == "quiet" and op == "ui-pending" and not req.get("retryAfter"):
+            pending["quiet"] = True
         if updating_pr:
             reviewed = core.review_input(item)
             if req.get("checked") is True and req["version"] != ver:
@@ -1593,6 +1726,12 @@ def run(db, req):
                         and previous.get("blocker") == blocker and core.retry_due(previous)):
                     pending["awaitChange"] = True
             pending["retryAfter"] = retry
+        # Count a fresh window when the environment becomes available again.
+        if not updating_pr and not req.get("retryAfter") and core.retry_due(previous):
+            for field in ("retryAfter", "blocker", "awaitChange"):
+                pending.pop(field, None)
+        if req.get("advanced") is True or (previous.get("retryAfter") and not pending.get("retryAfter")):
+            pending["progressAt"] = now_iso()
         if updating_pr and previous and previous != pending:
             kv_put(db, f"previousVerification:{n}", previous)
         kv_put(db, f"uiPending:{n}", pending)
@@ -1621,6 +1760,8 @@ def run(db, req):
                 or {n, kv_get(db, f"task:{n}").get("issue")}.intersection(active)):
             raise ValueError("Re-review required before merge")
         task_info = kv_get(db, f"task:{n}")
+        if req["stage"] in ("manual", "done") and not manual_trigger() and review_outcome(db, item):
+            raise ValueError("Publish the current review before ending follow-up")
         if (req["stage"] == "manual" and task_info.get("stage") == "ci"
                 and kv_get(db, f"follow:{n}", {}).get("stage") == "ci"):
             task_info["stage"] = "manual"
@@ -1636,6 +1777,15 @@ def run(db, req):
         raise ValueError("Stale or closed item")
     if op == "direction":
         return coord.record_direction(db, item, req, control)
+    if op == "owner-delivered":
+        goal = kv_get(db, f"ownerGoal:{n}", {})
+        if (item["kind"] != "pullRequest" or not core.owner_pending(db, item)
+                or goal.get("goal") == "merge" or not req.get("head")
+                or req["head"] != item["headRefOid"] or not req.get("evidence", "").strip()
+                or n in active_tasks(db) or core.ui_blocked(db, item)):
+            raise ValueError("Verify the requested fix on the current PR head first")
+        core.end_owner_goal(db, item, dict(head=req["head"], evidence=req["evidence"]))
+        return owner_queue(db)
     if op == "labels":
         return core.preview(db, [req])
     if op == "notice":
@@ -1647,7 +1797,7 @@ def run(db, req):
         return core.preview(db, [dict(number=n, version=req["version"], op="close",
                                      state_reason="not_planned", comment_token=notice["token"])])
     if op == "gate":
-        return merge_gate(db, item, req.get("message"))
+        return merge_gate(db, item, req.get("message"), req.get("integration"))
     raise ValueError("Unknown workflow operation")
 
 

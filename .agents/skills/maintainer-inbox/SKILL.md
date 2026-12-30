@@ -41,6 +41,8 @@ description: 查询、分类和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 本机构建调度
 
+Issue 与 PR 登记、延期、完成、取消或清除界面实测后，按[实测等待与进度同步](references/patrol-and-ops.md#实测等待与进度同步)当轮同步辅助标签及必要说明。仅本地授权时保留差异，不写 GitHub。
+
 所有来源和独立对话共用[构建队列](references/tasks-and-verification.md#共享构建队列)。分配任务时传递可信 dev 构建入口及目标工作树，手动任务也遵守四个并发名额上限。
 
 ## 专题导航
@@ -54,7 +56,7 @@ description: 查询、分类和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 看收件箱
 
-先处理 `flow status` 的 `ownerPriority`。tisfeng 在 Issue 或 PR 的新发言、回复和评审优先于 P0，不改产品优先级标签。自动巡查按[逐项推进](references/patrol-and-ops.md#自动维护流程)在任务之间复查新增意见。已核实的当前版本正式批准默认同时认可产品和实现，不重复确认。
+先处理 `flow status` 的 `ownerPriority`。tisfeng 的新意见和[尚未交付的维护者任务](references/patrol-and-ops.md#维护者优先任务)均优先于 P0。按原文登记 `ownerGoal` 并同步 `owner priority` 标签。标签只影响排序，不改变产品优先级或授权。已核实的当前版本正式批准默认同时认可产品和实现，不重复确认。
 
 1. **查询与同步**：
    - 离线查询：`search <编号|关键词>`、`list --queue`（或 `--states` / `--all` / `--daily`）、`show 123 456`、`history [编号]`。
@@ -88,14 +90,24 @@ PR 准入、关联变化、关闭、重开和合并后，按[关联进展](refer
 人工调整负责人优先。等待期间换人、增减或清空均停止该关联的自动补指派，普通发言不影响维护。仅作者新增评论、完整扫描或退避到期时按[静默补指派](references/pr-workflow.md#静默补指派)复查，写入不明先核对实际结果，不催促、不扩大权限。
 
 1. **取证与审查**：用 `review-pr` 的 `pr_review_api.py collect` 收集线程与 CI，核对同一 head/base 快照的准确 diff 并配合 `review` 审查；推送更新、授权审查或复审后按[审查线程处理](references/outreach.md#审查线程处理)逐条处理并确认结果。
-2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，不因 dev 有新提交就从头审查整个 PR。
-   - 获准公开评审时用[表格评审评论](references/pr-workflow.md#表格评审评论)生成正文，邀审与普通评审共用模板。只读任务仅在本地渲染。
+2. **验证与分流**：所有通过准入的 PR 先按[信任矩阵](references/tasks-and-verification.md#信任矩阵)验证，再按[统一评审报告](references/pr-workflow.md#统一评审报告)分别判断价值、方案、质量和验证。按当前证据当轮处理合并或邀审，dev 推送不批量更新 PR。复用纯同步前的独立结论，合并前验证最新合并树。维护者明确交办合并时核实原文、版本和条件，允许作者本人交办。
+   - 自动维护完成正式评审后，必须用 Bot 在 PR 发布[表格评审评论](references/pr-workflow.md#表格评审评论)，说明当前状态和下一步。核查 `flow status` 的 `progress.*.reviewOutcome` 补漏。低风险通过后当轮核验并自动合并，其他风险通过后在报告中 @tisfeng 决断。已有有效批准按批准规则处理。遵守人工限制和禁言，只读任务仅在本地渲染。
 3. **合并与防提前关单**：
    - 自动合并须满足[合并条件](references/pr-workflow.md#5-自动合并)且全部必需检查通过。新功能按[批准规则](references/pr-workflow.md#统一评审报告)核实产品与实现决定。
    - 手动合并须获明确批准。维护者已同意当前版本，审查、本地编译和必要验证通过，且仅 GitHub 的 Build (macOS) 仍在排队或运行时，直接本地合并并推送，不为等待该构建额外同步分支。记录待完成检查及管理员权限使用。简单文档更正沿用项目例外。明确要求等待、检查失败或缺失、冲突、其他阻塞及无人值守不适用。
    - 手动合并默认先在本地合并，再推送已核验的提交。所有路径必须执行[合并前后检查](references/pr-workflow.md#防止提前关单)，把共同作者名单与实际提交一起核对。变更合并方式或提交后重新检查，禁止复用旧结果。自动合并仍走 `gate` 和 GitHub squash。合并后按[合并致谢](references/outreach.md#合并致谢)统一回复 PR 和已解决的 Issue，逐项去重并确认所有回复均已发出。
 
+## 安全告警
+
+按[安全告警维护](references/security.md)处理 Dependabot 和 Code scanning。事件、每日扫描及离线恢复共用本地安全台账。每轮检查 `flow status` 的 `security`，按实际风险推进同组任务，复用原开发对话。告警不进入普通 Issue/PR 队列，安全详情不自动公开。
+
+## 离线恢复
+
+监听器复用事件对话，按[离线恢复与对账](references/patrol-and-ops.md#离线恢复与对账)补查。勿重放历史写入，勿用晚报或额外定时巡查兜底。
+
 ## 修改技能后的自动部署
+
+部署前用可信版本核对 VPS 中继。仅在有服务部署授权且版本不一致时，备份旧脚本并原子替换、重启中继，不动队列、凭据和反向代理。先确认旧协议能继续工作，再由 `deploy.py --apply` 核实在线中继版本后安装监听器。失败恢复原脚本。安装后验证 `health.py` 的 `ledger.recovery.relay` 心跳和版本，勿把开发分支差异当成部署漂移。
 
 修改或集成本技能（含文档、脚本、依赖、测试及配套项目规则）时，除用户明确限制的步骤外，自动执行以下流程，无需另行确认本地合入。仅使用本技能处理 Issue/PR 时沿用对应任务流程。
 

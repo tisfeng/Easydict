@@ -32,6 +32,30 @@ class InvitationStateTests(unittest.TestCase):
         inbox.kv_put(self.db, f"prGrant:2:{uid}", dict(command=command, uid=uid, login=user, op="invite", at=at))
         inbox.kv_put(self.db, "prCommand:" + command, "https://github.com/tisfeng/Easydict/issues/2#issuecomment-1")
 
+    def test_owner_delivery_recovers_only_the_matching_invitation(self):
+        note = self.item["comments"][0]
+        note.update(url=self.item["url"] + "#issuecomment-42", body="我们先提交 PR，请帮忙校对。\n/invite @alice",
+                    bodyHTML="<p>我们先提交 PR，请帮忙校对。<br>/invite @alice</p>")
+        self.labels(inbox.AWAITING_PR)
+        handoff.record(self.db, self.item, handoff.projection(self.db, self.item, self.now))
+        inbox.coord.record_direction(self.db, self.item, dict(action="accepted", source=note["url"],
+                                                             ownerGoal="deliver-pr"), False)
+        self.assertEqual(pr_admission.refresh_invitations(self.db), [2])
+        plan = handoff.projection(self.db, self.item, self.now)
+        self.assertEqual(plan["target"], "needs triage")
+        self.labels(plan["target"])
+        handoff.record(self.db, self.item, plan)
+        self.assertEqual(pr_admission.refresh_invitations(self.db), [])
+        self.assertFalse(inbox.awaiting_pr(self.db, self.item))
+        inbox.end_owner_goal(self.db, self.item, "delivered")
+        self.assertEqual(pr_admission.refresh_invitations(self.db), [])
+        self.assertEqual(inbox.kv_get(self.db, "prGrant:2:12")["command"], "IC_12")
+        self.invite(13, "bob")
+        other = handoff.projection(self.db, self.item, self.now)
+        self.assertEqual([t["uid"] for t in other["invitations"]], [13])
+        note["body"] = "/invite @alice"
+        self.assertEqual(len(handoff.projection(self.db, self.item, self.now)["invitations"]), 2)
+
     def test_partial_handoff_and_expiration(self):
         inbox.kv_put(self.db, "uiPending:2", dict(reason="Word", evidence="paste"))
         self.assertEqual(pr_admission.refresh_invitations(self.db), [2])

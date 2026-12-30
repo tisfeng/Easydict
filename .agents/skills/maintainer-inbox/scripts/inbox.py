@@ -51,6 +51,7 @@ ADMITTED = "PR admitted"
 INVITED = "PR invited"
 PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
+OWNER_LABEL = "owner priority"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -141,7 +142,7 @@ def _read_only(method, path, payload):
 def _retry_response(status, parsed):
     return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
-def api(path, payload=None, method=None, *, bearer=None):
+def api(path, payload=None, method=None, *, bearer=None, with_links=False):
     global _HTTP_CONN
     req_path = "/" + path.lstrip("/")
     http_method = method or ("POST" if payload is not None else "GET")
@@ -188,7 +189,7 @@ def api(path, payload=None, method=None, *, bearer=None):
         return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
-    return parsed
+    return (parsed, resp.headers.get("Link", "")) if with_links else parsed
 
 def graphql_error(errors):
     return "; ".join(str(e.get("message") or e) for e in errors if isinstance(e, dict)) or str(errors)
@@ -669,8 +670,36 @@ def attention(db, item):
     return direction_context(db, item)["action"]
 
 
+def owner_labeled(item):
+    return any(label["name"].casefold() == OWNER_LABEL for label in item["labels"])
+
+
+def owner_pending(db, item):
+    # An explicit outcome takes precedence while its label removal is still pending.
+    goal = kv_get(db, f"ownerGoal:{item['number']}")
+    return not goal.get("outcome") if goal else owner_labeled(item)
+
+
 def owner_first(db, item):
-    return item["state"] == "OPEN" and not protected(db, item) and attention(db, item) == "owner-review"
+    return (item["state"] == "OPEN" and not protected(db, item)
+            and (attention(db, item) == "owner-review" or owner_pending(db, item)))
+
+
+def queue_rank(db, item):
+    return (not owner_first(db, item), min(classification(item)[1], default="P3"))
+
+
+def end_owner_goal(db, item, outcome):
+    key = f"ownerGoal:{item['number']}"
+    if owner_labeled(item):
+        kv_put(db, key, dict(kv_get(db, key, {}), outcome=outcome))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+
+
+def closed_owner_cleanup(item, action):
+    return (item["kind"] == "issue" and item["state"] == "CLOSED"
+            and action.get("op") == "unlabel" and action.get("value") == OWNER_LABEL)
 
 
 def manual_pause(db, item):
@@ -719,6 +748,7 @@ def verification_needs_decision(item, decision):
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
+    ready = []
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
         JOIN kv ON kv.key='uiPending:' || items.number
@@ -739,7 +769,8 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                                     or not retry_due(kv_get(db, f"uiPending:{n}"))):
             continue
         if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
-            yield n
+            ready.append((queue_rank(db, item), n))
+    yield from (n for _, n in sorted(ready))
 
 
 def ui_labeled(item):
@@ -827,6 +858,10 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Maintenance paused: " + reason)
     if matched or not op:
         return
+    if label == OWNER_LABEL and owner_pending(db, item) != (op == "label"):
+        raise ValueError("Owner priority changed; refresh the goal and label")
+    if label == UI_LABEL.casefold() and bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
+        raise ValueError("UI queue changed; recheck verification before updating the label")
     if (not manual_trigger() and awaiting_pr(db, item)
             and (op in ("reserve", "ui-pending", "ui-defer", "handoff")
                  or (op == "label" and action["value"] == UI_LABEL))):
@@ -1052,6 +1087,12 @@ def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
     if fetched and item["kind"] == "pullRequest":
         import branch_sync
+        if (branch_sync.ci(item) == "SUCCESS"
+                and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
+            db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
+            task = kv_get(db, f"task:{number}") or {}
+            if task.get("step") == "finish" and task.get("stage") == "ci":
+                kv_put(db, f"task:{number}", dict(task, stage="review"))
         if branch_sync.accept_echo(db, item):
             return False
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
@@ -1059,9 +1100,15 @@ def _upsert_item(db, item, fetched=False):
             pending.pop("retryAfter")
             pending.pop("awaitChange", None)
             pending.pop("blocker", None)
+            pending["progressAt"] = now_iso()
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
+        if owner_labeled(item) or kv_get(db, f"ownerGoal:{number}"):
+            end_owner_goal(db, item, item["state"])
+    # Respect a manual removal, including after a completed delivery.
+    if fetched and old and owner_labeled(old) and not owner_labeled(item):
+        db.execute("DELETE FROM kv WHERE key=?", (f"ownerGoal:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
@@ -1143,7 +1190,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and patrol.get("deliveries"):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
@@ -1440,7 +1487,7 @@ def _list_rows(db, args):
     if getattr(args, "daily", False) or not getattr(args, "all", False):
         items = [r for r in items if not protected(db, get_item(db, r["number"]))]
     if not getattr(args, "daily", False):
-        items.sort(key=lambda r: not owner_first(db, get_item(db, r["number"])))
+        items.sort(key=lambda r: queue_rank(db, get_item(db, r["number"])))
     if getattr(args, "daily", False):
         items = [r for r in items if r["kind"] != "issue" or decision_current(db, r["number"])]
         return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
@@ -1754,6 +1801,8 @@ def preview(db, entries):
         if not item:
             raise ValueError(f"Unknown item {num}")
         expected_state = "CLOSED" if entry.get("op") in ("quality-reopen", "quality-tag") else "OPEN"
+        if closed_owner_cleanup(item, entry):
+            expected_state = "CLOSED"
         if merge_result(item, entry):
             expected_state = "MERGED"
         if item.get("state") != expected_state or not version_matches(item, entry.get("version")):
@@ -1802,7 +1851,8 @@ def preview(db, entries):
                 import review_report
                 if item["kind"] != "pullRequest" or raw is not None:
                     raise ValueError("Supply report instead of value for a PR review")
-                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"])
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"], db=db,
+                                            automatic=not manual_trigger())
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
@@ -1902,7 +1952,7 @@ def apply_one(db, token):
             quality.verified_author(item, action["closure"])
         elif action["op"] == "quality-tag":
             quality.verified_author(item, action["quality"])
-        elif item["state"] != "OPEN" and not merge_result(item, action):
+        elif item["state"] != "OPEN" and not merge_result(item, action) and not closed_owner_cleanup(item, action):
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
@@ -1938,8 +1988,7 @@ def apply_one(db, token):
             _check_owner_notice(db, item, action)
             if kind == "pullRequest" and op == "comment" and "<!-- easydict-review:" in action["value"]:
                 import review_report
-                if review_report.marker(item) not in action["value"] or review_report.published(item):
-                    raise ValueError("Stale or already published review. Refresh the preview.")
+                review_report.check_publication(item, action["value"], automatic=not manual_trigger())
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
