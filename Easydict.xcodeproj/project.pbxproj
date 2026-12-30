@@ -251,6 +251,10 @@
 		03D9D6F72D8AB0C8009E0CEC /* ScreenshotState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D9D6F62D8AB0C8009E0CEC /* ScreenshotState.swift */; };
 		03D9D6FB2D8C0D38009E0CEC /* Screenshot+EventMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D9D6FA2D8C0D38009E0CEC /* Screenshot+EventMonitor.swift */; };
 		03D9D6FD2D8C0DA6009E0CEC /* Screenshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D9D6FC2D8C0DA6009E0CEC /* Screenshot.swift */; };
+		ED1157010000000000000001 /* ScreenshotTranslateDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1157020000000000000001 /* ScreenshotTranslateDisplayMode.swift */; };
+		ED1157010000000000000002 /* ScreenshotTranslationOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1157020000000000000002 /* ScreenshotTranslationOverlay.swift */; };
+		ED1157010000000000000003 /* ScreenshotOverlayTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1157020000000000000003 /* ScreenshotOverlayTranslator.swift */; };
+		ED1157010000000000000004 /* ScreenshotTranslationOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1157020000000000000004 /* ScreenshotTranslationOverlayView.swift */; };
 		03D9D6FF2D8C186F009E0CEC /* NSScreen+Screenshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D9D6FE2D8C186F009E0CEC /* NSScreen+Screenshot.swift */; };
 		03DB07162F0C2CDD00D2C68C /* LanguageDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DB07152F0C2CDD00D2C68C /* LanguageDetector.swift */; };
 		03DC38C1292CC97900922CB2 /* QueryServiceConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F60B4F2F4C123400123456 /* QueryServiceConfiguration.swift */; };
@@ -882,6 +886,10 @@
 		03D9D6F62D8AB0C8009E0CEC /* ScreenshotState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotState.swift; sourceTree = "<group>"; };
 		03D9D6FA2D8C0D38009E0CEC /* Screenshot+EventMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Screenshot+EventMonitor.swift"; sourceTree = "<group>"; };
 		03D9D6FC2D8C0DA6009E0CEC /* Screenshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screenshot.swift; sourceTree = "<group>"; };
+		ED1157020000000000000001 /* ScreenshotTranslateDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTranslateDisplayMode.swift; sourceTree = "<group>"; };
+		ED1157020000000000000002 /* ScreenshotTranslationOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTranslationOverlay.swift; sourceTree = "<group>"; };
+		ED1157020000000000000003 /* ScreenshotOverlayTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotOverlayTranslator.swift; sourceTree = "<group>"; };
+		ED1157020000000000000004 /* ScreenshotTranslationOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTranslationOverlayView.swift; sourceTree = "<group>"; };
 		03D9D6FE2D8C186F009E0CEC /* NSScreen+Screenshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSScreen+Screenshot.swift"; sourceTree = "<group>"; };
 		03DB07152F0C2CDD00D2C68C /* LanguageDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguageDetector.swift; sourceTree = "<group>"; };
 		03E759FA2ED75F5600E1741E /* NSPasteboard+Content.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSPasteboard+Content.swift"; sourceTree = "<group>"; };
@@ -1460,6 +1468,10 @@
 			isa = PBXGroup;
 			children = (
 				03D9D6FC2D8C0DA6009E0CEC /* Screenshot.swift */,
+				ED1157020000000000000001 /* ScreenshotTranslateDisplayMode.swift */,
+				ED1157020000000000000002 /* ScreenshotTranslationOverlay.swift */,
+				ED1157020000000000000004 /* ScreenshotTranslationOverlayView.swift */,
+				ED1157020000000000000003 /* ScreenshotOverlayTranslator.swift */,
 				03D9D6F62D8AB0C8009E0CEC /* ScreenshotState.swift */,
 				03675A2B2D7FE598004E780A /* ScreenshotOverlayView.swift */,
 				A6F40A102F00000100000002 /* ScreenshotKeyboardEventTap.swift */,
@@ -3722,6 +3734,10 @@
 				C43B56702C693FE000EF26FD /* VolcanoResponse.swift in Sources */,
 				03D486502E3F2021009313B3 /* Regex+List.swift in Sources */,
 				03D9D6FD2D8C0DA6009E0CEC /* Screenshot.swift in Sources */,
+				ED1157010000000000000001 /* ScreenshotTranslateDisplayMode.swift in Sources */,
+				ED1157010000000000000002 /* ScreenshotTranslationOverlay.swift in Sources */,
+				ED1157010000000000000004 /* ScreenshotTranslationOverlayView.swift in Sources */,
+				ED1157010000000000000003 /* ScreenshotOverlayTranslator.swift in Sources */,
 				03FEF1632D45D5C2002D5F28 /* HostWindowManager.swift in Sources */,
 				D19B61022026121000000001 /* QueryWindowStreamingGrowth.swift in Sources */,
 				960835502B6791F200C6A931 /* ShortcutManager+Validator.swift in Sources */,

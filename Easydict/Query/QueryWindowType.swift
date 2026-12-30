@@ -15,6 +15,7 @@ public enum QueryWindowType: Int, Defaults.Serializable, CustomLocalizedStringRe
     case main = 0
     case mini = 1
     case fixed = 2
+    case screenshotOverlay = 3
 
     // MARK: Public
 
@@ -28,6 +29,8 @@ public enum QueryWindowType: Int, Defaults.Serializable, CustomLocalizedStringRe
             "query.window.main"
         case .mini:
             "query.window.mini"
+        case .screenshotOverlay:
+            "setting.service.screenshot_overlay"
         case .none:
             "query.window.none"
         }
@@ -40,6 +43,7 @@ public enum QueryWindowType: Int, Defaults.Serializable, CustomLocalizedStringRe
         case .main: "main_window"
         case .mini: "mini_window"
         case .fixed: "fixed_window"
+        case .screenshotOverlay: "screenshot_overlay"
         case .none: "none_window"
         }
     }

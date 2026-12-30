@@ -148,7 +148,7 @@ class CLIService: StreamService {
 
     @MainActor
     static func enabledServiceTypes() -> Set<ServiceType> {
-        Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
+        Set([QueryWindowType.fixed, .mini, .main, .screenshotOverlay].flatMap { window in
             ServiceStore.shared.enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
         }).union(StreamSubscriptions.shared.httpCLIServiceTypes)
     }

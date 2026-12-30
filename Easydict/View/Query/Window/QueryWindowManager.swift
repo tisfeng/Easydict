@@ -170,7 +170,11 @@ final class QueryWindowManager {
             guard let self, let image else { return }
             switch action {
             case .translate:
-                showImage(image, action: .ocrQuery, screen: screen, point: point)
+                if !config.autoQueryOCRText || config.screenshotTranslateDisplayMode == .queryWindow {
+                    showImage(image, action: .ocrQuery, screen: screen, point: point)
+                } else {
+                    ScreenshotOverlayTranslator.shared.translate(image: image)
+                }
             case .copy:
                 background.recognize(image, screen: screen, point: point)
             case .preview:

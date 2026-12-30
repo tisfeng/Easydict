@@ -19,9 +19,16 @@ open class QueryModel {
         startObservingDefaults()
     }
 
+    /// A single OCR box can start with a meaningful symbol such as the # in #1256.
+    convenience init(screenshotOverlayText: String) {
+        self.init()
+        inputTextStorage = screenshotOverlayText
+        queryText = screenshotOverlayText
+    }
+
     // MARK: Internal
 
-    /// Normalized query text derived from the input text.
+    /// Text sent to the query service.
     private(set) var queryText: String = ""
 
     /// User selected target language.

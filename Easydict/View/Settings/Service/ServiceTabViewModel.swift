@@ -63,6 +63,7 @@ class ServiceTabViewModel: ObservableObject {
         if !hideMainWindow {
             types.append(.main)
         }
+        types.append(.screenshotOverlay)
         return types
     }
 
@@ -101,7 +102,15 @@ class ServiceTabViewModel: ObservableObject {
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
-        let serviceTypes = serviceItems.map(\.id)
+        var serviceTypes = serviceItems.map(\.id)
+        if windowType == .screenshotOverlay {
+            // Reorder only visible slots. Hidden instances may support translation again later.
+            let visibleIDs = Set(serviceTypes)
+            var orderedIDs = serviceTypes.makeIterator()
+            serviceTypes = ServiceStore.shared.allServiceTypes(windowType).map { id in
+                visibleIDs.contains(id) ? (orderedIDs.next() ?? id) : id
+            }
+        }
         ServiceStore.shared.setAllServiceTypes(serviceTypes, windowType: windowType)
 
         postServiceUpdateNotificationIfEnabledServicesChanged(
@@ -148,9 +157,10 @@ class ServiceTabViewModel: ObservableObject {
 
         let previousEnabledTypeIds = ServiceStore.shared.enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
-        let remainingTypeIds = serviceItems
-            .map(\.id)
-            .filter { !selectedTypeIds.contains($0) }
+        let storedTypeIds = windowType == .screenshotOverlay
+            ? ServiceStore.shared.allServiceTypes(windowType)
+            : serviceItems.map(\.id)
+        let remainingTypeIds = storedTypeIds.filter { !selectedTypeIds.contains($0) }
         ServiceStore.shared.setAllServiceTypes(
             remainingTypeIds,
             windowType: windowType
@@ -245,6 +255,12 @@ class ServiceTabViewModel: ObservableObject {
         serviceTypeIds.compactMap { typeId in
             guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: typeId) else {
                 return nil
+            }
+            if windowType == .screenshotOverlay {
+                guard let service = QueryServiceFactory.shared.service(withTypeId: typeId),
+                      service.supportsOverlayTranslation else {
+                    return nil
+                }
             }
             let createsNewInstance = forAddition
                 && metadata.allowsMultipleInstances

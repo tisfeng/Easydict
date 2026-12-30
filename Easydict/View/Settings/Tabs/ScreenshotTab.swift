@@ -62,6 +62,35 @@ struct ScreenshotTab: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                Picker(selection: $screenshotTranslateDisplayMode) {
+                    ForEach(ScreenshotTranslateDisplayMode.allCases, id: \.self) { mode in
+                        Text(mode.localizedStringResource).tag(mode)
+                    }
+                } label: {
+                    SettingRowLabel(
+                        titleKey: "setting.advance.screenshot_translate_display_mode",
+                        subtitleKey: "setting.advance.screenshot_translate_display_mode_desc"
+                    )
+                }
+
+                Picker(selection: $screenshotOverlayDismissMode) {
+                    ForEach(ScreenshotOverlayDismissMode.allCases, id: \.self) { mode in
+                        Text(mode.localizedStringResource).tag(mode)
+                    }
+                } label: {
+                    SettingRowLabel(
+                        titleKey: "setting.advance.screenshot_overlay_dismiss_mode",
+                        subtitleKey: "setting.advance.screenshot_overlay_dismiss_mode_desc"
+                    )
+                }
+
+                Toggle(isOn: $allowMultipleScreenshotOverlays) {
+                    SettingRowLabel(
+                        titleKey: "setting.advance.allow_multiple_screenshot_overlays",
+                        subtitleKey: "setting.advance.allow_multiple_screenshot_overlays_desc"
+                    )
+                }
+
                 Toggle("setting.screenshot.auto_query_ocr_text", isOn: $autoQueryOCRText)
                 Toggle("setting.screenshot.auto_copy_ocr_text", isOn: $autoCopyOCRText)
             } header: {
@@ -83,6 +112,9 @@ struct ScreenshotTab: View {
 
     @State private var options: [OCRController.OCRServiceOption] = []
 
+    @Default(.screenshotTranslateDisplayMode) private var screenshotTranslateDisplayMode
+    @Default(.screenshotOverlayDismissMode) private var screenshotOverlayDismissMode
+    @Default(.allowMultipleScreenshotOverlays) private var allowMultipleScreenshotOverlays
     @Default(.ocrServiceID) private var ocrServiceID
     @Default(.autoQueryOCRText) private var autoQueryOCRText
     @Default(.autoCopyOCRText) private var autoCopyOCRText

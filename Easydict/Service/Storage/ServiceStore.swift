@@ -35,8 +35,9 @@ final class ServiceStore {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
 
         guard let storedTypes = userDefaults.array(forKey: allServiceTypesKey) as? [String] else {
-            userDefaults.set(defaultServiceTypeIDs, forKey: allServiceTypesKey)
-            return defaultServiceTypeIDs
+            let initialTypes = windowType == .screenshotOverlay ? allServiceTypes(.main) : defaultServiceTypeIDs
+            userDefaults.set(initialTypes, forKey: allServiceTypesKey)
+            return initialTypes
         }
 
         return storedTypes
@@ -61,12 +62,12 @@ final class ServiceStore {
     }
 
     func refreshCustomOpenAINames() {
-        CustomOpenAIService.updateNameNumbers(for: serviceIDsAcrossWindows(mainFirst: true))
+        CustomOpenAIService.updateNameNumbers(for: serviceIDsAcrossWindows(mainFirst: true) + allServiceTypes(.screenshotOverlay))
     }
 
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
-        let savedServiceTypeIds = serviceIDsAcrossWindows()
+        let savedServiceTypeIds = serviceIDsAcrossWindows() + allServiceTypes(.screenshotOverlay)
         let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
         var seenTypeIds = Set<String>()
         let uniqueTypeIds = allServiceTypeIds.filter {
@@ -253,7 +254,7 @@ final class ServiceStore {
     /// Ensures all known services have stored defaults for each window type.
     private func setup() {
         refreshCustomOpenAINames()
-        let allWindowTypes: [QueryWindowType] = [.mini, .fixed, .main]
+        let allWindowTypes: [QueryWindowType] = [.mini, .fixed, .main, .screenshotOverlay]
 
         for windowType in allWindowTypes {
             let serviceTypeIds = allServiceTypes(windowType)
@@ -266,15 +267,17 @@ final class ServiceStore {
                     serviceId: identifier.uuid,
                     windowType: windowType
                 ) == nil {
+                    let mainInfo = windowType == .screenshotOverlay
+                        ? serviceInfo(withType: identifier.serviceType, serviceId: identifier.uuid, windowType: .main)
+                        : nil
                     let serviceInfo = QueryServiceConfiguration(
                         uuid: identifier.uuid,
                         type: identifier.serviceType,
-                        enabled: true,
-                        enabledQuery: QueryUsageStore.shared.queryCount == 0,
+                        enabled: mainInfo?.enabled ?? defaultServiceTypeIDs.contains(identifier.serviceType.rawValue),
+                        enabledQuery: mainInfo?.enabledQuery ?? (QueryUsageStore.shared.queryCount == 0),
                         windowType: windowType
                     )
 
-                    serviceInfo.enabled = defaultServiceTypeIDs.contains(identifier.serviceType.rawValue)
                     setServiceInfo(serviceInfo, windowType: windowType)
                 }
             }

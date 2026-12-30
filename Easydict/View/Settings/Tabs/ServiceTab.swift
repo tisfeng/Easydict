@@ -122,6 +122,8 @@ private struct WindowServicePane: View {
         } detail: {
             if let service = viewModel.selectedService {
                 ServiceDetailView(service: service)
+            } else if viewModel.windowType == .screenshotOverlay {
+                ScreenshotOverlayConfigView()
             } else {
                 WindowConfigurationView(windowType: viewModel.windowType)
             }
@@ -143,6 +145,7 @@ private struct WindowServicePane: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
                 WindowConfigurationRow(
+                    windowType: viewModel.windowType,
                     isSelected: viewModel.selectedItems.contains(.windowConfiguration)
                 ) {
                     viewModel.selectItems([.windowConfiguration])
@@ -174,6 +177,25 @@ private struct WindowServicePane: View {
             )
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+// MARK: - ScreenshotOverlayConfigView
+
+/// Explains how the dedicated screenshot overlay service scope is applied.
+private struct ScreenshotOverlayConfigView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("setting.service.screenshot_overlay")
+                .font(.title3.weight(.semibold))
+
+            Text("setting.service.screenshot_overlay_desc")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
     }
 }
 
@@ -279,6 +301,7 @@ private struct ServicePaneHost<Content: View>: View {
 private struct WindowConfigurationRow: View {
     // MARK: Internal
 
+    let windowType: QueryWindowType
     let isSelected: Bool
     let action: () -> ()
 
@@ -290,9 +313,15 @@ private struct WindowConfigurationRow: View {
                     .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     .frame(width: 22, height: 22)
 
-                Text("setting.service.window_configuration")
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
+                Group {
+                    if windowType == .screenshotOverlay {
+                        Text("setting.service.screenshot_overlay")
+                    } else {
+                        Text("setting.service.window_configuration")
+                    }
+                }
+                .lineLimit(1)
+                .foregroundStyle(.primary)
 
                 Spacer(minLength: 0)
             }
