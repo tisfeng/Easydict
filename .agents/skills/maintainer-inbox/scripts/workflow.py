@@ -631,7 +631,7 @@ def audit(db):
             review_due.append(n)
             if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
                     and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
-                backlog.append((min(priorities), decision.get("date", ""), item["createdAt"], n))
+                backlog.append((core.queue_rank(db, item), decision.get("date", ""), item["createdAt"], n))
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
@@ -688,7 +688,8 @@ def audit(db):
         if manual or tree or blocker or time.time() - age["since"] >= 21600:
             alerts.append(dict(entry, tree=tree, blocker=blocker, pendingManual=manual,
                                retryAfter=verification.get("retryAfter") if current else None))
-    ready.sort(key=lambda row: ("uiDeferredUntil" in row, row["since"], row["number"]))
+    ready.sort(key=lambda row: (core.queue_rank(db, core.get_item(db, row["number"])),
+                                "uiDeferredUntil" in row, row["since"], row["number"]))
     alerts.sort(key=lambda row: (not row["blocker"], row["since"], row["number"]))
     return dict(uiFollowup=followup, pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
@@ -787,15 +788,34 @@ def priority(db, actions):
 
     def order(n):
         item = core.get_item(db, n)
-        return (not core.owner_first(db, item), not any(l["name"] == "P0" for l in item["labels"]),
-                rank.get(actions[n]["action"], 4), n)
+        return (core.queue_rank(db, item), rank.get(actions[n]["action"], 4), n)
 
     return sorted(actions, key=order)
 
 
 def owner_priority(db):
-    # Include both issues and PRs. An acknowledgement consumes only the observed input.
-    return [n for n, item in open_items(db) if core.owner_first(db, item)]
+    # Read new instructions (including cancellations) before resuming older work.
+    return sorted((n for n, item in open_items(db) if core.owner_first(db, item)),
+                  key=lambda n: core.attention(db, core.get_item(db, n)) != "owner-review")
+
+
+def owner_queue(db):
+    goals, changes = {}, []
+    for key, goal in entries(db, "ownerGoal:"):
+        n = int(key)
+        item = core.get_item(db, n)
+        if not item or core.protected(db, item) or core.pause_reason(db, item):
+            continue
+        wanted = not goal.get("outcome")
+        if item["state"] == "OPEN" and wanted:
+            goals[n] = goal
+        if wanted == core.owner_labeled(item):
+            continue
+        action = dict(number=n, version=core.discussion_version(item),
+                      op="label" if wanted else "unlabel", value=core.OWNER_LABEL)
+        if item["state"] == "OPEN" or core.closed_owner_cleanup(item, action):
+            changes.append(action)
+    return dict(ownerPriority=owner_priority(db), ownerGoals=goals, ownerLabelChanges=changes)
 
 
 def owner_check(db, req):
@@ -812,7 +832,7 @@ def owner_check(db, req):
         current = kv_get(db, "patrol")
         current["checked"] = list(arrivals)
         kv_put(db, "patrol", current)
-    return dict(synced=numbers, missingMergeSnapshot=missing, ownerPriority=owner_priority(core.Report(db)))
+    return dict(synced=numbers, missingMergeSnapshot=missing, **owner_queue(core.Report(db)))
 
 
 def current_note(db, pr):
@@ -883,7 +903,7 @@ def status(db):
     notes = {n: note for n, item in open_items(db, "pullRequest") if (note := current_note(db, item))}
     missing = [n for n in actions if n not in notes and
                (not reports.get(n, {}).get("current") or reports[n]["route"] == "complete_report")]
-    return dict(priority=priority(db, actions), ownerPriority=owner_priority(db),
+    return dict(priority=priority(db, actions), **owner_queue(db),
                 assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
@@ -1044,6 +1064,9 @@ def handoff(db, req, issue):
     review.update(issue=issue, head=req["head"], base=req["base"], step="queued", at=now_iso())
     kv_put(db, f"task:{issue}", dev)
     kv_put(db, f"task:{pr}", review)
+    source = core.get_item(db, issue)
+    if core.owner_pending(db, source) and not info.get("draft") and not item.get("isDraft"):
+        core.end_owner_goal(db, source, item["url"])
     release(db, issue, dev)
     return follow(db, pr, "review")
 
@@ -1700,6 +1723,15 @@ def run(db, req):
         raise ValueError("Stale or closed item")
     if op == "direction":
         return coord.record_direction(db, item, req, control)
+    if op == "owner-delivered":
+        goal = kv_get(db, f"ownerGoal:{n}", {})
+        if (item["kind"] != "pullRequest" or not core.owner_pending(db, item)
+                or goal.get("goal") == "merge" or not req.get("head")
+                or req["head"] != item["headRefOid"] or not req.get("evidence", "").strip()
+                or n in active_tasks(db) or core.ui_blocked(db, item)):
+            raise ValueError("Verify the requested fix on the current PR head first")
+        core.end_owner_goal(db, item, dict(head=req["head"], evidence=req["evidence"]))
+        return owner_queue(db)
     if op == "labels":
         return core.preview(db, [req])
     if op == "notice":

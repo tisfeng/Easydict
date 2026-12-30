@@ -76,8 +76,7 @@ def plan(db, rows):
 
     def priority(row):
         n = row["number"]
-        labels = {v["name"] for v in core.get_item(db, n)["labels"]}
-        return (sorted(labels & core.PRIORITY) or ["P3"], not core.kv_get(db, f"uiPending:{n}"), n)
+        return (core.queue_rank(db, core.get_item(db, n)), not core.kv_get(db, f"uiPending:{n}"), n)
 
     for group in ("eligible", "conflict"):
         if group in result:

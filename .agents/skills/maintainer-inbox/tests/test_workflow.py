@@ -589,6 +589,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(self.invoke("status")["active"], [])
 
     def test_delivery_review_repair_and_recovery(self):
+        inbox.kv_put(self.db, "ownerGoal:1", dict(goal="deliver-pr"))
         pr = make_item(2, kind="pullRequest")
         inbox._upsert_item(self.db, pr)
         def review(op, **fields):
@@ -602,8 +603,10 @@ class MaintenanceWorkflow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
             self.assertEqual(self.invoke("status")["active"], [1])
+            self.assertIn(1, self.invoke("status")["ownerPriority"])
             info["head"]["repo"]["full_name"] = inbox.REPO
             self.invoke("handoff", **delivery)
+            self.assertNotIn(1, self.invoke("status")["ownerPriority"])
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
             self.assertEqual(self.invoke("status")["followups"]["2"]["stage"], "review")

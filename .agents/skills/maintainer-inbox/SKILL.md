@@ -56,7 +56,7 @@ Issue 与 PR 登记、延期、完成、取消或清除界面实测后，按[实
 
 ## 看收件箱
 
-先处理 `flow status` 的 `ownerPriority`。tisfeng 在 Issue 或 PR 的新发言、回复和评审优先于 P0，不改产品优先级标签。自动巡查按[逐项推进](references/patrol-and-ops.md#自动维护流程)在任务之间复查新增意见。已核实的当前版本正式批准默认同时认可产品和实现，不重复确认。
+先处理 `flow status` 的 `ownerPriority`。tisfeng 的新意见和[尚未交付的维护者任务](references/patrol-and-ops.md#维护者优先任务)均优先于 P0。按原文登记 `ownerGoal` 并同步 `owner priority` 标签。标签只影响排序，不改变产品优先级或授权。已核实的当前版本正式批准默认同时认可产品和实现，不重复确认。
 
 1. **查询与同步**：
    - 离线查询：`search <编号|关键词>`、`list --queue`（或 `--states` / `--all` / `--daily`）、`show 123 456`、`history [编号]`。

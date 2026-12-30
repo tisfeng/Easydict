@@ -175,6 +175,21 @@ def record_direction(db, item, req, control):
         raise policy.Blocked("Manual direction required")
     notes = core.human_inputs(db, item)
     source = next((v for v in notes if v["url"] == req.get("source")), None)
+    goal = req.get("ownerGoal")
+    if goal is not None:
+        allowed = ("deliver-pr",) if item["kind"] == "issue" else ("fix", "merge")
+        if (item["state"] != "OPEN" or control or not source or source["kind"] != "owner"
+                or canonical != "accepted" or req.get("responsible", "bot") != "bot"
+                or goal not in (*allowed, "cancel")):
+            raise ValueError("Expected a verified owner instruction and applicable goal")
+        if goal == "cancel":
+            canonical = "assessed"
+            core.end_owner_goal(db, item, "cancelled")
+        else:
+            previous = core.kv_get(db, f"ownerGoal:{n}", {})
+            # A requested fix can be an intermediate step toward an outstanding merge.
+            if not (goal == "fix" and previous.get("goal") == "merge" and not previous.get("outcome")):
+                core.kv_put(db, f"ownerGoal:{n}", dict(goal=goal, source=source, at=core.now_iso()))
     if releasing and item["kind"] == "pullRequest":
         core.release_local_review(db, item)
     reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()
