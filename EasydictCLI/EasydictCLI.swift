@@ -208,7 +208,10 @@ struct TranslateCommand: ParsableCommand {
 
     @Option(name: .long, help: "Apple Dictionary names to query (can be repeated).") var dict: [String] = []
 
-    @Flag(name: .long, help: "Record the translation into the vocabulary notebook.") var record = false
+    @Flag(
+        name: .long,
+        help: "Save the translation to words.jsonl. Enable Vocabulary Notebook in Settings → General → Integrations first."
+    ) var record = false
 
     @Flag(
         name: [.customLong("favorite"), .customLong("fav")],
