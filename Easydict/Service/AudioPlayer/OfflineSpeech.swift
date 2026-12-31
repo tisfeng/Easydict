@@ -97,6 +97,7 @@ actor OfflineSpeech {
     func synthesize(
         _ text: String,
         voice: MiliVoice,
+        rate: Float,
         deliver: @Sendable ([Float]) async throws -> (),
         finish: @Sendable () async -> () = {}
     ) async throws {
@@ -121,7 +122,7 @@ actor OfflineSpeech {
         while true {
             try Task.checkCancellation()
             var samples: UnsafePointer<Float>?
-            let count = ed_next(model, reading, voice.rawValue, &samples)
+            let count = ed_next_at_rate(model, reading, voice.rawValue, rate, &samples)
             if count == 0 { break }
             guard count > 0, let samples else { throw OfflineSpeechError.unavailable }
             let buffer = UnsafeBufferPointer(start: samples, count: count)

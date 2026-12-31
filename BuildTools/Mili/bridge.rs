@@ -82,10 +82,11 @@ pub unsafe extern "C" fn ed_reading_destroy(reading: *mut EDReading) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ed_next(
+pub unsafe extern "C" fn ed_next_at_rate(
     model: *const EDModel,
     reading: *mut EDReading,
     voice: *const c_char,
+    rate: f32,
     samples: *mut *const f32,
 ) -> isize {
     catch_unwind(AssertUnwindSafe(|| {
@@ -103,7 +104,7 @@ pub unsafe extern "C" fn ed_next(
             &s.symbols,
             &s.tones,
             index,
-            s.default_speed,
+            s.default_speed * rate,
             0.,
             0,
         ) else {

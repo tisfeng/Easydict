@@ -100,9 +100,12 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        logInfo(
-            "[TTS] Playing | Apple | \(utterance.voice?.language ?? "")\(Pronunciation.logSnippet(utterance.speechString))"
-        )
+        let identifier = ObjectIdentifier(sender)
+        let snippet = Pronunciation.logSnippet(utterance.speechString)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let synthesizer, ObjectIdentifier(synthesizer) == identifier else { return }
+            logInfo("[TTS] Playing | \(audioSource)\(snippet)")
+        }
     }
 
     nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -166,7 +169,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         let description = "\(audioSource) | \(request.logDescription)"
         logInfo("[TTS] Synthesizing | \(audioSource)")
         do {
-            try await OfflineSpeech.shared.synthesize(request.text, voice: voice) { samples in
+            try await OfflineSpeech.shared.synthesize(request.text, voice: voice, rate: request.rate) { samples in
                 try await playback.enqueue(samples, description: description)
             } finish: {
                 await playback.finish()
@@ -247,8 +250,8 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         let speech = AVSpeechSynthesizer()
         speech.delegate = self
         synthesizer = speech
-        audioSource = "Apple"
-        let utterance = AppleSpeechService.utterance(for: request.text, language: request.language)
+        let utterance = AppleSpeechService.utterance(for: request.text, language: request.language, rate: request.rate)
+        audioSource = "Apple | \(utterance.voice?.language ?? "") | \(request.rateLabel)"
         speech.speak(utterance)
     }
 
@@ -256,7 +259,10 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         audioSource = audio.source
         let player = player ?? AVPlayer()
         self.player = player
-        player.replaceCurrentItem(with: AVPlayerItem(asset: audio.asset))
+        let item = AVPlayerItem(asset: audio.asset)
+        if request.rate != 1 { item.audioTimePitchAlgorithm = .timeDomain }
+        player.defaultRate = request.rate
+        player.replaceCurrentItem(with: item)
         let description = "\(audioSource) | \(request.logDescription)"
         playbackObserver = player.publisher(for: \.timeControlStatus)
             .first { $0 == .playing }

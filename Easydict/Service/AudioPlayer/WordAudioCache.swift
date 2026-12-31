@@ -7,6 +7,11 @@
 //
 
 import AVFoundation
+import Defaults
+
+extension Defaults.Keys {
+    static let speechRate = Key<Double>("speechRate", default: 1)
+}
 
 // MARK: - Pronunciation
 
@@ -15,10 +20,15 @@ struct Pronunciation {
     let language: TranslationLanguage
     let accent: String?
 
+    // Snapshot once so a pending download, fallback or later sentence keeps the same rate.
+    let rate = Float(min(max(Defaults[.speechRate], 0.6), 1.6))
+
+    var rateLabel: String { String(format: "%.1fx", rate) }
+
     var logDescription: String {
         var description = language.rawValue
         if language == .english, let accent { description += " (\(accent))" }
-        return description + Self.logSnippet(text)
+        return "\(description) | \(rateLabel)" + Self.logSnippet(text)
     }
 
     static func logSnippet(_ text: String) -> String {

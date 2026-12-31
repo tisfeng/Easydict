@@ -134,10 +134,9 @@ struct WindowDisplaySheet: View {
     @Default(.showQuickActionButton) private var showQuickActionButton
 }
 
-// MARK: - LanguageAndSpeechSheet
+// MARK: - LanguageDetectionSheet
 
-/// Settings for language detection and text-to-speech playback.
-struct LanguageAndSpeechSheet: View {
+struct LanguageDetectionSheet: View {
     // MARK: Internal
 
     var body: some View {
@@ -174,6 +173,69 @@ struct LanguageAndSpeechSheet: View {
             } header: {
                 Text("setting.general.query_language.header")
             }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: Private
+
+    @Default(.languageDetectOptimize) private var languageDetectOptimize
+    @Default(.minClassicalChineseTextDetectLength) private var minClassicalChineseTextDetectLength
+    @Default(.enableBetaFeature) private var enableBetaFeature
+}
+
+// MARK: - SpeechSettingsSheet
+
+struct SpeechSettingsSheet: View {
+    // MARK: Internal
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("setting.speech.rate") {
+                    Slider(value: $rate, in: 0.6 ... 1.6, step: 0.1)
+                        .frame(width: 190)
+                        .accessibilityLabel(Text("setting.speech.rate"))
+                        .accessibilityValue(Text(rateLabel))
+                    Text(rateLabel)
+                        .monospacedDigit()
+                        .frame(width: 44, alignment: .trailing)
+                    Button {
+                        Defaults.reset(.speechRate)
+                    } label: {
+                        Image(systemSymbol: .arrowCounterclockwise)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("setting.speech.rate.reset")
+                    .accessibilityLabel(Text("setting.speech.rate.reset"))
+                    .opacity(isDefaultRate ? 0 : 1)
+                    .disabled(isDefaultRate)
+                }
+
+                Picker("setting.advance.default_tts_service", selection: $defaultTTSServiceType) {
+                    ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
+                        Text(option.localizedStringResource)
+                            .tag(option)
+                    }
+                }
+
+                Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
+                    SettingRowLabel(
+                        titleKey: offlineSpeech ? "setting.speech.youdao_fallback" :
+                            "setting.advance.prefer_youdao_tts_for_english_word",
+                        subtitleKey: offlineSpeech ? nil : "setting.advance.prefer_youdao_tts_for_english_word.description"
+                    )
+                }
+
+                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
+
+                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
+                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
+                        Text(option.localizedStringResource)
+                            .tag(option)
+                    }
+                }
+            }
 
             Section {
                 Toggle(isOn: $offlineSpeech) {
@@ -205,31 +267,8 @@ struct LanguageAndSpeechSheet: View {
                     }
                     .onChange(of: lifetime) { Task { await OfflineSpeech.shared.updateLifetime() } }
                 }
-                Picker("setting.advance.default_tts_service", selection: $defaultTTSServiceType) {
-                    ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
-                        Text(option.localizedStringResource)
-                            .tag(option)
-                    }
-                }
-
-                Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
-                    SettingRowLabel(
-                        titleKey: offlineSpeech ? "setting.speech.youdao_fallback" :
-                            "setting.advance.prefer_youdao_tts_for_english_word",
-                        subtitleKey: offlineSpeech ? nil : "setting.advance.prefer_youdao_tts_for_english_word.description"
-                    )
-                }
-
-                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
-
-                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
-                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
-                        Text(option.localizedStringResource)
-                            .tag(option)
-                    }
-                }
             } header: {
-                Text("setting.translation.speech.header")
+                Text("setting.speech.offline.header")
             }
         }
         .formStyle(.grouped)
@@ -240,10 +279,7 @@ struct LanguageAndSpeechSheet: View {
 
     @State private var preview = PronunciationPlayer()
 
-    @Default(.languageDetectOptimize) private var languageDetectOptimize
-    @Default(.minClassicalChineseTextDetectLength) private var minClassicalChineseTextDetectLength
-    @Default(.enableBetaFeature) private var enableBetaFeature
-
+    @Default(.speechRate) private var rate
     @Default(.offlineSpeech) private var offlineSpeech
     @Default(.offlineVoice) private var voice
     @Default(.offlineLifetime) private var lifetime
@@ -251,6 +287,9 @@ struct LanguageAndSpeechSheet: View {
     @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
     @Default(.autoPlayAudio) private var autoPlayAudio
     @Default(.pronunciation) private var pronunciation
+
+    private var rateLabel: String { rate.formatted(.number.precision(.fractionLength(1))) + "×" }
+    private var isDefaultRate: Bool { abs(rate - 1) < 0.001 }
 }
 
 // MARK: - TranslationBehaviorSheet
