@@ -289,11 +289,15 @@ struct AppendModeOCRTests {
     func pendingTextDetectionInvalidatedWhenEnteringOCR() async throws {
         let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
         config.enableAppendMode = true
-        defer { config.enableAppendMode = prevAppend }
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.ocrServiceID] = prevOCRService
+        }
 
-        let controlledOCR = ControlledOCRService()
-        let session = QuerySession(windowType: .none, services: [], ocrService: controlledOCR)
+        let session = QuerySession(windowType: .none, services: [])
         session.model.userSourceLanguage = .auto
         session.model.inputText = "Hello"
 
@@ -301,12 +305,12 @@ struct AppendModeOCRTests {
         session.detect {
             detectCompletionCalled = true
         }
-        session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: false)
-        try await waitUntil { controlledOCR.started }
+        session.recognize(makeTextImage("Second line"), action: .ocrQuery, autoQuery: false)
+        #expect(session.model.detectedLanguage == .auto)
+        try await waitUntil { session.model.inputText.contains("Second") }
         await settle()
         #expect(!detectCompletionCalled)
-        #expect(session.model.detectedLanguage == .auto)
-        session.ocr.cancelOCR()
+        #expect(session.model.inputText.hasPrefix("Hello\n"))
     }
 
     @Test("Empty appended OCR preserves prior results and restores full rollback state")

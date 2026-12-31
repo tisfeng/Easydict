@@ -15,10 +15,10 @@ import AppKit
 final class QuerySession {
     // MARK: Lifecycle
 
-    init(windowType: QueryWindowType, services: [QueryService], ocrService: QueryService? = nil) {
+    init(windowType: QueryWindowType, services: [QueryService]) {
         self.windowType = windowType
         self.detector = LanguageDetector(model: model)
-        self.ocr = OCRController(model: model, service: ocrService)
+        self.ocr = OCRController(model: model)
         self.results = QueryResults(model: model, windowType: windowType)
         // A new window can start OCR before the initial Defaults events reach the main queue.
         model.userSourceLanguage = config.fromLanguage

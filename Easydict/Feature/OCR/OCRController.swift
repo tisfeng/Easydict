@@ -15,9 +15,8 @@ import Foundation
 final class OCRController {
     // MARK: Lifecycle
 
-    init(model: QueryModel, service: QueryService? = nil) {
+    init(model: QueryModel) {
         self.queryModel = model
-        self.injectedOCRService = service
     }
 
     deinit {
@@ -68,9 +67,6 @@ final class OCRController {
 
     /// The OCR service used for text recognition (defaults to AppleService).
     var ocrService: QueryService {
-        if let injectedOCRService {
-            return injectedOCRService
-        }
         let identifier = Defaults[.ocrServiceID]
         if let service = Self.selectedOCRService(identifier) {
             return service
@@ -255,7 +251,6 @@ final class OCRController {
 
     // MARK: - Private Properties
 
-    private let injectedOCRService: QueryService?
     private var latestOCRRequestID: UUID?
     private var ocrTask: Task<(), Never>?
     private var ocrConfigObserver: NSObjectProtocol?

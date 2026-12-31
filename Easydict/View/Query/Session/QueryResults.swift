@@ -25,9 +25,6 @@ final class QueryResults {
     var onRefresh: ((ResultRowState, ResultGrowth) -> ())?
     var onReload: (() -> ())?
     var configureRow: ((ResultRowState) -> ())?
-    var serviceProvider: (String, QueryWindowType) -> QueryService? = {
-        ServiceStore.shared.service($0, windowType: $1)
-    }
 
     var services: [QueryService] { rows.map(\.service) }
 
@@ -54,7 +51,7 @@ final class QueryResults {
             onRefresh?(old, .none)
             return
         }
-        guard let service = serviceProvider(identifier, windowType) else { return }
+        guard let service = storage.service(identifier, windowType: windowType) else { return }
         model.stopServiceRequest(identifier)
         retire(old)
         let row = makeRow(service, onlyService: rows.count == 1)
@@ -165,6 +162,7 @@ final class QueryResults {
     private var historyID: UUID?
     private let model: QueryModel
     private let windowType: QueryWindowType
+    private let storage = ServiceStore.shared
     private let config = AppConfiguration.shared
 
     private func makeRow(_ service: QueryService, onlyService: Bool) -> ResultRowState {
