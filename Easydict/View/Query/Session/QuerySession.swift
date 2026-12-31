@@ -150,6 +150,16 @@ final class QuerySession {
         if isNewInvokeQuery { model.isReplacementInvalidated = false }
         onInput?(.none)
         results.reset()
+        if !staleServiceUpdateIDs.isEmpty {
+            let staleEnabled = results.rows
+                .filter { $0.service.enabledQuery }
+                .map { $0.service.serviceTypeWithUniqueIdentifier() }
+                .filter { staleServiceUpdateIDs.contains($0) && !forcedServiceIDs.contains($0) }
+            for id in staleEnabled {
+                staleServiceUpdateIDs.remove(id)
+                results.update(id, autoQuery: true, startQuery: false)
+            }
+        }
         let explicitRows = (forcedServiceIDs.isEmpty && deferredExpansionIDs.isEmpty)
             ? []
             : prepareExplicitRows(serviceUpdates: forcedServiceIDs, expansionIDs: deferredExpansionIDs)
@@ -333,6 +343,7 @@ final class QuerySession {
         if let pendingAppendSnapshot {
             restoreOCRAppendState(from: pendingAppendSnapshot, resumeInterruptedCombined: false)
         }
+        staleServiceUpdateIDs.removeAll()
         results.install(services)
         if autoQuery, model.canQueryText {
             onReset?(false)
@@ -369,6 +380,7 @@ final class QuerySession {
     private var ocrRequestToken: UInt64 = 0
     private var deferredExpansionRows: [ObjectIdentifier] = []
     private var deferredServiceUpdates: [String] = []
+    private var staleServiceUpdateIDs: Set<String> = []
 
     private var hasAppendOCRPrefix: Bool {
         !(ocrPrefixText?.trim().isEmpty ?? true)
@@ -537,9 +549,11 @@ extension QuerySession {
             if !deferredServiceUpdates.contains(identifier) {
                 deferredServiceUpdates.append(identifier)
             }
+            staleServiceUpdateIDs.insert(identifier)
             results.update(identifier, autoQuery: false)
             return
         }
+        if autoQuery { staleServiceUpdateIDs.remove(identifier) }
         results.update(identifier, autoQuery: autoQuery)
     }
 
@@ -553,8 +567,16 @@ extension QuerySession {
         }
         row.onRetry = { [weak self, weak row] in
             guard let self, let row, !isOCROwningModel, results.contains(row) else { return }
-            if row.result.combinedOCRRetryRequiresImage, let image = model.ocrImage,
-               row.result.queryText == model.queryText {
+            let serviceID = row.service.serviceTypeWithUniqueIdentifier()
+            if staleServiceUpdateIDs.remove(serviceID) != nil {
+                let prepared = prepareExplicitRows(serviceUpdates: [serviceID], expansionIDs: [])
+                guard !prepared.isEmpty else { return }
+                afterDetection { [weak self] in
+                    guard let self, !isOCROwningModel else { return }
+                    startExplicitRows(prepared)
+                }
+            } else if row.result.combinedOCRRetryRequiresImage, let image = model.ocrImage,
+                      row.result.queryText == model.queryText {
                 row.service.enabledQuery = true
                 recognize(image, action: model.actionType, autoQuery: true)
             } else {
@@ -587,11 +609,23 @@ extension QuerySession {
         let resumedIDs = Set(rowsToResume.map { ObjectIdentifier($0) })
         let expansionIDs = Set(deferredExpansions)
         var startedExpansions: [(ResultRowState, UInt)] = []
-        for row in results.rows where expansionIDs.contains(ObjectIdentifier(row))
+        let currentRows = results.rows
+        for row in currentRows where expansionIDs.contains(ObjectIdentifier(row))
             && !resumedIDs.contains(ObjectIdentifier(row))
             && row.isExpanded && row.service.enabledQuery
             && !row.result.isCombinedOCRInProgress {
-            if results.prepareExpansion(row) {
+            let serviceID = row.service.serviceTypeWithUniqueIdentifier()
+            if staleServiceUpdateIDs.remove(serviceID) != nil {
+                results.update(serviceID, autoQuery: true, startQuery: false)
+                if model.canQueryText,
+                   let updatedRow = results.rows
+                       .first(where: { $0.service.serviceTypeWithUniqueIdentifier() == serviceID }) {
+                    updatedRow.expandManually()
+                    updatedRow.service.enabledQuery = true
+                    results.onRefresh?(updatedRow, .none)
+                    startedExpansions.append((updatedRow, updatedRow.result.revision))
+                }
+            } else if results.prepareExpansion(row) {
                 row.expandManually()
                 results.onRefresh?(row, .none)
                 startedExpansions.append((row, row.result.revision))
@@ -619,6 +653,7 @@ extension QuerySession {
         -> [(ResultRowState, UInt)] {
         var prepared: [(ResultRowState, UInt)] = []
         for id in serviceUpdates where id != excludedService?.serviceTypeWithUniqueIdentifier() {
+            staleServiceUpdateIDs.remove(id)
             results.update(id, autoQuery: true, startQuery: false)
             if model.canQueryText,
                let row = results.rows.first(where: { $0.service.serviceTypeWithUniqueIdentifier() == id }) {
@@ -660,16 +695,30 @@ extension QuerySession {
         guard results.contains(row) else { return }
         row.service.enabledQuery = row.isExpanded
         let rowID = ObjectIdentifier(row)
+        let serviceID = row.service.serviceTypeWithUniqueIdentifier()
         if !row.isExpanded {
-            let serviceID = row.service.serviceTypeWithUniqueIdentifier()
             deferredServiceUpdates.removeAll { $0 == serviceID }
         }
         if isOCROwningModel {
             if row.isExpanded {
                 if !deferredExpansionRows.contains(rowID) { deferredExpansionRows.append(rowID) }
+                if staleServiceUpdateIDs.contains(serviceID), !deferredServiceUpdates.contains(serviceID) {
+                    deferredServiceUpdates.append(serviceID)
+                }
             } else {
                 deferredExpansionRows.removeAll { $0 == rowID }
             }
+        }
+        if row.isExpanded, !isOCROwningModel, !row.result.isCombinedOCRInProgress,
+           staleServiceUpdateIDs.remove(serviceID) != nil {
+            let prepared = prepareExplicitRows(serviceUpdates: [serviceID], expansionIDs: [])
+            onToggle?()
+            guard !prepared.isEmpty else { return }
+            afterDetection { [weak self] in
+                guard let self, !isOCROwningModel else { return }
+                startExplicitRows(prepared)
+            }
+            return
         }
         let needsQuery = row.isExpanded && !isOCROwningModel
             && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)

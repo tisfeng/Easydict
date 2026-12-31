@@ -684,6 +684,39 @@ extension AppendModeOCRTests {
             #expect(translator.recordedRequests[2].text == "First edited\nSecond edited")
         }
     }
+
+    @Test("Reopening a collapsed row after model change during OCR reloads the current service")
+    func reopeningRowAfterModelChangeReloadsCurrentService() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-model-reopen-\(UUID().uuidString)"
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.start("Hello", action: .inputQuery)
+            try await waitForCondition(iterations: 3000) { original.recordedRequests.count == 1 }
+            #expect(originalRow.isExpanded)
+
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: false)
+            session.updateService(serviceID, autoQuery: true)
+            originalRow.toggle()
+            #expect(!originalRow.isExpanded)
+            originalRow.toggle()
+            #expect(originalRow.isExpanded)
+            #expect(session.results.rows.first === originalRow)
+
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText.contains("Second")
+            }
+            let replacedRow = try #require(session.results.rows.first)
+            #expect(replacedRow.service is CustomOpenAIService)
+            #expect(replacedRow.isExpanded)
+            #expect(replacedRow.result.queryText.hasPrefix("Hello\n"))
+            #expect(original.recordedRequests.count == 1)
+        }
+    }
 }
 
 @MainActor
