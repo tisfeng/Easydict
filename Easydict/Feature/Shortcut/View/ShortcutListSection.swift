@@ -80,9 +80,13 @@ struct KeyHolderRowView: View {
         HStack {
             Text(action.title)
             Spacer()
-            KeyHolderWrapper(shortcutType: action, shortcutConflict: $shortcutConflict)
-                .frame(width: 150, height: 28)
-                .borderedCard()
+            KeyHolderWrapper(
+                shortcutType: action,
+                shortcutConflict: $shortcutConflict,
+                accessibilityLabel: action.title
+            )
+            .frame(width: 150, height: 28)
+            .borderedCard()
         }
     }
 }

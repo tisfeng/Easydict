@@ -205,7 +205,7 @@ private struct DictionaryRow<Reorder: Gesture>: View {
                 get: { record.enabled },
                 set: { manager.setEnabled($0, for: record) }
             )) {
-                EmptyView()
+                Text(verbatim: record.title)
             }
             .toggleStyle(.switch)
             .controlSize(.small)

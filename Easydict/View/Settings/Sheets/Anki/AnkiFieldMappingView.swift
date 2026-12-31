@@ -27,13 +27,11 @@ struct AnkiFieldMappingView: View {
     private func mappingControl(_ mapping: Binding<AnkiFieldMapping>) -> some View {
         let mappingID = mapping.wrappedValue.id
         return HStack(spacing: 10) {
-            Picker(selection: mapping.ankiField) {
+            Picker("setting.advance.anki_field", selection: mapping.ankiField) {
                 ForEach(mappingConfig.options(including: mapping.wrappedValue.ankiField), id: \.self) { field in
                     Text(verbatim: field)
                         .tag(field)
                 }
-            } label: {
-                EmptyView()
             }
             .labelsHidden()
             .frame(width: 132)
@@ -44,6 +42,7 @@ struct AnkiFieldMappingView: View {
 
             TextEditorWithPlaceholder(
                 text: mapping.template,
+                label: "setting.advance.anki_field_template",
                 placeholder: "setting.advance.anki_template_placeholder",
                 font: .body,
                 lineSpacing: 3
@@ -56,7 +55,7 @@ struct AnkiFieldMappingView: View {
                     .stroke(Color(NSColor.separatorColor), lineWidth: 1)
             )
 
-            Menu {
+            SettingsIconMenu("setting.advance.anki_insert_variable", systemSymbol: .plus) {
                 ForEach(AnkiVariable.allCases) { field in
                     Button {
                         guard let index = mappings.firstIndex(where: { $0.id == mappingID }) else { return }
@@ -68,20 +67,14 @@ struct AnkiFieldMappingView: View {
                         }
                     }
                 }
-            } label: {
-                Image(systemSymbol: .plus)
             }
             .buttonStyle(.borderless)
-            .help(Text("setting.advance.anki_insert_variable"))
 
-            Button {
+            SettingsIconButton("setting.advance.anki_remove_mapping", systemSymbol: .minusCircle) {
                 removeMapping(id: mappingID)
-            } label: {
-                Image(systemSymbol: .minusCircle)
             }
             .buttonStyle(.borderless)
             .disabled(mappings.count <= 1)
-            .help(Text("setting.advance.anki_remove_mapping"))
         }
     }
 

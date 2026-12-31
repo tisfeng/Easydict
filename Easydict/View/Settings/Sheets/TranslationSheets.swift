@@ -154,11 +154,11 @@ struct LanguageAndSpeechSheet: View {
 
                 LabeledContent("setting.advance.min_classical_chinese_text_detect_length") {
                     TextField(
+                        "setting.advance.min_classical_chinese_text_detect_length",
                         text: $minClassicalChineseTextDetectLength,
                         prompt: Text(verbatim: "\(AppConstants.minClassicalChineseLength)")
-                    ) {
-                        EmptyView()
-                    }
+                    )
+                    .labelsHidden()
                     .frame(width: 100)
                     .fixedSize(horizontal: true, vertical: false)
                     .onChange(of: minClassicalChineseTextDetectLength) { _, newValue in

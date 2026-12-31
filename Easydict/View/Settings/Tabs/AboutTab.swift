@@ -68,17 +68,17 @@ struct AboutTab: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        Button {
+                        SettingsIconButton(
+                            "setting.about.copy_version",
+                            systemSymbol: didCopyVersion ? .checkmark : .docOnDoc
+                        ) {
                             copyVersionInformation()
-                        } label: {
-                            Image(systemSymbol: didCopyVersion ? .checkmark : .docOnDoc)
-                                .font(.system(size: 12))
-                                .foregroundStyle(didCopyVersion ? .green : .secondary)
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
                         }
+                        .font(.system(size: 12))
+                        .foregroundStyle(didCopyVersion ? .green : .secondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                         .buttonStyle(.plain)
-                        .help("setting.about.copy_version")
                     }
                     .frame(minHeight: 20)
 

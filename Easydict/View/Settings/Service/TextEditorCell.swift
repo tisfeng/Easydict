@@ -56,7 +56,7 @@ struct TextEditorCell: View {
     // MARK: Private
 
     private var textEditor: some View {
-        TextEditorWithPlaceholder(text: $value, placeholder: placeholder, alignment: alignment)
+        TextEditorWithPlaceholder(text: $value, label: titleKey, placeholder: placeholder, alignment: alignment)
             .padding(.horizontal, 3)
             .padding(.vertical, 5)
             .font(.body)
@@ -89,12 +89,14 @@ struct TextEditorWithPlaceholder: View {
 
     init(
         text: Binding<String>,
+        label: LocalizedStringKey,
         placeholder: LocalizedStringKey? = nil,
         alignment: TextAlignment = .leading,
         font: Font = .body,
         lineSpacing: CGFloat = 3
     ) {
         self._text = text
+        self.label = label
         self.placeholder = placeholder
         self.alignment = alignment
         self.font = font
@@ -107,6 +109,7 @@ struct TextEditorWithPlaceholder: View {
 
     @Binding var text: String
 
+    let label: LocalizedStringKey
     let placeholder: LocalizedStringKey?
     let alignment: TextAlignment
     let font: Font
@@ -115,10 +118,12 @@ struct TextEditorWithPlaceholder: View {
     var body: some View {
         ZStack(alignment: placeholderAlignment) {
             placeholderView
+                .accessibilityHidden(true)
             TextEditor(text: $text)
                 .font(font)
                 .lineSpacing(lineSpacing)
                 .multilineTextAlignment(textAlignment)
+                .accessibilityLabel(label)
         }
         .onAppear(perform: updateAlignments)
         .onChange(of: text) { updateAlignments() }

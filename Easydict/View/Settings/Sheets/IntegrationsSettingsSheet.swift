@@ -24,14 +24,13 @@ struct IntegrationsSettingsSheet: View {
                 Toggle("setting.advance.enable_http_server", isOn: $enableHTTPServer)
 
                 LabeledContent {
-                    TextField(text: $httpPort, prompt: Text(verbatim: "8080")) {
-                        EmptyView()
-                    }
-                    .frame(width: 100)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .onChange(of: httpPort) { _, newValue in
-                        httpPort = newValue.filter { $0.isNumber }
-                    }
+                    TextField("setting.advance.http_port", text: $httpPort, prompt: Text(verbatim: "8080"))
+                        .labelsHidden()
+                        .frame(width: 100)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .onChange(of: httpPort) { _, newValue in
+                            httpPort = newValue.filter { $0.isNumber }
+                        }
                 } label: {
                     SettingRowLabel(
                         titleKey: "setting.advance.http_port",
@@ -87,22 +86,23 @@ struct IntegrationsSettingsSheet: View {
                                 .truncationMode(.middle)
                                 .help(directoryURL.path)
 
-                            Button(action: openVocabularyDirectory) {
-                                Image(systemSymbol: .folder)
-                            }
-                            .help("setting.advance.vocabulary_notebook_directory_open")
+                            SettingsIconButton(
+                                "setting.advance.vocabulary_notebook_directory_open",
+                                systemSymbol: .folder,
+                                action: openVocabularyDirectory
+                            )
 
                             Button("setting.advance.vocabulary_notebook_choose_directory") {
                                 chooseVocabularyNotebookDirectory()
                             }
 
                             if !vocabularyNotebookDirectory.isEmpty {
-                                Button {
+                                SettingsIconButton(
+                                    "setting.advance.vocabulary_notebook_directory_reset",
+                                    systemSymbol: .arrowCounterclockwise
+                                ) {
                                     vocabularyNotebookDirectory = ""
-                                } label: {
-                                    Image(systemSymbol: .arrowCounterclockwise)
                                 }
-                                .help("setting.advance.vocabulary_notebook_directory_reset")
                             }
                         }
                     }

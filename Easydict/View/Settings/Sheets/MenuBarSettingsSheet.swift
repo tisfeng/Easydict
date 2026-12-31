@@ -37,7 +37,7 @@ struct MenuBarSettingsSheet: View {
                 Picker("setting.general.menu_bar.change_icon", selection: $selectedMenuBarIcon) {
                     ForEach(MenuBarIconType.allCases) { option in
                         Label {
-                            EmptyView()
+                            Text(option.titleKey)
                         } icon: {
                             Image(option.rawValue)
                                 .renderingMode(.template)

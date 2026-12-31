@@ -17,8 +17,13 @@ import SwiftUI
 struct KeyHolderWrapper: NSViewRepresentable {
     // MARK: Lifecycle
 
-    init(shortcutType: ShortcutAction, shortcutConflict: Binding<ShortcutConflict?>) {
+    init(
+        shortcutType: ShortcutAction,
+        shortcutConflict: Binding<ShortcutConflict?>,
+        accessibilityLabel: LocalizedStringResource? = nil
+    ) {
         self.type = shortcutType
+        self.accessibilityLabel = accessibilityLabel ?? shortcutType.title
         _shortcutConflict = shortcutConflict
     }
 
@@ -30,22 +35,34 @@ struct KeyHolderWrapper: NSViewRepresentable {
         .init(shortcutType: type, shortcutConflict: $shortcutConflict)
     }
 
-    func makeNSView(context: Context) -> some NSView {
+    func makeNSView(context: Context) -> RecordView {
         let recordView = RecordView(frame: CGRect.zero)
         recordView.delegate = context.coordinator
         recordView.layer?.cornerRadius = 6.0
         recordView.layer?.masksToBounds = true
         recordView.clearButtonMode = .whenRecorded
 
+        updateAccessibilityLabel(on: recordView)
         context.coordinator.restoreKeyCombo(recordView)
         return recordView
     }
 
-    func updateNSView(_ nsView: NSViewType, context: Context) {}
+    func updateNSView(_ nsView: RecordView, context: Context) {
+        updateAccessibilityLabel(on: nsView)
+    }
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
+
     private var type: ShortcutAction
+    private let accessibilityLabel: LocalizedStringResource
+
+    private func updateAccessibilityLabel(on recordView: RecordView) {
+        var resource = accessibilityLabel
+        resource.locale = locale
+        recordView.setAccessibilityLabel(String(localized: resource))
+    }
 }
 
 // MARK: KeyHolderWrapper.Coordinator

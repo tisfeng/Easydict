@@ -171,13 +171,10 @@ private struct CommonLanguagesSheet: View {
                             .foregroundStyle(.secondary)
                         label(language)
                         Spacer()
-                        Button {
+                        SettingsIconButton("language.common.remove", systemSymbol: .minusCircle) {
                             customLanguages = languages.filter { $0 != language }
-                        } label: {
-                            Image(systemSymbol: .minusCircle)
                         }
                         .buttonStyle(.borderless)
-                        .help("language.common.remove")
                     }
                     .contentShape(Rectangle())
                 }

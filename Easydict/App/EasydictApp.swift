@@ -187,4 +187,13 @@ enum MenuBarIconType: String, CaseIterable, Defaults.Serializable, Identifiable 
     // MARK: Internal
 
     var id: Self { self }
+
+    var titleKey: LocalizedStringKey {
+        switch self {
+        case .square:
+            "setting.general.menu_bar.icon.square"
+        case .rounded:
+            "setting.general.menu_bar.icon.rounded"
+        }
+    }
 }

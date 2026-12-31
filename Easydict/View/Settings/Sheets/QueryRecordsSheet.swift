@@ -20,12 +20,11 @@ struct QueryRecordsSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Picker(selection: $selectedSection) {
+            Picker("setting.general.query_records", selection: $selectedSection) {
                 Text("history.tab").tag(FavoritesSection.history)
                 Text("favorites.tab").tag(FavoritesSection.favorites)
-            } label: {
-                EmptyView()
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.top)

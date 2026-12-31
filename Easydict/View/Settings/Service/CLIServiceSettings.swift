@@ -235,19 +235,15 @@ private struct CLIModelConfigurationRows: View {
                 }
                 .labelsHidden()
 
-                Button {
+                SettingsIconButton(
+                    "service.cli.catalog.refresh",
+                    systemSymbol: .arrowClockwise,
+                    isLoading: catalogStore.isRefreshing
+                ) {
                     Task { await catalogStore.refresh() }
-                } label: {
-                    if catalogStore.isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemSymbol: .arrowClockwise)
-                    }
                 }
                 .buttonStyle(.borderless)
                 .disabled(catalogStore.isRefreshing)
-                .help("service.cli.catalog.refresh")
             }
         }
         .task {

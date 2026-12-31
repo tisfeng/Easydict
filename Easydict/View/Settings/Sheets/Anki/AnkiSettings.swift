@@ -76,9 +76,12 @@ extension AnkiSettings {
 
     private var endpointRow: some View {
         LabeledContent {
-            TextField(text: $ankiConnectEndpoint, prompt: Text(verbatim: "http://127.0.0.1:8765")) {
-                EmptyView()
-            }
+            TextField(
+                "setting.advance.anki_endpoint",
+                text: $ankiConnectEndpoint,
+                prompt: Text(verbatim: "http://127.0.0.1:8765")
+            )
+            .labelsHidden()
             .frame(width: 260)
             .fixedSize(horizontal: true, vertical: false)
         } label: {
@@ -117,18 +120,14 @@ extension AnkiSettings {
                 }
                 .buttonStyle(.borderless)
 
-                Button {
+                SettingsIconButton(
+                    "setting.advance.anki_fetch_fields",
+                    systemSymbol: .arrowClockwise,
+                    isLoading: isFetchingFields
+                ) {
                     fetchFields()
-                } label: {
-                    if isFetchingFields {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemSymbol: .arrowClockwise)
-                    }
                 }
                 .disabled(isFetchingFields)
-                .help(Text("setting.advance.anki_fetch_fields"))
             }
 
             AnkiFieldMappingView(mappings: $mappings, mappingConfig: mappingConfig)
@@ -165,23 +164,20 @@ extension AnkiSettings {
 
     private var previewControls: some View {
         HStack(spacing: 8) {
-            Picker(selection: $previewServiceID) {
+            Picker("setting.advance.anki_preview_service", selection: $previewServiceID) {
                 ForEach(previewServiceTypes, id: \.rawValue) { serviceType in
                     Text(verbatim: previewServiceName(serviceType))
                         .tag(serviceType.rawValue)
                 }
-            } label: {
-                EmptyView()
             }
             .labelsHidden()
             .frame(width: 152)
 
             TextField(
+                "setting.advance.anki_preview_word_prompt",
                 text: $previewTextInput,
                 prompt: Text("setting.advance.anki_preview_word_prompt")
-            ) {
-                EmptyView()
-            }
+            )
             .labelsHidden()
             .frame(minWidth: 120, maxWidth: 180)
             .textFieldStyle(.roundedBorder)

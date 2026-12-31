@@ -37,16 +37,21 @@ struct SecureTextField: View {
                     .lineLimit(lineLimit)
                     .focused($focus, equals: .secure)
                     .opacity(showText ? 0 : 1)
+                    .allowsHitTesting(!showText)
+                    .accessibilityHidden(showText)
                 TextField(title, text: $text, prompt: Text(verbatim: placeholder))
                     .lineLimit(lineLimit)
                     .focused($focus, equals: .text)
                     .opacity(showText || (text.isEmpty) ? 1 : 0)
+                    .allowsHitTesting(showText)
+                    .accessibilityHidden(!showText)
             }
 
-            Button(action: {
+            SettingsIconButton(
+                showText ? "setting.service.hide_password" : "setting.service.show_password",
+                systemSymbol: showText ? .eyeSlashFill : .eyeFill
+            ) {
                 showText.toggle()
-            }) {
-                Image(systemSymbol: showText ? .eyeSlashFill : .eyeFill)
             }
         }
         .onChange(of: focus) { _, newValue in

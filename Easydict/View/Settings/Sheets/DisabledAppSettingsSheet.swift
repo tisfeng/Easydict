@@ -158,13 +158,13 @@ private struct ListToolbar: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 0) {
-                ListButton(symbol: .plus) {
+                ListButton(titleKey: "setting.selection.disabled_apps.add", symbol: .plus) {
                     disabledAppViewModel.isImporting.toggle()
                 }
                 .disabled(false)
                 Divider()
                     .padding(.vertical, 1)
-                ListButton(symbol: .minus) {
+                ListButton(titleKey: "setting.selection.disabled_apps.remove", symbol: .minus) {
                     disabledAppViewModel.removeDisabledApp()
                 }
                 .disabled(disabledAppViewModel.selectedAppModels.isEmpty)
@@ -186,23 +186,17 @@ private struct ListToolbar: View {
 private struct ListButton: View {
     // MARK: Internal
 
+    var titleKey: LocalizedStringKey
     var symbol: SFSymbol
     var action: () -> ()
 
     var body: some View {
-        Button(action: {
-            action()
-        }) {
-            Image(systemSymbol: symbol)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 10, height: 10)
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
-                .foregroundStyle(isEnabled ? Color(.secondaryLabelColor) : Color(.tertiaryLabelColor))
-                .font(.system(size: 14, weight: .semibold))
-        }
-        .buttonStyle(BorderlessButtonStyle())
+        SettingsIconButton(titleKey, systemSymbol: symbol, action: action)
+            .font(.system(size: 11, weight: .semibold))
+            .frame(width: 26, height: 22)
+            .contentShape(Rectangle())
+            .foregroundStyle(isEnabled ? Color(.secondaryLabelColor) : Color(.tertiaryLabelColor))
+            .buttonStyle(.borderless)
     }
 
     // MARK: Private
