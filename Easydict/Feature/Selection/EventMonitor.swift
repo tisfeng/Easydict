@@ -55,7 +55,6 @@ final class EventMonitor {
     var triggerType: SelectionTrigger = []
 
     var frontmostApplication: NSRunningApplication?
-    var startPoint: CGPoint = .zero
     var endPoint: CGPoint = .zero
 
     var isSelectedTextEditable: Bool = false
@@ -194,6 +193,7 @@ final class EventMonitor {
     private let autoSelection = AutoSelection()
     private var selectionEventScope: EventScope?
     private var dragStartWindowOwnerPID: pid_t?
+    private var dragStartLocation: CGPoint?
     private var applicationActivationObserver: NSObjectProtocol?
 }
 
@@ -252,6 +252,7 @@ extension EventMonitor {
         case .leftMouseDown:
             autoSelection.invalidate()
             selectionEventScope = scope
+            dragStartLocation = event.cgEvent?.location
             dragStartWindowOwnerPID = scope == .global && isAutoSelectTextMonitoringEnabled
                 ? windowOwnerPID(at: mouseLocation)
                 : nil
@@ -281,7 +282,10 @@ extension EventMonitor {
     }
 
     private func handleLeftMouseUp(at mouseLocation: CGPoint) {
-        defer { dragStartWindowOwnerPID = nil }
+        defer {
+            dragStartWindowOwnerPID = nil
+            dragStartLocation = nil
+        }
         onPointerLocation?(mouseLocation)
         endPoint = mouseLocation
         if triggerEvaluator.checkIfLeftMouseDragged() {
@@ -295,7 +299,7 @@ extension EventMonitor {
                 forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
             )
             if frontmostTriggerType.contains(triggerType) {
-                autoGetSelectedText()
+                autoGetSelectedText(wordClick: wordClick)
             }
         }
     }
@@ -397,7 +401,6 @@ extension EventMonitor {
     }
 
     private func handleLeftMouseDown(_ event: NSEvent, mouseLocation: CGPoint) {
-        startPoint = mouseLocation
         onPointerLocation?(mouseLocation)
         dismissWindowsIfMouseLocationOutsideFloatingWindow(mouseLocation)
 
@@ -420,7 +423,7 @@ extension EventMonitor {
         if event.clickCount == 2 {
             triggerType = .doubleClick
             if frontmostTriggerType.contains(triggerType) {
-                scheduleSelection(0.2)
+                scheduleSelection(0.2, wordClick: wordClick)
             }
         } else if event.clickCount == 3 {
             triggerType = .tripleClick
@@ -474,13 +477,20 @@ extension EventMonitor {
         return window[kCGWindowOwnerPID as String] as? pid_t
     }
 
+    private var wordClick: WordClick? {
+        guard let app = frontmostApplication, app.bundleIdentifier == AppBundleIDs.microsoftWord,
+              dragStartWindowOwnerPID == app.processIdentifier, let dragStartLocation else { return nil }
+        return WordClick(pid: app.processIdentifier, point: dragStartLocation)
+    }
+
     /// Reads the current selection and updates the auto-query pop button state.
-    private func autoGetSelectedText() {
+    private func autoGetSelectedText(wordClick: WordClick?) {
         guard enabledAutoSelectText() else { return }
         guard let scope = selectionEventScope, allowsAutoSelection(from: scope) else { return }
         logInfo("auto get selected text")
 
-        guard systemUtility.isFocusedSelectableTextElement() else {
+        let draggedAfterDoubleClick = triggerType == .doubleClick && triggerEvaluator.checkIfLeftMouseDragged()
+        guard systemUtility.isFocusedSelectableTextElement(wordClick: draggedAfterDoubleClick ? nil : wordClick) else {
             logInfo("Focused element is not selectable text element, skip auto get selected text")
             return
         }
@@ -584,9 +594,9 @@ extension EventMonitor {
         eventTapMonitor.stop()
     }
 
-    private func scheduleSelection(_ delay: TimeInterval = 0.1) {
+    private func scheduleSelection(_ delay: TimeInterval = 0.1, wordClick: WordClick? = nil) {
         autoSelection.schedule(after: delay) { [weak self] in
-            self?.autoGetSelectedText()
+            self?.autoGetSelectedText(wordClick: wordClick)
         }
     }
 
@@ -604,4 +614,11 @@ extension EventMonitor {
     private func stopHighFrequencyEventMonitor() {
         highFrequencyEventMonitorEngine.stop()
     }
+}
+
+// MARK: - WordClick
+
+struct WordClick {
+    let pid: pid_t
+    let point: CGPoint
 }

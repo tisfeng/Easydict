@@ -43,7 +43,7 @@ extension SystemUtility {
     ///
     /// This is used to gate auto query icon display. If the focused element cannot be
     /// resolved via Accessibility APIs, an allowlist can be used to bypass the check.
-    func isFocusedSelectableTextElement() -> Bool {
+    func isFocusedSelectableTextElement(wordClick: WordClick?) -> Bool {
         do {
             guard let focusedUIElement = try frontmostAppElement?.focusedUIElement() else {
                 logInfo("No focused UI element found: \(String(describing: frontmostAppElement)), treat as selectable")
@@ -68,8 +68,15 @@ extension SystemUtility {
                 return true
             }
 
-            if bundleIDAllowListForSelectableTextCheck.contains(frontmostAppBundleID) {
+            let bundleID = frontmostAppBundleID
+            if bundleIDAllowListForSelectableTextCheck.contains(bundleID) {
                 logInfo("Frontmost app is in selectable text check allowlist, treat as selectable")
+                return true
+            }
+
+            // Word can keep a split group focused during text selection.
+            if bundleID == AppBundleIDs.microsoftWord, roleValue == kAXSplitGroupRole,
+               let wordClick, Self.wordSplitGroupContains(focusedUIElement, click: wordClick) {
                 return true
             }
 
@@ -79,6 +86,18 @@ extension SystemUtility {
             logError("Error accessing focused UI element: \(error)")
             return false
         }
+    }
+
+    /// AXPosition and the captured CGEvent location use the same top-left global display coordinates.
+    private static func wordSplitGroupContains(_ element: UIElement, click: WordClick) -> Bool {
+        guard (try? element.pid()) == click.pid,
+              let attributes = try? element.getMultipleAttributes(.position, .size),
+              let position = attributes[.position] as? CGPoint,
+              let size = attributes[.size] as? CGSize
+        else { return false }
+
+        return CGRect(origin: position, size: size).contains(click.point)
+            && NSWorkspace.shared.frontmostApplication?.processIdentifier == click.pid
     }
 
     /// Replace text in current focused text field with optional range support
