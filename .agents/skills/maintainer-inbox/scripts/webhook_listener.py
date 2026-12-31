@@ -1,4 +1,5 @@
 """Mac-side webhook consumer. All messages to Codex are fixed local text."""
+import asyncio
 import fcntl
 import hashlib
 import http.client
@@ -271,6 +272,58 @@ def handle_branches(db, config, event):
         return False
 
 
+async def queued_wakes(cli, thread):
+    """Query the same local Codex queue as the CLI without resuming the conversation."""
+    async with asyncio.timeout(5):
+        proc = await asyncio.create_subprocess_exec(cli, "app-server", stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, limit=2**20)
+
+        async def call(method, params):
+            request = dict(id=method, method=method, params=params)
+            proc.stdin.write(json.dumps(request).encode() + b"\n")
+            await proc.stdin.drain()
+            while line := await proc.stdout.readline():
+                reply = json.loads(line)
+                if reply.get("id") == method:
+                    return reply["result"]
+            raise ValueError("Codex queue unavailable")
+
+        try:
+            await call("initialize", dict(clientInfo=dict(name="inbox", version="1"),
+                                          capabilities=dict(experimentalApi=True)))
+            cursor, count = None, 0
+            while True:
+                page = await call("thread/queue/list", dict(threadId=thread, cursor=cursor, limit=20))
+                count += sum(any(part.get("text", "").startswith("收到 Easydict 自动维护事件。")
+                                 for part in item["input"]) for item in page["data"])
+                cursor = page.get("nextCursor")
+                if not cursor or count > 1:
+                    return count
+        finally:
+            proc.stdin.close()
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await asyncio.wait_for(proc.communicate(), timeout=1)
+
+
+def expand_batch(pending, rows):
+    ready = batch(rows)
+    if set(pending["ids"]) < set(ready["ids"]):
+        expanded = dict(pending, **ready)
+        if set(ready["pushes"]) - set(pending.get("pushes", [])):
+            expanded["received"] = time.time()
+        return expanded
+    return pending
+
+
+def reserve_wake(event, now):
+    return dict(event, wake=event.get("wake") or uuid4().hex,
+                attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config):
@@ -283,39 +336,56 @@ def dispatch(config):
         if not thread:
             print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
             return False
-        message = MESSAGE + " 每次分配及操作前按实时 flow status.mode 复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
+        message = MESSAGE + " 每次分配及操作前按实时 flow status.mode 复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。begin 返回 skipped 或 busy 时静默结束，不改用无 wake 领取。"
         now = time.time()
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
-            print("Event dispatch deferred: patrol already active", flush=True)
             return None
         pending = kv_get(db, "webhook")
+        if pending and pending.get("completed"):
+            return None
         recovery = kv_get(db, "recovery")
         resume = recovery and now >= recovery.get("retry", 0)
-        if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
+        if pending and pending.get("batched") and now >= pending["after"]:
             if not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
                 print("branch events handled locally", pending["numbers"], flush=True)
                 return None
             if not enabled(config):
                 return False
-            now = time.time()
-            wake = uuid4().hex
-            kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
-            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核对执行结果。"
-        elif pending and not pending.get("completed"):
+        elif pending:
             return None
         elif resume:
             message += " 本轮恢复离线任务，不传 wake。"
         elif daily_full and kv_get(db, "webhookVerified"):
             message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
-            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
             return None
         # One initial patrol indexes historical commands on upgrade.
         elif kv_get(db, "prInvitationPending") is not None and not due(db, now):
             return None
-        # Only a completed patrol clears the reservation before its retry deadline.
+        now = time.time()
+        previous = kv_get(db, "dispatchStatus") or {}
+        if now < previous.get("probeAfter", 0):
+            return None
+        try:
+            count = asyncio.run(queued_wakes(config["cli"], thread))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
+            return False
+        if count:
+            since = previous.get("since", previous.get("at", now)) if previous.get("state") in ("queued", "submitted") else now
+            kv_put(db, "dispatchStatus", dict(state="queued", count=count, since=since,
+                                              at=now, probeAfter=now + 60))
+            return None
+        if pending:
+            pending = reserve_wake(pending, now)
+            kv_put(db, "webhook", pending)
+            message += " 本轮 flow begin 须传 wake=" + pending["wake"] + "，按 patrol-and-ops.md 核对执行结果。"
+        elif daily_full:
+            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        kv_put(db, "dispatchStatus", dict(state="sending", at=now,
+                                         failures=previous.get("failures", 0)))
         if resume:
             message += " 核对 begin 返回的 recovery、numbers 与未确认写入，按 full 决定是否 scan。"
             kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
@@ -323,10 +393,20 @@ def dispatch(config):
                 kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
-    result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
-                            env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
-    print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)
-    return result.returncode == 0
+    try:
+        result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
+                                env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
+        success = result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        success = False
+    with locked() as db:
+        status = kv_get(db, "dispatchStatus") or {}
+        if status.get("at") == now:
+            status.update(state="submitted" if success else "failed",
+                          failures=0 if success else status["failures"] + 1)
+            kv_put(db, "dispatchStatus", status)
+    print("queue submitted" if success else "queue failed", flush=True)
+    return success
 
 
 def acknowledge(config, ids):
@@ -408,6 +488,12 @@ def tick(config, boot):
         with locked() as db:
             if enabled(config):
                 note_arrivals(db, rows)
+                if (pending and pending.get("batched") and not patrol_active(db)
+                        and kv_get(db, "webhook") == pending):
+                    # Only expand an unclaimed page. Never drop deliveries or move the retry deadline.
+                    expanded = expand_batch(pending, rows)
+                    if expanded != pending:
+                        kv_put(db, "webhook", expanded)
     if pending and (pending.get("batched") or time.time() < pending["after"]):
         time.sleep(5)
         return

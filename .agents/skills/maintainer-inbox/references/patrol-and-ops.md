@@ -17,6 +17,7 @@
 以本次执行时的上海时间为准。跨时段后重新读取 `flow status.mode`，不沿用唤醒消息中的旧模式。每轮依照[自动任务分配与回收](tasks-and-verification.md#自动任务分配与回收)及时补位，切回静默时停止新的前台操作并安全释放桌面。
 
 1. **领取与同步**：
+   - 先检查 begin 结果。返回 `skipped: staleWake` 或 `busy` 时静默结束，不去掉 wake 重试，不重置占用，不发送第二条唤醒。以领取时的 numbers 为准，已领取的批次不扩大，期间新增的事件在下一批处理。
    - 运行 `flow` `{"op":"begin","fullAfter":7200}`（附监听器传入的 `wake`；需完整扫描加 `full:true`）。若前轮异常卡死，确认无活跃进程后可用 `{"op":"reset"}` 释放锁。
    - 读取 `flow status`，恢复在途任务、`creditPending`、`pendingMergeChecks` 与失败邮件。轻量轮按 begin 返回的全部 numbers 及待办编号执行 `sync --numbers …`。只要 full 为真就执行 `{"op":"scan","id":"本轮 id"}`，包括静默时段的后台恢复。
    - 监听器仅消化已核实的同步回调。dev 推送交巡查评估影响，按[分支同步规则](pr-workflow.md#纯分支同步)按需更新。混合事件、异常和其他待办照常处理。
@@ -126,6 +127,7 @@
 - 每日首次自动完整扫描和恢复轮核对 [GitHub 投递](https://api.github.com/repos/tisfeng/Easydict/hooks/725898304/deliveries?per_page=100)，按 guid、status_code、delivered_at 与 VPS 对账。失败且未入队的投递只提取编号，从 GitHub 获取当前事实，不重放写入。超出[投递历史窗口](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks)以完整扫描补查，无法还原的中间状态注明未知。
 - 读取 `flow status` 的 `recovery`，先核对未确认的评论、指派和其他写入。返回结果不明时保留原回执，按对应流程重新核实。合并同帖工作时保留所有投递 ID，逐条核实审查意见和维护者指令。结束时 `handled` 传本轮已同步且实际处理的完整 numbers，遗漏则不报完成。对账接口失败单独退避一小时，其他事件照常处理。
 - 晚报只读 `digest.recovery`。列出未恢复的连接、版本偏差、积压停滞、同步过期和无法确认的写入。正常恢复静默，勿将暂时等待视为丢失。
+- 监听器派发前只读查询绑定对话的 Codex 队列，已有维护消息时不再追加。未领取时合并同页新增事件，超时复用原 wake。仅匹配的成功回执允许确认。区分中继事件数、排队消息数和实际运行批次。出现 queueUnavailable、wakeStalled、repeatedWake 或 dispatchFailed 时核对队列接口、对话运行状态和最近回执，先恢复原对话，不清空中继或重放历史写入。
 - 完整报告按 `digest.dispatch` 汇总静态审查完成、等待和平均等待时间（只统计有计时记录的样本），实测完成、积压、最长可执行等待时间，以及回收的工作树、分支、估算释放空间和保留原因。普通时段有待办且连续空闲超过 30 分钟时检查调度与桌面队列。聊天只提示实质异常或需要维护者决定的情况。
 
 ## Webhook 与例行部署运维

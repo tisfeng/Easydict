@@ -241,9 +241,10 @@ def patrol(db, req):
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
-                raise ValueError("Unknown or stale webhook wake")
+                return dict(skipped="staleWake")
             needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
+        kv_put(db, "dispatchStatus", dict(state="started", at=now))
         resume = kv_get(db, "recovery") or {}
         if (policy.trigger() in ("auto", "webhook") and os.getenv("EASYDICT_MAINTENANCE") == "1"
                 and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
