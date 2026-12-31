@@ -36,12 +36,15 @@ input, steps, and expected results. Omit this section if no manual checks are ne
 ## 效果演示 / Demo
 
 <!-- 从用户实际入口展示核心功能的输入和结果。演示 CLI 时，在终端运行文档中的命令并展示真实输出。
-已有界面改动请并排展示同条件下的前后截图。新界面可附截图或录屏，可关闭的功能也请展示关闭状态。
-无可演示的行为变化时可省略本节。更新 PR 时请复核演示和人工验证步骤。
+每处可见变化都必须附脱敏实测截图。已有界面并排展示同条件下的前后截图，新界面附最终截图，录屏可作补充。
+可关闭的功能请展示开、关两种状态。设置影响查询时，同时展示设置项和同一输入下的查询窗口效果。
+没有界面变化且无可演示的行为变化时可省略本节。更新 PR 时请复核演示和人工验证步骤。
 Show real input and results through the usual user entry point. For a CLI, run the documented
-commands in a terminal and show the output. Compare existing UI side by side under the same
-conditions. For new UI, include a screenshot or recording. Show the disabled state when applicable.
-Omit this section if there is no behavior change to demonstrate. Recheck the demo and manual steps
+commands in a terminal and show the output. Include redacted screenshots from the app for every
+visible change. Show existing UI before and after side by side under the same conditions. For new
+UI, show the final result. Recordings are optional extras. Show toggles both on and off. If a setting
+affects queries, show the setting and the query window using the same input in both states.
+Omit this section only if there are no UI changes or behaviors to demonstrate. Recheck the demo and manual steps
 when updating the PR. -->
 
 ## 关联 Issue 与 PR / Related Issues & PRs
