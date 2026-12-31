@@ -11,6 +11,17 @@ import Defaults
 import SFSafeSymbols
 import SwiftUI
 
+// MARK: - IdleLifetimeOptions
+
+struct IdleLifetimeOptions: View {
+    var body: some View {
+        Text("service.cli.idle.ten_minutes").tag(CLIIdleLifetime.tenMinutes)
+        Text("service.cli.idle.hour").tag(CLIIdleLifetime.oneHour)
+        Text("service.cli.idle.six_hours").tag(CLIIdleLifetime.sixHours)
+        Text("service.cli.idle.forever").tag(CLIIdleLifetime.forever)
+    }
+}
+
 // MARK: - CLIServiceSettings
 
 /// Unified configuration view shared by all local LLM CLI translation services.
@@ -35,10 +46,7 @@ struct CLIServiceSettings: View {
             CLIModelConfigurationRows(service: service, catalogStore: service.cliCatalogStore)
                 .id(serviceID)
             Picker("service.cli.idle.title", selection: $lifetime) {
-                Text("service.cli.idle.ten_minutes").tag(CLIIdleLifetime.tenMinutes)
-                Text("service.cli.idle.hour").tag(CLIIdleLifetime.oneHour)
-                Text("service.cli.idle.six_hours").tag(CLIIdleLifetime.sixHours)
-                Text("service.cli.idle.forever").tag(CLIIdleLifetime.forever)
+                IdleLifetimeOptions()
             }
             .onChange(of: lifetime) { CLIService.updateRuntimes() }
 

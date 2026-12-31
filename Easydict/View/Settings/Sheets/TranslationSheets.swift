@@ -8,6 +8,7 @@
 
 import Defaults
 import Foundation
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - TranslationShortcutsSheet
@@ -175,6 +176,34 @@ struct LanguageAndSpeechSheet: View {
             }
 
             Section {
+                Toggle(isOn: $offlineSpeech) {
+                    SettingRowLabel(
+                        titleKey: "setting.speech.offline",
+                        subtitleKey: "setting.speech.offline.description"
+                    )
+                }
+                .onChange(of: offlineSpeech) {
+                    preview.stop()
+                    Task { await OfflineSpeech.shared.updateLifetime() }
+                }
+                if offlineSpeech {
+                    HStack {
+                        Picker("setting.speech.voice", selection: $voice) {
+                            ForEach(MiliVoice.allCases, id: \.self) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }
+                        .onChange(of: voice) { preview.stop() }
+                        Button { preview.preview() } label: {
+                            Image(systemSymbol: .speakerWave2)
+                        }
+                        .help("setting.speech.preview")
+                    }
+                    Picker("setting.speech.lifetime", selection: $lifetime) {
+                        IdleLifetimeOptions()
+                    }
+                    .onChange(of: lifetime) { Task { await OfflineSpeech.shared.updateLifetime() } }
+                }
                 Picker("setting.advance.default_tts_service", selection: $defaultTTSServiceType) {
                     ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
@@ -184,8 +213,9 @@ struct LanguageAndSpeechSheet: View {
 
                 Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
                     SettingRowLabel(
-                        titleKey: "setting.advance.prefer_youdao_tts_for_english_word",
-                        subtitleKey: "setting.advance.prefer_youdao_tts_for_english_word.description"
+                        titleKey: offlineSpeech ? "setting.speech.youdao_fallback" :
+                            "setting.advance.prefer_youdao_tts_for_english_word",
+                        subtitleKey: offlineSpeech ? nil : "setting.advance.prefer_youdao_tts_for_english_word.description"
                     )
                 }
 
@@ -202,14 +232,20 @@ struct LanguageAndSpeechSheet: View {
             }
         }
         .formStyle(.grouped)
+        .onDisappear { preview.stop() }
     }
 
     // MARK: Private
+
+    @State private var preview = PronunciationPlayer()
 
     @Default(.languageDetectOptimize) private var languageDetectOptimize
     @Default(.minClassicalChineseTextDetectLength) private var minClassicalChineseTextDetectLength
     @Default(.enableBetaFeature) private var enableBetaFeature
 
+    @Default(.offlineSpeech) private var offlineSpeech
+    @Default(.offlineVoice) private var voice
+    @Default(.offlineLifetime) private var lifetime
     @Default(.defaultTTSServiceType) private var defaultTTSServiceType
     @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
     @Default(.autoPlayAudio) private var autoPlayAudio

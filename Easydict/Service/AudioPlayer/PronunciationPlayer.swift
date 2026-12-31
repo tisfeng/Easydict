@@ -9,6 +9,7 @@
 import AppKit
 import AVFoundation
 import Combine
+import Defaults
 
 /// Owns one playback session. A new request or a stop invalidates outstanding work
 /// before a provider can finish downloading audio and start playing an old word.
@@ -60,15 +61,27 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         language: TranslationLanguage,
         accent: String?,
         audioURL: String? = nil,
-        service: QueryService?
+        service: QueryService?,
+        explicitService: Bool = false
     ) {
         let request = Pronunciation(text: text, language: language, accent: accent)
-        start(request, audioURL: audioURL, service: service, isPhonetic: false)
+        start(request, audioURL: audioURL, service: service, isPhonetic: false, explicitService: explicitService)
+    }
+
+    func preview() {
+        stop()
+        isPlaying = true
+        task = Task { [weak self] in
+            _ = await self?.playOffline("欢迎使用 Easydict，让语言不再成为交流的障碍。")
+            if !Task.isCancelled { self?.isPlaying = false }
+        }
     }
 
     func stop() {
         task?.cancel()
         task = nil
+        pcm?.stop()
+        pcm = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         synthesizer?.delegate = nil
@@ -89,6 +102,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
 
     private var task: Task<(), Never>?
     private var player: AVPlayer?
+    private var pcm: PCMPlayer?
     private var synthesizer: AVSpeechSynthesizer?
     private var subscriptions = Set<AnyCancellable>()
 
@@ -125,13 +139,44 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private func start(_ request: Pronunciation, audioURL: String?, service: QueryService?, isPhonetic: Bool) {
+    /// Once audio starts, never repeat the text through another service.
+    private func playOffline(_ text: String) async -> Bool {
+        let playback = PCMPlayer()
+        pcm = playback
+        defer {
+            playback.stop()
+            if pcm === playback { pcm = nil }
+        }
+        do {
+            try await OfflineSpeech.shared.synthesize(text, voice: Defaults[.offlineVoice]) { samples in
+                try await playback.enqueue(samples)
+            }
+            await playback.finish()
+        } catch {
+            if !Task.isCancelled { logWarn("Offline speech failed: \(error)") }
+        }
+        if playback.started, !Task.isCancelled { isPlaying = false }
+        return playback.started || Task.isCancelled
+    }
+
+    private func start(
+        _ request: Pronunciation,
+        audioURL: String?,
+        service: QueryService?,
+        isPhonetic: Bool,
+        explicitService: Bool = false
+    ) {
         guard !request.text.isEmpty else { return }
         stop()
         isPlaying = true
         let defaultType = AppConfiguration.shared.defaultTTSServiceType
         let preferYoudao = AppConfiguration.shared.preferYoudaoTTSForEnglishWord
         task = Task { [weak self] in
+            let local = !explicitService && Defaults[.offlineSpeech] &&
+                request.supportsOffline(preferBritish: AppConfiguration.shared.pronunciation == .uk)
+            let recorded = isPhonetic || audioURL?.isEmpty == false
+            if local, !recorded, await self?.playOffline(request.text) != false { return }
+            guard !Task.isCancelled else { return }
             let primary = service ?? QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue)
             if let primary, primary.serviceType() != .apple || audioURL?.isEmpty == false {
                 do {
@@ -149,6 +194,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
                     )
                 }
 
+                if local, recorded, await self?.playOffline(request.text) != false { return }
                 if primary.serviceType() != defaultType, defaultType != .apple,
                    let fallback = QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue),
                    let asset = try? await Self.resolve(

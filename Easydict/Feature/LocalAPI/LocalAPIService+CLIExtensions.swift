@@ -249,7 +249,13 @@ extension LocalAPIService {
                 player.stop()
                 Self.speakSessionID = UUID()
                 player.playingBlock = nil
-                player.play(text, language: language, accent: payload.accent, service: service)
+                player.play(
+                    text,
+                    language: language,
+                    accent: payload.accent,
+                    service: service,
+                    explicitService: service != nil
+                )
             }
             return CLIActionResult(ok: true, message: "Started playback")
         }
@@ -292,7 +298,13 @@ extension LocalAPIService {
                             finish()
                         }
                     }
-                    player.play(text, language: language, accent: payload.accent, service: service)
+                    player.play(
+                        text,
+                        language: language,
+                        accent: payload.accent,
+                        service: service,
+                        explicitService: service != nil
+                    )
                     if !player.isPlaying {
                         finish()
                     }
