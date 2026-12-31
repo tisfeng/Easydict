@@ -717,6 +717,42 @@ extension AppendModeOCRTests {
             #expect(original.recordedRequests.count == 1)
         }
     }
+
+    @Test("Cancelling appended OCR with a text query replays deferred model change for alwaysOff service")
+    func cancellingOCRReplaysDeferredModelChangeForManualOnlyService() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-cancel-manual-\(UUID().uuidString)"
+            let configService = CustomOpenAIService()
+            configService.uuid = testUUID
+            let usageKey = configService.serviceUsageStatusKey
+            Defaults[usageKey] = .alwaysOff
+            defer { Defaults.reset(usageKey) }
+
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            originalRow.service.enabledQuery = true
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            session.updateService(serviceID, autoQuery: true)
+            #expect(session.results.rows.first === originalRow)
+
+            session.edit("Edited text")
+            session.start("Edited text", action: .inputQuery)
+
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText == "Edited text"
+            }
+            let replacedRow = try #require(session.results.rows.first)
+            #expect(replacedRow.service is CustomOpenAIService)
+            #expect(replacedRow.service.serviceUsageStatus() == .alwaysOff)
+            #expect(replacedRow.isExpanded)
+            #expect(replacedRow.result.queryText == "Edited text")
+        }
+    }
 }
 
 @MainActor

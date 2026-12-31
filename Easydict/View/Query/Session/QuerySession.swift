@@ -150,19 +150,16 @@ final class QuerySession {
         if isNewInvokeQuery { model.isReplacementInvalidated = false }
         onInput?(.none)
         results.reset()
-        if !staleServiceUpdateIDs.isEmpty {
-            let staleEnabled = results.rows
-                .filter { $0.service.enabledQuery }
-                .map { $0.service.serviceTypeWithUniqueIdentifier() }
-                .filter { staleServiceUpdateIDs.contains($0) && !forcedServiceIDs.contains($0) }
-            for id in staleEnabled {
-                staleServiceUpdateIDs.remove(id)
-                results.update(id, autoQuery: true, startQuery: false)
-            }
-        }
-        let explicitRows = (forcedServiceIDs.isEmpty && deferredExpansionIDs.isEmpty)
+        let staleEnabled = staleServiceUpdateIDs.isEmpty
             ? []
-            : prepareExplicitRows(serviceUpdates: forcedServiceIDs, expansionIDs: deferredExpansionIDs)
+            : results.rows
+            .filter { $0.service.enabledQuery }
+            .map { $0.service.serviceTypeWithUniqueIdentifier() }
+            .filter { staleServiceUpdateIDs.contains($0) && !forcedServiceIDs.contains($0) }
+        let serviceUpdates = forcedServiceIDs + staleEnabled
+        let explicitRows = (serviceUpdates.isEmpty && deferredExpansionIDs.isEmpty)
+            ? []
+            : prepareExplicitRows(serviceUpdates: serviceUpdates, expansionIDs: deferredExpansionIDs)
         afterDetection { [weak self] in
             guard let self else { return }
             run()
