@@ -72,18 +72,9 @@ enum PluginCompatibility {
     }
 }
 
-// MARK: - PluginSigningAlgorithm
-
-enum PluginSigningAlgorithm: String, Codable, CaseIterable, Hashable, Sendable {
-    case hmacSHA256 = "hmac-sha256"
-    case sha256
-    case md5
-}
-
 // MARK: - PluginSecretPermissions
 
 struct PluginSecretPermissions: Codable, Equatable, Sendable {
-    var signing: [PluginSigningAlgorithm]?
     var allowDirectRead: Bool?
     var directReadReason: String?
 }
@@ -95,60 +86,34 @@ struct PluginPermissions: Codable, Equatable, Sendable {
 
     var network: Bool?
     var secrets: PluginSecretPermissions?
-    var storage: Bool?
-    var clipboard: [String]?
-    var context: [String]?
-    var ui: [String]?
-    var services: [String]?
-    var allowAllBuiltInServices = false
-    var vocabulary: [String]?
+    var services: Bool?
+
+    // Preserve narrower grants from older v1 packages without turning them into blanket access.
+    var legacyServices: [String]?
 
     var allowsNetwork: Bool { network == true }
-    var allowsStorage: Bool { storage == true }
-
-    func allowsClipboard(_ scope: String) -> Bool { (clipboard ?? []).contains(scope) }
-    func allowsUI(_ scope: String) -> Bool { (ui ?? []).contains(scope) }
-    func allowsVocabulary(_ scope: String) -> Bool { (vocabulary ?? []).contains(scope) }
 
     func allowsService(_ serviceID: String) -> Bool {
-        let trimmed = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("plugin.") else { return false }
-        if allowAllBuiltInServices { return true }
-        return (services ?? []).contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        let id = serviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !id.lowercased().hasPrefix("plugin.") else { return false }
+        return services == true || legacyServices?.contains { $0.caseInsensitiveCompare(id) == .orderedSame } == true
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(network, forKey: .network)
         try container.encodeIfPresent(secrets, forKey: .secrets)
-        try container.encodeIfPresent(storage, forKey: .storage)
-        try container.encodeIfPresent(clipboard, forKey: .clipboard)
-        try container.encodeIfPresent(context, forKey: .context)
-        try container.encodeIfPresent(ui, forKey: .ui)
-        if allowAllBuiltInServices {
-            try container.encode(true, forKey: .services)
+        if let legacyServices {
+            try container.encode(legacyServices, forKey: .services)
         } else {
             try container.encodeIfPresent(services, forKey: .services)
         }
-        try container.encodeIfPresent(vocabulary, forKey: .vocabulary)
     }
 
     // MARK: Private
 
     private enum CodingKeys: String, CodingKey {
-        case network, secrets, storage, clipboard, context, ui, services, vocabulary
-    }
-
-    private static func decodeScopesOrBool(
-        from container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys,
-        trueScopes: [String]
-    ) throws
-        -> [String]? {
-        if let boolValue = try? container.decodeIfPresent(Bool.self, forKey: key) {
-            return boolValue ? trueScopes : nil
-        }
-        return try container.decodeIfPresent([String].self, forKey: key)
+        case network, secrets, services
     }
 }
 
@@ -157,21 +122,10 @@ extension PluginPermissions {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.network = try container.decodeIfPresent(Bool.self, forKey: .network)
         self.secrets = try container.decodeIfPresent(PluginSecretPermissions.self, forKey: .secrets)
-        self.storage = try container.decodeIfPresent(Bool.self, forKey: .storage)
-        self.clipboard = try Self.decodeScopesOrBool(from: container, forKey: .clipboard, trueScopes: ["write"])
-        self.context = try Self.decodeScopesOrBool(
-            from: container,
-            forKey: .context,
-            trueScopes: ["result", "query-result"]
-        )
-        self.ui = try Self.decodeScopesOrBool(from: container, forKey: .ui, trueScopes: ["toast", "text", "query"])
-        self.vocabulary = try Self.decodeScopesOrBool(from: container, forKey: .vocabulary, trueScopes: ["add"])
-        if let boolServices = try? container.decodeIfPresent(Bool.self, forKey: .services) {
-            self.allowAllBuiltInServices = boolServices
-            self.services = boolServices ? ["detectLanguage", "speak"] : nil
+        if let ids = try? container.decode([String].self, forKey: .services) {
+            self.legacyServices = ids
         } else {
-            self.allowAllBuiltInServices = false
-            self.services = try container.decodeIfPresent([String].self, forKey: .services)
+            self.services = try container.decodeIfPresent(Bool.self, forKey: .services)
         }
     }
 }
@@ -318,18 +272,7 @@ struct PluginManifest: Codable, Equatable, Sendable {
     var allowsNetwork: Bool { permissions?.allowsNetwork ?? false }
 
     var requiresBuiltInServicesPermission: Bool {
-        guard let permissions else { return false }
-        return permissions.allowAllBuiltInServices || !(permissions.services ?? []).isEmpty
-    }
-
-    var hasExtendedPermissions: Bool {
-        guard let permissions else { return false }
-        return permissions.allowsStorage
-            || !(permissions.clipboard ?? []).isEmpty
-            || !(permissions.context ?? []).isEmpty
-            || !(permissions.ui ?? []).isEmpty
-            || requiresBuiltInServicesPermission
-            || !(permissions.vocabulary ?? []).isEmpty
+        permissions?.services == true || permissions?.legacyServices?.isEmpty == false
     }
 
     var requiresDirectSecretRead: Bool { permissions?.secrets?.allowDirectRead == true }
@@ -337,6 +280,13 @@ struct PluginManifest: Codable, Equatable, Sendable {
     var nonSecretOptionFields: [PluginOptionField] { (options ?? []).filter { $0.type != .secret } }
     var apiKeyRequirement: ServiceAPIKeyRequirement {
         secretOptionFields.contains(where: \.isRequired) ? .userProvided : .none
+    }
+
+    func canReuseServiceApproval(from old: PluginManifest) -> Bool {
+        guard let previous = old.permissions else { return false }
+        if previous.services == true { return true }
+        guard let ids = permissions?.legacyServices else { return false }
+        return !ids.isEmpty && ids.allSatisfy(previous.allowsService)
     }
 
     /// Builds a runtime `PluginNetworkPolicy` from `permissions.network`.

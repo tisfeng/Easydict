@@ -33,7 +33,7 @@ final class PluginStorage: @unchecked Sendable {
 
     let maxBytesPerPlugin: Int
 
-    /// Handles a wire `PluginStorageRequest` (caller is responsible for checking `permissions.storage`).
+    /// The host binds each storage request to the invoking plugin ID.
     func handle(_ request: PluginStorageRequest) throws -> PluginStorageResponse {
         switch request.operation {
         case .get:

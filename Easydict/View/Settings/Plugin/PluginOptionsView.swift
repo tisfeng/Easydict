@@ -45,7 +45,10 @@ struct PluginOptionsView: View {
                     optionsSection(record: record, fields: options)
                 }
 
-                permissionsSection(record)
+                if record.manifest.allowsNetwork || record.manifest.requiresDirectSecretRead ||
+                    record.manifest.requiresBuiltInServicesPermission || record.manifest.actions?.isEmpty == false {
+                    permissionsSection(record)
+                }
                 if service != nil {
                     actionsSection(record)
                 }
@@ -295,19 +298,6 @@ struct PluginOptionsView: View {
         Section("plugin.options.section.permissions") {
             if allowsNetwork {
                 PluginNetworkAccessRow()
-            } else {
-                Text("plugin.install.permissions.none")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let signing = secretPermissions?.signing, !signing.isEmpty {
-                HStack(spacing: 6) {
-                    PluginBadge(titleKey: "plugin.permissions.signing.badge", tint: .green)
-                    Text(verbatim: signing.map(\.displayName).joined(separator: ", "))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
             }
 
             if secretPermissions?.allowDirectRead == true {
@@ -322,7 +312,7 @@ struct PluginOptionsView: View {
                 }
             }
 
-            PluginExtendedPermissionsRows(manifest: record.manifest)
+            PluginServicesSummary(manifest: record.manifest)
 
             if !actions.isEmpty {
                 PluginActionsListView(actions: actions)

@@ -50,7 +50,7 @@ async function translate(query) {
 | `version` | 是 | SemVer 版本号（如 `1.0.0`）。 |
 | `main` | 是 | 相对路径入口脚本（如 `main.js`），禁止 `..` 与前导 `/`。 |
 | `icon` | 否 | 相对路径 PNG 图标（≤ 512 KB 且 ≤ 512×512 px，省略时回退至 SF Symbol）。 |
-| `permissions` | 否 | 权限声明（默认全拒绝），支持 `network`、`secrets`、`storage`、`clipboard`、`context`（预留给扩展上下文元信息）、`ui`、`services`、`vocabulary`。 |
+| `permissions` | 否 | 只按需声明 `network`、`services` 和 `secrets.allowDirectRead`。三者默认关闭。 |
 | `services` | 条件必填 | Service 声明数组（最多 1 个）。支持 `capabilities`（`translate`、`dictionary`）与 `streaming: true`。与 `actions` 至少声明其一。 |
 | `actions` | 条件必填 | Action 插件贡献点数组，包含 `id`、`title`、`handler`、`contexts`（`query-result` 及 `result` 别名在 Phase 2 生效，`input-text` / `selection` 预留给后续界面入口）与 `when`（`hasResult`、`queryType`）。 |
 | `options` | 否 | 声明式 SwiftUI 设置表单字段，支持 `text`、`secret`、`boolean`、`select`、`number`、`textarea`。 |
@@ -81,7 +81,7 @@ async function* translate(query) {
 
 ### 3.2 Action 插件
 
-Action 插件用于在查词结果上下文中执行后处理（如收藏生词、导出、二次整理）。`actions[].contexts` 中 `query-result`（含 `result` 别名）在 Phase 2 已生效，`input-text` 与 `selection` 预留给后续界面入口。宿主在触发前独立评估 `when: { hasResult, queryType }` 决定入口显隐，并在点击后调用 `actions[].handler` 指定的全局函数。基础的查询信息（`text`、`from`、`to`、`queryType`）与 `result` 快照会自动提供给结果区 Action，无需声明 `permissions.context`（`permissions.context` 预留给扩展上下文元信息，参见 [tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins/tree/main/plugins/app.easydict.example.vocabulary-action)）：
+Action 插件用于在查词结果上下文中执行后处理（如收藏生词、导出、二次整理）。`actions[].contexts` 中 `query-result`（含 `result` 别名）在 Phase 2 已生效，`input-text` 与 `selection` 预留给后续界面入口。宿主在触发前独立评估 `when: { hasResult, queryType }` 决定入口显隐，并在点击后调用 `actions[].handler` 指定的全局函数。基础的查询信息（`text`、`from`、`to`、`queryType`）与 `result` 快照会自动提供给结果区 Action。
 
 ```js
 async function saveToVocabulary(context) {
@@ -100,13 +100,13 @@ async function saveToVocabulary(context) {
   - `easydict.options`：`get`、`getString`、`getBoolean`、`getNumber`、`getSecret`（仅显式授权时可用）
   - `easydict.log`：`debug`、`info`、`warn`、`error`（写入 `logs/plugins/<plugin-id>/`）
   - `easydict.crypto`：`hmacSha256`、`sha256`、`md5`（支持 `{ secretRef: "<optionKey>" }`，在宿主侧完成签名）
-  - `easydict.http.stream(url, init)`：宿主代理流式 HTTP 请求，返回 `AsyncIterable<string>`，遵守同样的 `permissions.network` 白名单与 `VaporServer` 封锁策略
-- **受控扩展能力（须在 `permissions` 中显式声明）**：
-  - `easydict.storage`（`permissions.storage: true`）：`get`、`set`、`remove`、`keys`、`clear`，按插件 ID 隔离存储于 `PluginData/<plugin-id>/` 并受配额约束
-  - `easydict.ui`（`permissions.ui: true`）：`showToast(message, style?)`、`showText(title, text)`、`query(text, options?)`
-  - `easydict.clipboard`（`permissions.clipboard: true`）：`writeText(text)`（仅写，不开放读取剪贴板）
-  - `easydict.services`（`permissions.services: true`）：`translate(text, { serviceId, from?, to? })`、`detectLanguage(text)`、`speak(text, language?)`（仅限调用内置服务，宿主强制防递归；调用 `translate` 时须显式指定 `serviceId`，内置服务 ID 按大小写不敏感匹配，如 `"google"`、`"apple"`、`"bing"`、`"deepl"`）
-  - `easydict.vocabulary`（`permissions.vocabulary: true`）：`add(entry)`
+  - `easydict.http.stream(url, init)`：宿主代理流式 HTTP 请求，返回 `AsyncIterable<string>`，遵守同样的 `permissions.network` 开关与 `VaporServer` 封锁策略
+- **调用范围**。宿主按本次调用区分 Service 和 Action。同一个插件同时提供两者时，翻译函数仍然不能写剪贴板或触发新查询。
+  - `easydict.storage`（Service 和 Action 均可使用）：`get`、`set`、`remove`、`keys`、`clear`，按插件 ID 隔离存储于 `PluginData/<plugin-id>/` 并受配额约束
+  - `easydict.ui`（仅用户点击的 Action）：`showToast(message, style?)`、`showText(title, text)`、`query(text, options?)`
+  - `easydict.clipboard`（仅用户点击的 Action）：`writeText(text)`（仅写，不开放读取剪贴板）
+  - `easydict.services`（`permissions.services: true` 且用户授权，可能消耗付费额度）：`translate(text, { serviceId, from?, to? })`、`detectLanguage(text)`、`speak(text, language?)`（仅限调用内置服务，宿主强制防递归；调用 `translate` 时须显式指定 `serviceId`，内置服务 ID 按大小写不敏感匹配，如 `"google"`、`"apple"`、`"bing"`、`"deepl"`）
+  - `easydict.vocabulary`（仅用户点击的 Action）：`add(entry)`
 
 ### 3.4 受控标准 Web API 与禁止项
 
@@ -122,8 +122,8 @@ async function saveToVocabulary(context) {
 
 1. **默认推荐（Keychain 托管 + 宿主注入）**：在 `options` 中将敏感字段声明为 `type: "secret"`，调用 `fetch` / `easydict.http.stream` 时通过 `auth` 交由宿主注入（`bearer`、`header` 或 `query`），明文密钥全程不进入 JS。
 2. **签名类 API（如百度、有道、火山引擎、企业内网）**：
-   - 优先使用 `easydict.crypto`（在 `permissions.secrets.signing` 声明 `hmac-sha256` / `sha256` / `md5`），传入 `{ secretRef: "apiSecret" }` 由宿主完成摘要/签名计算（见 [tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins/tree/main/plugins/app.easydict.example.signed-translator)）；
-   - 若签名协议无法用标准原语表达，可在 `permissions.secrets` 显式声明 `allowDirectRead: true` 与 `directReadReason`，安装时将展示醒目安全提示，用户确认后方可调用 `easydict.options.getSecret(key)`。
+   - 优先使用 `easydict.crypto`，传入 `{ secretRef: "apiSecret" }` 由宿主完成摘要/签名计算（见 [tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins/tree/main/plugins/app.easydict.example.signed-translator)）；
+   - 若签名协议无法用标准原语表达，可在 `permissions.secrets` 显式声明 `allowDirectRead: true`，可用 `directReadReason` 说明原因，安装时将展示醒目安全提示，用户确认后方可调用 `easydict.options.getSecret(key)`。
 3. **内置凭据隔离**：Easydict 内置服务的任何凭据**绝不**向插件暴露。
 
 ### 网络权限与本地服务隔离
@@ -157,8 +157,8 @@ python3 scripts/easydict-plugin.py pack ./my-plugin -o ./my-plugin.edictplugin
 ## 8. 常见陷阱
 
 - **把 `main.js` 写成 Node.js 或 ESM 模块**：沙盒内无 `require` 或文件系统模块解析；若用 TypeScript / 第三方纯 JS 工具库，请先打包为单个无外部依赖的 `main.js`，并在顶层声明入口函数。
-- **忘记声明 `permissions.network` 或遗漏重定向域名**：未声明的 `origin` / `method` / `path` 会直接被宿主拦截。
-- **忘记声明扩展能力权限**：调用 `easydict.storage` / `ui` / `clipboard` / `services` / `vocabulary` 前，必须在 `permissions` 中开启对应布尔开关。
+- **网络被拒绝**。确认 `permissions.network` 为 `true` 并避开宿主 HTTP 服务端口。
+- **操作被拒绝**。请将弹窗、写剪贴板、发起新查询和添加生词放进 Action 处理函数。调用内置服务需单独授权。
 - **将 `secret` 字段放入普通 `text` 选项或写进 `default`**：`secret` 选项禁止设置 `default`，且会自动存入 macOS Keychain。
 - **死循环或未传递 `query.signal`**：JS 同步死循环会触发宿主 watchdog 强杀 `PluginRunner.xpc` 并返回超时错误；发起 `fetch` 或 `easydict.http.stream` 时请始终传入 `signal: query.signal`。
 - **响应体超过 5 MB**：请只请求必要的精简字段，避免拉取超大 HTML 或完整词库文件。
@@ -172,13 +172,13 @@ python3 scripts/easydict-plugin.py pack ./my-plugin -o ./my-plugin.edictplugin
 
 需求：
 - 插件形态与功能：<描述目标 API、流式输出或 Action 后处理逻辑>
-- 所需配置项与权限：<例如 API Key（secret）、loopback 本地地址、storage/ui 权限>
+- 所需配置项与权限：<例如 API Key（secret）、loopback 本地地址、是否调用内置服务>
 
 硬性约束：
 1. 输出 `manifest.json`（严格符合 manifest.schema.json，manifestVersion: 1, apiVersion: 1）和单个自包含的 `main.js`。
 2. 仅使用 easydict.d.ts 中声明的 API（translate / actions[].handler、fetch、easydict.env/options/log/crypto/http/storage/ui/clipboard/services/vocabulary 及核心 Web API）。
 3. 严禁使用任何 DOM 或 Node.js API（无 window/document/fs/Buffer/require/process）。
 4. 敏感凭据使用 type: "secret" 选项，优先通过 fetch 的 auth 字段或 easydict.crypto 的 { secretRef } 使用，不将密钥硬编码在代码中。
-5. 所有网络请求必须在 manifest.json 的 permissions.network 中精确声明 origin、methods 和 paths（loopback/intranet 须填写 reason 且明文 http 须指定端口），并将 signal 透传给 fetch / easydict.http.stream。
+5. 联网声明 permissions.network: true，透传 signal。内置服务声明 permissions.services: true。存储和宿主签名不需要声明。仅在 Action 中调用 ui、clipboard、vocabulary。
 6. 完成后使用 [tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins) 中的 `scripts/easydict-plugin.py validate <dir>` 和 `tsc --noEmit --allowJs --checkJs --lib es2022 --target es2022 <dir>/main.js` 校验通过。
 ```

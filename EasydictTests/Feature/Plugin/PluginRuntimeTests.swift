@@ -255,8 +255,7 @@ struct PluginRuntimeTests {
             pluginID: "test.http",
             script: script,
             query: PluginTranslateQuery(text: "hello", from: "en", to: "zh-Hans"),
-            timeoutSeconds: 5,
-            allowedSigningAlgorithms: ["hmac-sha256"]
+            timeoutSeconds: 5
         )
         let result = try await runtime.execute(request, networkPolicy: policy)
         let data = try #require(result.text.data(using: .utf8))

@@ -2,7 +2,7 @@
 
 - 状态：adopted
 - 初次记录：2026-12-28
-- 最近更新：2026-12-28
+- 最近更新：2027-01-01
 
 ## 背景
 
@@ -13,8 +13,7 @@ Easydict 内置了多种翻译与词典服务，但随着小众翻译 API、企�
 ## 设计目标与定位
 
 - **Service + Action 双重扩展能力**：
-  - **Phase 1 聚焦单实例 Service 插件**（翻译与词典查询服务），跑通完整的安装、运行、安全代理与设置表单闭环。
-  - **Manifest 与运行时契约从 Day 1 预留 Action 扩展空间**（如插件类型 `type`、能力声明 `capabilities` 与贡献点 `contributions`），确保后续引入查词结果后处理、导出或外部工具联动等 Action 插件时无需破坏既有包结构与协议。
+  - 一个包可提供一个普通或流式查询服务以及多个结果操作。宿主按每次调用的类型决定可用能力。
 - **AI 友好的开发者体验**：
   - 提供完整的 TypeScript 类型声明（`easydict.d.ts`）、JSON Schema 校验文件（`manifest.schema.json`）、面向开发者与 AI 编程助手的单页精简规范文档及官方示例插件；后续阶段补齐脚手架 CLI 与 Agent Skill，降低编写合规插件的门槛。
 - **零信任隔离与可恢复性**：
@@ -81,7 +80,7 @@ Easydict 内置了多种翻译与词典服务，但随着小众翻译 API、企�
 
 `PluginRunner.xpc` 在 JSC 上下文中注入精简、贴近现代 Web 标准的运行时 API，降低学习与 AI 生成成本：
 
-- **受控 `fetch` 子集**：所有请求经 XPC 桥接至宿主代理执行，受网络白名单、请求取消、超时（默认 15s）与响应体大小上限（5 MB）约束。
+- **受控 `fetch` 子集**：所有请求经 XPC 桥接至宿主代理执行，受网络开关、请求取消、超时（默认 15s）与响应体大小上限（5 MB）约束。
 - **核心 Web API**：`console`（`log` / `warn` / `error`，转发至插件日志）、`URL`、`URLSearchParams`、`atob` / `btoa`、`TextEncoder` / `TextDecoder`、`setTimeout` / `clearTimeout`、`AbortController`。
 
 ### `easydict` 宿主命名空间
@@ -114,19 +113,13 @@ Easydict 内置了多种翻译与词典服务，但随着小众翻译 API、企�
     2. **兜底方式 — 显式 opt-in 敏感凭据读取声明**：当目标接口存在无法由标准原语表达的特殊签名流程时，允许插件在 Manifest 中显式声明敏感凭据访问权限，并在安装及授权界面向用户展示醒目的安全风险提示。
 - **内置服务凭据绝对隔离**：Easydict 内置服务的任何凭据（Keychain 密钥、内置 Token、本地 CLI 鉴权信息等）**绝不**向任何插件暴露。
 
-### 网络权限与本地/内网访问控制
+### 权限与执行边界
 
-- **默认拒绝（Default Deny）**：未在 Manifest 中声明网络权限的插件无法发起任何网络请求。
-- **宿主统一代理（`PluginHTTPClient`）**：
-  - 使用独立 `URLSession`（无共享 App Cookie 存储，禁止跨服务携带会话态）。
-  - 严格校验 `origin`、HTTP `method` 与 `path` 白名单；发生 HTTP 重定向时，对跳转目标重新执行完整白名单与安全校验，防止开放重定向绕过。
-  - 统一施加超时（默认 15s）与响应体上限（5 MB），并联动请求取消。
-  - **DNS 解析校验边界（已知限制）**：`PluginNetworkPolicy` 在 `URLSession` 执行 DNS 解析之前对请求主机名与端口进行校验（标准 `URLSession` 代理边界）；对于公网 `HTTPS` 来源，连接建立阶段发生的 DNS rebinding 属于已知限制（HTTPS TLS 证书校验仍约束服务端身份，且 `VaporServer` 本地监听端口继续受端口与主机策略拦截）。
-- **Phase 1 允许范围**：
-  - 支持声明的公网 `HTTPS` 接口。
-  - 支持经用户**显式授权**的 `localhost` / `127.0.0.1` 以及局域网/内网 `host:port`（便于接入本地模型或内网翻译网关）；安装与启用时必须展示醒目的本地/内网访问安全警告。
-- **强制封锁 Easydict 本地 HTTP 服务**：
-  - 无论用户是否授权了 `localhost` / `127.0.0.1` 或内网端口，宿主网络代理必须**硬性拦截**所有指向 Easydict 自身 `VaporServer` 监听端口及本地接口端点的请求，防止插件通过环回调用绕过权限边界或引发递归请求风暴。
+- `permissions.network` 允许通过宿主访问公网、本机和内网 HTTP(S)。宿主隔离 Cookie，复验重定向，限制请求时间和体积，并拦截本机 Easydict HTTP 服务端口。
+- `permissions.services` 需要用户确认，允许调用内置翻译、语言检测和发音。保留单次调用次数限制，禁止插件互调。旧版指定服务列表仍按原范围执行，扩大范围需重新确认。
+- `permissions.secrets.allowDirectRead` 需明确确认，仅限本插件密钥。使用凭据引用签名无需声明算法。
+- 插件私有存储按插件 ID 隔离并限制容量。结果快照由宿主在用户点击操作时提供。两者无需声明。
+- 宿主从待处理请求中读取执行类型，只有 Action 可写剪贴板、显示提示或文本、发起查询和添加生词。Service 手动展开时仍属于查询。旧版普通权限字段可读取，但不能放宽这些限制。
 
 ### 启用状态与调用来源校验
 
@@ -159,15 +152,9 @@ Easydict 内置了多种翻译与词典服务，但随着小众翻译 API、企�
 - 插件仅在 `manifest.json` 中以声明式 Schema 描述配置项（文本输入、密码/Keychain 字段、布尔开关、单选枚举、说明文本等），不直接渲染自定义原生 UI。
 - 宿主在设置页详情区由外层统一拥有 `Form`（严禁嵌套 `Section`），按 Schema 自动生成原生 macOS 分组表单控件，并统一复用设置页标准弹窗容器、留白规范及应用内 `locale` 透传机制（见 [`ui-design.md`](ui-design.md)）。
 
-## 分阶段实施路线
+## 分发
 
-| 阶段 | 目标与范围 | 核心产出 |
-| --- | --- | --- |
-| **Phase 0（原型）** | 验证核心运行时与安全隔离可行性（8 项技术闸门） | 独立沙盒 `PluginRunner.xpc`、JSC + 核心 Web APIs、宿主代理 HTTP（白名单 + 凭据注入/签名辅助 + 封锁 `VaporServer`）、Watchdog 强杀与恢复、取消与防串果、最小 `PluginQueryService` 接入、自动化测试与 Debug 签名验证 |
-| **Phase 1（公测 Beta）** | 交付可用的单实例 Service 插件闭环 | `.edictplugin` 原子安装/更新/卸载、`AppPathManager` 目录体系、Keychain 凭据与签名 API 支持、公网 HTTPS + 显式授权 `localhost`/内网、手动/自动查询授权与 `PluginInvocationSource`、`ServiceIcon`、声明式设置表单、缺失插件占位、`easydict.d.ts` / `manifest.schema.json` / 单页 AI 开发文档与示例插件 |
-| **Phase 2（Action 与流式）** | 扩展第二类插件形态与流式体验 | Action 插件贡献点与触发入口、流式翻译输出（增量回调与 UI 渲染） |
-| **Phase 3（宿主能力与生态兼容）** | 增强受控宿主能力并评估既有生态迁移 | 受控扩展能力（如存储/音频/OCR 桥接按需开放）、Bob 插件兼容层或迁移工具评估 |
-| **Phase 4（开发者生态）** | 完善插件分发与 AI 辅助开发闭环 | 插件脚手架 CLI、专用 AI 开发 Skill、社区索引规范与签名信任体系 |
+插件中心校验包摘要并展示审核状态。外部安装显示来源警告。两种来源使用相同的宿主执行边界。
 
 ## 验收标准
 
@@ -178,15 +165,15 @@ Phase 1 对外公测前须满足以下端到端验收基线：
    - 签名鉴权类翻译 API 插件（验证宿主侧 `HMAC-SHA256` / `MD5` / `SHA256` 签名辅助或显式声明流程）；
    - 本地/内网翻译服务插件（验证显式授权 `localhost` / 局域网 `host:port` 的警告与通信流程）。
 2. **1 个故障与安全测试插件**：
-   - 覆盖 JS 同步死循环（`while (true) {}`）、长耗时超时、未授权域名访问、尝试请求 Easydict 自身 `VaporServer` 监听端口、超大响应体（> 5 MB）与畸形返回值，验证隔离、拦截、错误提示及后续正常查询无缝恢复。
+   - 覆盖 JS 同步死循环（`while (true) {}`）、长耗时超时、未声明联网时访问网络、尝试请求 Easydict 自身 `VaporServer` 监听端口、超大响应体（> 5 MB）与畸形返回值，验证隔离、拦截、错误提示及后续正常查询无缝恢复。
 3. **应用升级持久化测试**：
-   - 模拟替换升级 `Easydict.app` 与原地更新 `.edictplugin`，验证 `Plugins/`、`PluginData/`、`PluginRegistry/`、Keychain 凭据、窗口服务排序及手动/自动授权状态全部完整保留。
+   - 模拟替换升级 `Easydict.app` 与原地更新 `.edictplugin`，验证 `Plugins/`、`PluginData/`、`PluginRegistry/`、Keychain 凭据、窗口服务排序及敏感能力授权状态全部完整保留。
 
 ## 取舍
 
 - **选择 `JavaScriptCore` + 独立 `PluginRunner.xpc` 而非内嵌 Node.js / Deno**：显著减小安装包体积与常驻内存，并天然依托 macOS App Sandbox 实现进程级隔离；代价是仅提供受控 Web API 子集而非完整 Node.js 生态。
-- **由宿主代理全部网络与凭据注入而非放开沙盒网络权限**：增加了 XPC 序列化与代理层实现成本，但换取了统一的域名/路径/重定向校验、`VaporServer` 环回防护以及默认的明文密钥隔离。
-- **Phase 1 限定单实例 Service 插件与声明式表单**：克制首期 UI 与状态管理复杂度，换取更稳健的安全边界与一致的原生 macOS 交互体验；多实例、Action 与流式能力通过预留的 Manifest 契约在后续阶段平滑演进。
+- **由宿主代理全部网络与凭据注入而非放开沙盒网络权限**：增加了 XPC 序列化与代理层实现成本，但换取了统一的请求与重定向校验、`VaporServer` 环回防护以及默认的明文密钥隔离。
+- 普通能力依赖执行类型，减少声明负担。旧版查询脚本中的交互操作需要移到 Action。
 
 ## 重新评估条件
 

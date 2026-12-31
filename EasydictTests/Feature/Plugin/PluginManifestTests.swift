@@ -137,16 +137,15 @@ struct PluginManifestTests {
         #expect(localManifest.allowsNetwork)
         #expect(localManifest.requiresDirectSecretRead)
 
-        // allowDirectRead without directReadReason fails
-        #expect(throws: PluginManifestValidationError.self) {
-            try decodeManifest(overrides: [
-                "permissions": [
-                    "secrets": [
-                        "allowDirectRead": true,
-                    ],
-                ],
-            ])
-        }
+        let legacy = try decodeManifest(overrides: [
+            "permissions": [
+                "services": ["google"],
+                "secrets": ["allowDirectRead": false, "directReadReason": " "],
+            ],
+        ])
+        let restored = try JSONDecoder().decode(PluginPermissions.self, from: JSONEncoder().encode(legacy.permissions))
+        #expect(restored.allowsService("google"))
+        #expect(!restored.allowsService("DeepL"))
 
         // secret option with default fails
         let secretWithDefault: [String: Any] = [

@@ -156,10 +156,6 @@ enum PluginManifestValidator {
     private static let relativePathSegmentPattern = #"^[A-Za-z0-9._-]+$"#
 
     private static let allowedHTTPMethods: Set<String> = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
-    private static let allowedClipboardScopes: Set<String> = ["write"]
-    private static let allowedContextScopes: Set<String> = ["result", "query-result", "input-text", "selection"]
-    private static let allowedUIScopes: Set<String> = ["toast", "text", "query"]
-    private static let allowedVocabularyScopes: Set<String> = ["add"]
     private static let allowedQueryTypes: Set<String> = [
         "word",
         "sentence",
@@ -175,6 +171,7 @@ enum PluginManifestValidator {
         "permissions", "services", "actions", "options",
     ]
     private static let authorAllowedKeys: Set<String> = ["name", "url"]
+    // Accept obsolete v1 declarations in installed packages. They grant no capabilities.
     private static let permissionsAllowedKeys: Set<String> = [
         "network", "secrets", "storage", "clipboard", "context", "ui", "services", "vocabulary",
     ]
@@ -423,35 +420,7 @@ enum PluginManifestValidator {
     }
 
     private static func validatePermissions(_ permissions: PluginPermissions) throws {
-        if let clipboard = permissions.clipboard {
-            try validateStringScopeList(
-                clipboard,
-                allowed: allowedClipboardScopes,
-                field: "permissions.clipboard"
-            )
-        }
-        if let context = permissions.context {
-            try validateStringScopeList(
-                context,
-                allowed: allowedContextScopes,
-                field: "permissions.context"
-            )
-        }
-        if let ui = permissions.ui {
-            try validateStringScopeList(
-                ui,
-                allowed: allowedUIScopes,
-                field: "permissions.ui"
-            )
-        }
-        if let vocabulary = permissions.vocabulary {
-            try validateStringScopeList(
-                vocabulary,
-                allowed: allowedVocabularyScopes,
-                field: "permissions.vocabulary"
-            )
-        }
-        if let services = permissions.services {
+        if let services = permissions.legacyServices {
             guard Set(services).count == services.count else {
                 throw PluginManifestValidationError.invalidField(
                     field: "permissions.services",
@@ -469,56 +438,16 @@ enum PluginManifestValidator {
             }
         }
 
-        if let secrets = permissions.secrets {
-            if let signing = secrets.signing, Set(signing).count != signing.count {
-                throw PluginManifestValidationError.invalidField(
-                    field: "permissions.secrets.signing",
-                    reason: "Signing algorithms must be unique."
-                )
-            }
-            if secrets.allowDirectRead == true {
-                guard let reason = secrets.directReadReason else {
-                    throw PluginManifestValidationError.invalidField(
-                        field: "permissions.secrets.directReadReason",
-                        reason: "Required when allowDirectRead is true."
-                    )
-                }
-                try validateNonBlankString(
-                    reason,
-                    field: "permissions.secrets.directReadReason",
-                    minLength: 1,
-                    maxLength: 200
-                )
-            } else if let reason = secrets.directReadReason, reason.count > 200 {
-                throw PluginManifestValidationError.invalidField(
-                    field: "permissions.secrets.directReadReason",
-                    reason: "Must be at most 200 characters."
-                )
-            }
-        }
-    }
-
-    private static func validateStringScopeList(
-        _ scopes: [String],
-        allowed: Set<String>,
-        field: String
-    ) throws {
-        guard Set(scopes).count == scopes.count else {
-            throw PluginManifestValidationError.invalidField(
-                field: field,
-                reason: "Permission scopes must be unique."
-            )
-        }
-        for scope in scopes where !allowed.contains(scope) {
-            throw PluginManifestValidationError.invalidField(
-                field: field,
-                reason: "Unsupported permission scope '\(scope)'."
+        if let reason = permissions.secrets?.directReadReason {
+            try validateNonBlankString(
+                reason,
+                field: "permissions.secrets.directReadReason",
+                minLength: permissions.secrets?.allowDirectRead == true ? 1 : 0,
+                maxLength: 200
             )
         }
     }
 }
-
-// MARK: - Option Validation
 
 extension PluginManifestValidator {
     private static func validateOptions(_ options: [PluginOptionField]) throws {

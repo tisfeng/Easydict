@@ -62,18 +62,28 @@ final class PluginHostCapabilities: @unchecked Sendable {
 
     func handle(
         _ request: PluginCapabilityRequest,
+        executionKind: PluginExecutionKind,
         permissions: PluginPermissions
     ) async throws
         -> PluginCapabilityResponse {
         switch request.kind {
+        case .clipboardWriteText, .uiQuery, .uiShowText, .uiShowToast, .vocabularyAdd:
+            guard executionKind == .action else {
+                throw PluginError(code: .unauthorized, message: "\(request.kind.rawValue) requires a user action.")
+            }
+        case .servicesDetectLanguage, .servicesSpeak, .servicesTranslate:
+            break
+        }
+
+        return switch request.kind {
         case .uiShowToast:
-            try handleShowToast(request, permissions: permissions)
+            try handleShowToast(request)
         case .uiShowText:
-            try handleShowText(request, permissions: permissions)
+            try handleShowText(request)
         case .uiQuery:
-            try handleUIQuery(request, permissions: permissions)
+            try handleUIQuery(request)
         case .clipboardWriteText:
-            try handleClipboardWrite(request, permissions: permissions)
+            try handleClipboardWrite(request)
         case .servicesTranslate:
             try await handleServicesTranslate(request, permissions: permissions)
         case .servicesDetectLanguage:
@@ -81,7 +91,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
         case .servicesSpeak:
             try await handleServicesSpeak(request, permissions: permissions)
         case .vocabularyAdd:
-            try handleVocabularyAdd(request, permissions: permissions)
+            try handleVocabularyAdd(request)
         }
     }
 
@@ -157,17 +167,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
 
     // MARK: - UI & Clipboard
 
-    private func handleShowToast(
-        _ request: PluginCapabilityRequest,
-        permissions: PluginPermissions
-    ) throws
-        -> PluginCapabilityResponse {
-        guard permissions.allowsUI("toast") else {
-            throw PluginError(
-                code: .unauthorized,
-                message: "Plugin '\(request.pluginID)' does not have 'ui: [\"toast\"]' permission."
-            )
-        }
+    private func handleShowToast(_ request: PluginCapabilityRequest) throws -> PluginCapabilityResponse {
         let payload = try decodePayload(ShowToastPayload.self, from: request.payloadJSON)
         hooks.onShowToast?(request.pluginID, payload.message)
         hooks.notificationCenter.post(
@@ -181,17 +181,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
         return PluginCapabilityResponse()
     }
 
-    private func handleShowText(
-        _ request: PluginCapabilityRequest,
-        permissions: PluginPermissions
-    ) throws
-        -> PluginCapabilityResponse {
-        guard permissions.allowsUI("text") else {
-            throw PluginError(
-                code: .unauthorized,
-                message: "Plugin '\(request.pluginID)' does not have 'ui: [\"text\"]' permission."
-            )
-        }
+    private func handleShowText(_ request: PluginCapabilityRequest) throws -> PluginCapabilityResponse {
         let payload = try decodePayload(ShowTextPayload.self, from: request.payloadJSON)
         hooks.onShowText?(request.pluginID, payload.title, payload.text)
         var userInfo: [String: Any] = [
@@ -209,17 +199,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
         return PluginCapabilityResponse()
     }
 
-    private func handleUIQuery(
-        _ request: PluginCapabilityRequest,
-        permissions: PluginPermissions
-    ) throws
-        -> PluginCapabilityResponse {
-        guard permissions.allowsUI("query") else {
-            throw PluginError(
-                code: .unauthorized,
-                message: "Plugin '\(request.pluginID)' does not have 'ui: [\"query\"]' permission."
-            )
-        }
+    private func handleUIQuery(_ request: PluginCapabilityRequest) throws -> PluginCapabilityResponse {
         let payload = try decodePayload(UIQueryPayload.self, from: request.payloadJSON)
         guard !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PluginError(code: .invalidRequest, message: "ui.query requires non-empty text.")
@@ -243,17 +223,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
         return PluginCapabilityResponse()
     }
 
-    private func handleClipboardWrite(
-        _ request: PluginCapabilityRequest,
-        permissions: PluginPermissions
-    ) throws
-        -> PluginCapabilityResponse {
-        guard permissions.allowsClipboard("write") else {
-            throw PluginError(
-                code: .unauthorized,
-                message: "Plugin '\(request.pluginID)' does not have 'clipboard: [\"write\"]' permission."
-            )
-        }
+    private func handleClipboardWrite(_ request: PluginCapabilityRequest) throws -> PluginCapabilityResponse {
         let payload = try decodePayload(ClipboardWritePayload.self, from: request.payloadJSON)
         if let clipboardWriter = hooks.clipboardWriter {
             clipboardWriter(payload.text)
@@ -390,17 +360,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
 
     // MARK: - Vocabulary
 
-    private func handleVocabularyAdd(
-        _ request: PluginCapabilityRequest,
-        permissions: PluginPermissions
-    ) throws
-        -> PluginCapabilityResponse {
-        guard permissions.allowsVocabulary("add") else {
-            throw PluginError(
-                code: .unauthorized,
-                message: "Plugin '\(request.pluginID)' does not have 'vocabulary: [\"add\"]' permission."
-            )
-        }
+    private func handleVocabularyAdd(_ request: PluginCapabilityRequest) throws -> PluginCapabilityResponse {
         let payload = try decodePayload(PluginVocabularyAddPayload.self, from: request.payloadJSON)
         guard !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PluginError(code: .invalidRequest, message: "vocabulary.add requires non-empty text.")

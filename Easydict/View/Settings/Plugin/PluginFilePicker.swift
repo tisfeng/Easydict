@@ -88,21 +88,6 @@ struct PluginNetworkAccessRow: View {
     }
 }
 
-// MARK: - PluginSigningAlgorithm Display
-
-extension PluginSigningAlgorithm {
-    var displayName: String {
-        switch self {
-        case .hmacSHA256:
-            "HMAC-SHA256"
-        case .sha256:
-            "SHA-256"
-        case .md5:
-            "MD5"
-        }
-    }
-}
-
 // MARK: - PluginCapabilityBadges
 
 struct PluginCapabilityBadges: View {
@@ -115,105 +100,17 @@ struct PluginCapabilityBadges: View {
     }
 }
 
-// MARK: - PluginExtendedPermissionsRows
+// MARK: - PluginServicesSummary
 
-/// Renders Phase 2 & Phase 3 host permissions (`storage`, `clipboard`, `context`, `ui`, `services`, `vocabulary`)
-/// in a consistent compact layout shared by `PluginInstallView` and `PluginOptionsView`.
-struct PluginExtendedPermissionsRows: View {
-    // MARK: Internal
-
+struct PluginServicesSummary: View {
     let manifest: PluginManifest
 
     var body: some View {
-        if let permissions = manifest.permissions {
-            if permissions.allowsStorage {
-                permissionRow(
-                    badgeKey: "plugin.permissions.badge.storage",
-                    tint: .blue,
-                    detail: Text("plugin.permissions.storage.description")
-                )
-            }
-
-            if let clipboard = permissions.clipboard, !clipboard.isEmpty {
-                permissionRow(
-                    badgeKey: "plugin.permissions.badge.clipboard",
-                    tint: .blue,
-                    detail: Text("plugin.permissions.clipboard.description")
-                )
-            }
-
-            if let context = permissions.context, !context.isEmpty {
-                permissionRow(
-                    badgeKey: "plugin.permissions.badge.context",
-                    tint: .blue,
-                    detail: Text("plugin.permissions.context.description")
-                )
-            }
-
-            if let uiScopes = permissions.ui, !uiScopes.isEmpty {
-                permissionRow(
-                    badgeKey: "plugin.permissions.badge.ui",
-                    tint: .blue,
-                    detail: Text("plugin.permissions.ui.description \(formattedUIScopes(uiScopes))")
-                )
-            }
-
-            if permissions.allowAllBuiltInServices {
-                permissionRow(
-                    badgeKey: "setting.service.group.built_in",
-                    tint: .orange,
-                    detail: Text("plugin.permissions.services.all_builtin")
-                )
-            } else if let services = permissions.services, !services.isEmpty {
-                permissionRow(
-                    badgeKey: "setting.service.group.built_in",
-                    tint: .orange,
-                    detail: Text("plugin.permissions.services.specific \(services.joined(separator: ", "))")
-                )
-            }
-
-            if let vocabulary = permissions.vocabulary, !vocabulary.isEmpty {
-                permissionRow(
-                    badgeKey: "plugin.permissions.badge.vocabulary",
-                    tint: .blue,
-                    detail: Text("plugin.permissions.vocabulary.description")
-                )
-            }
+        if let ids = manifest.permissions?.legacyServices, !ids.isEmpty {
+            Text("plugin.permissions.services.specific \(ids.joined(separator: ", "))")
+        } else if manifest.requiresBuiltInServicesPermission {
+            Text("plugin.permissions.services.all_builtin")
         }
-    }
-
-    // MARK: Private
-
-    @ViewBuilder
-    private func permissionRow(
-        badgeKey: LocalizedStringKey,
-        tint: Color,
-        detail: Text
-    )
-        -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            PluginBadge(titleKey: badgeKey, tint: tint)
-            detail
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func formattedUIScopes(_ scopes: [String]) -> String {
-        scopes.map { scope in
-            switch scope {
-            case "toast":
-                I18nHelper.localizedString("plugin.permissions.ui.scope.toast")
-            case "text":
-                I18nHelper.localizedString("plugin.permissions.ui.scope.text")
-            case "query":
-                I18nHelper.localizedString("plugin.permissions.ui.scope.query")
-            default:
-                scope
-            }
-        }
-        .joined(separator: ", ")
     }
 }
 

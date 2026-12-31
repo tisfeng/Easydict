@@ -116,7 +116,7 @@
     "permissions": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Explicit security permissions requested by the plugin. Default is deny-all.",
+      "description": "Network, built-in services and direct secret access default to off.",
       "properties": {
         "network": {
           "type": "boolean",
@@ -126,18 +126,8 @@
         "secrets": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Credential and signing capability declarations. Built-in Easydict credentials are never exposed.",
+          "description": "Direct credential access. Built-in Easydict credentials are never exposed.",
           "properties": {
-            "signing": {
-              "type": "array",
-              "uniqueItems": true,
-              "default": [],
-              "description": "Host-side crypto/signing algorithms enabled via easydict.crypto with Keychain secret references.",
-              "items": {
-                "type": "string",
-                "enum": ["hmac-sha256", "sha256", "md5"]
-              }
-            },
             "allowDirectRead": {
               "type": "boolean",
               "default": false,
@@ -149,46 +139,12 @@
               "maxLength": 200,
               "description": "Human-readable explanation shown to the user when allowDirectRead is true."
             }
-          },
-          "if": {
-            "properties": {
-              "allowDirectRead": { "const": true }
-            },
-            "required": ["allowDirectRead"]
-          },
-          "then": {
-            "required": ["directReadReason"]
           }
-        },
-        "storage": {
-          "type": "boolean",
-          "default": false,
-          "description": "Grants access to isolated per-plugin persistent key-value storage (`easydict.storage`)."
-        },
-        "clipboard": {
-          "type": "boolean",
-          "default": false,
-          "description": "Grants write-only clipboard access (`easydict.clipboard.writeText`)."
-        },
-        "context": {
-          "type": "boolean",
-          "default": false,
-          "description": "Reserved for extended query/action context metadata. Basic query fields and result snapshots are provided automatically to result-surface action handlers without declaring this permission."
-        },
-        "ui": {
-          "type": "boolean",
-          "default": false,
-          "description": "Grants access to controlled host UI feedback APIs (`easydict.ui.showToast`, `showText`, `query`)."
         },
         "services": {
           "type": "boolean",
           "default": false,
           "description": "Grants access to Easydict built-in services (`easydict.services.translate`, `detectLanguage`, `speak`). Built-in service IDs are matched case-insensitively (e.g. 'google', 'apple', 'bing', 'deepl') and `serviceId` must be specified for `translate`; plugin recursion is blocked."
-        },
-        "vocabulary": {
-          "type": "boolean",
-          "default": false,
-          "description": "Grants access to add entries to the user's vocabulary collection (`easydict.vocabulary.add`)."
         }
       }
     },

@@ -247,6 +247,14 @@ struct PluginInstallerTests {
         #expect(approved.approvedBuiltInServices)
         let reloaded = try env.manager.reloadPlugin(pluginID: "com.example.svcperm")
         #expect(reloaded.approvedBuiltInServices)
+
+        let unrestricted = escalatedManifest.replacingOccurrences(of: #"["google"]"#, with: "true")
+        try Data(unrestricted.utf8).write(to: devDir.appendingPathComponent("manifest.json"))
+        #expect(throws: PluginManagerError.self) {
+            try env.manager.reloadPlugin(pluginID: record.id)
+        }
+        let updated = try env.manager.loadDevelopmentFolder(at: devDir, approvedBuiltInServices: true)
+        #expect(env.manager.effectivePermissions(for: updated).allowsService("DeepL"))
     }
 
     @Test("Uninstall with purge deletes historical Keychain secret keys removed in upgrades")

@@ -367,13 +367,12 @@ struct PluginCoreIntegrationTests {
         #expect(translated.contains("\"preserveFormatting\":true"))
     }
 
-    @Test("Runtime JS logs redact Keychain secrets and enforce permissions.secrets.signing allowlist")
-    func testRuntimeLogRedactionAndSigningPermissionEnforcement() async throws {
+    @Test("Runtime JS logs redact Keychain secrets while signing without algorithm declarations")
+    func testRuntimeLogRedactionAndSigning() async throws {
         let factory = QueryServiceFactory()
         let env = try TestPluginEnvironment(serviceFactory: factory)
         defer { env.cleanup() }
 
-        // Plugin declares ONLY `hmac-sha256` signing and a secret option, and logs the secret via JS console/easydict.log.
         let manifest = """
         {
           "manifestVersion": 1,
@@ -382,11 +381,6 @@ struct PluginCoreIntegrationTests {
           "name": "Security Runtime Test",
           "version": "1.0.0",
           "main": "main.js",
-          "permissions": {
-            "secrets": {
-              "signing": ["hmac-sha256"]
-            }
-          },
           "services": [{ "id": "sec-runtime", "name": "Security Runtime", "capabilities": ["translate"] }],
           "options": [{ "key": "apiSecret", "type": "secret", "title": "API Secret" }]
         }
@@ -396,13 +390,7 @@ struct PluginCoreIntegrationTests {
             console.log('leaked secret:', 'raw-non-bearer-secret-777');
             easydict.log.warn('logged secret', { value: 'raw-non-bearer-secret-777' });
             const allowedSig = await easydict.crypto.hmacSha256({ secretRef: 'apiSecret' }, query.text, 'hex');
-            let blockedDisallowed = false;
-            try {
-                await easydict.crypto.sha256({ secretRef: 'apiSecret' }, 'hex');
-            } catch (err) {
-                blockedDisallowed = String(err).includes('not permitted');
-            }
-            return { text: allowedSig + '|blocked=' + blockedDisallowed };
+            return { text: allowedSig };
         }
         """
         let archive = try env.makeRawZip(entries: [
@@ -417,8 +405,7 @@ struct PluginCoreIntegrationTests {
         let service = try #require(factory.service(withTypeId: record.serviceType.rawValue) as? PluginQueryService)
         let result = try await service.translate("payload", from: .english, to: .english, source: .manualQuery)
         let output = try #require(result.translatedText)
-        #expect(output.hasSuffix("|blocked=true"))
-        #expect(output.count > 64)
+        #expect(output.count == 64)
 
         let logContent = try String(contentsOf: env.pathManager.pluginLogFileURL(for: record.id), encoding: .utf8)
         #expect(!logContent.contains("raw-non-bearer-secret-777"))
@@ -542,7 +529,7 @@ extension PluginCoreIntegrationTests {
         }
     }
 
-    @Test("Structured crypto input, fail-closed signing, streaming 401 rejection, console.info, and 60s timeout")
+    @Test("Structured crypto input, streaming 401 rejection, console.info, and 60s timeout")
     func testStructuredCryptoStreamingErrorsAndConsoleInfo() async throws {
         #expect(URLSessionPluginHTTPTransport.makeEphemeralConfiguration().timeoutIntervalForResource == 60)
 
@@ -586,8 +573,7 @@ extension PluginCoreIntegrationTests {
             pluginID: "test.crypto",
             script: script,
             query: PluginTranslateQuery(text: "hello", from: "en", to: "zh-Hans"),
-            timeoutSeconds: 5,
-            allowedSigningAlgorithms: ["md5", "sha256", "hmac-sha256"]
+            timeoutSeconds: 5
         )
         let res = try await runtime.execute(req, networkPolicy: policy)
         let json = try #require(try JSONSerialization.jsonObject(with: Data(res.text.utf8)) as? [String: Any])
@@ -604,21 +590,6 @@ extension PluginCoreIntegrationTests {
             credentialStore: PluginCredentialStore()
         ).digest
         #expect(json["md5Composite"] as? String == expectedMD5)
-
-        // Fail closed when allowedSigningAlgorithms is nil.
-        let deniedReq = PluginExecutionRequest(
-            pluginID: "test.crypto",
-            script: "async function translate() { return { text: await easydict.crypto.md5([{ secretRef: 'apiSecret' }]) }; }",
-            query: PluginTranslateQuery(text: "hello", from: "en", to: "zh-Hans"),
-            timeoutSeconds: 5,
-            allowedSigningAlgorithms: nil
-        )
-        do {
-            _ = try await runtime.execute(deniedReq, networkPolicy: PluginNetworkPolicy())
-            Issue.record("Expected fail-closed rejection when allowedSigningAlgorithms is nil")
-        } catch let error as PluginError {
-            #expect(error.message.contains("not permitted"))
-        }
     }
 
     @Test("Runtime enforcement strips built-in services permission whenever approvedBuiltInServices is false")
@@ -682,7 +653,7 @@ extension PluginCoreIntegrationTests {
         let loaded = try #require(env.manager.plugin(id: unapprovedRecord.id))
         let effective = env.manager.effectivePermissions(for: loaded)
         #expect(effective.services == nil)
-        #expect(effective.allowAllBuiltInServices == false)
+        #expect(effective.legacyServices == nil)
 
         // 1. PluginQueryService must fail at runtime without invoking built-in serviceTranslator.
         let service = try #require(factory.service(withTypeId: loaded.serviceType.rawValue) as? PluginQueryService)

@@ -147,8 +147,7 @@ final class PluginActionDispatcher: @unchecked Sendable {
             timeoutSeconds: timeoutSeconds,
             env: env,
             options: pluginManager.options(for: pluginID),
-            allowDirectSecretRead: record.manifest.requiresDirectSecretRead && record.approvedDirectSecretRead,
-            allowedSigningAlgorithms: (record.manifest.permissions?.secrets?.signing ?? []).map(\.rawValue)
+            allowDirectSecretRead: record.manifest.requiresDirectSecretRead && record.approvedDirectSecretRead
         )
 
         let networkPolicy = record.manifest.makeNetworkPolicy()

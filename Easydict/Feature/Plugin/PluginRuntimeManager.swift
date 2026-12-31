@@ -202,7 +202,7 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
         let networkPolicy: PluginNetworkPolicy
         let permissions: PluginPermissions
         let allowDirectSecretRead: Bool
-        let allowedSigningAlgorithms: Set<String>
+        let executionKind: PluginExecutionKind
         let resumeOnce: ResumeOnce<PluginTranslateResult>
         let targetConnection: NSXPCConnection
         let idleTimeoutSeconds: TimeInterval
@@ -333,11 +333,6 @@ extension PluginRuntimeManager {
         guard let entry = authoritativeRequest(for: requestID) else {
             return reply(nil, unauthorizedRequestError(requestID: requestID))
         }
-        guard entry.permissions.allowsStorage else {
-            return reply(nil, PluginError(
-                code: .unauthorized, message: "Plugin '\(entry.pluginID)' does not have 'permissions.storage: true'."
-            ).asNSError)
-        }
         do {
             let decoded = try JSONDecoder().decode(PluginStorageRequest.self, from: requestData)
             let sanitized = PluginStorageRequest(
@@ -367,6 +362,7 @@ extension PluginRuntimeManager {
                 reply(
                     try JSONEncoder().encode(try await hostCapabilities.handle(
                         sanitized,
+                        executionKind: entry.executionKind,
                         permissions: entry.permissions
                     )),
                     nil
@@ -423,13 +419,6 @@ extension PluginRuntimeManager {
                 inputParts: decoded.inputParts, keyCredentialID: decoded.keyCredentialID,
                 keyUTF8: decoded.keyUTF8, outputEncoding: decoded.outputEncoding
             )
-            // Fail closed whenever any Keychain/credential secret is referenced by the crypto call.
-            if sanitized.usesSecret, !entry.allowedSigningAlgorithms.contains(sanitized.algorithm.lowercased()) {
-                throw PluginError(
-                    code: .unauthorized,
-                    message: "Signing algorithm '\(sanitized.algorithm)' is not permitted by manifest."
-                )
-            }
             let response = try PluginCryptoHelper.compute(
                 sanitized, credentialStore: httpClient.credentialStore, secretStore: secretStore
             )
@@ -584,7 +573,6 @@ extension PluginRuntimeManager {
                 ? max(clampedTimeout, PluginXPCConstants.maxTimeoutSeconds)
                 : clampedTimeout
             let absoluteDeadline = Date().addingTimeInterval(ceilingSeconds)
-            let signingAlgorithms = Set((request.allowedSigningAlgorithms ?? []).map { $0.lowercased() })
 
             let shouldProceed = stateLock.withLock { () -> Bool in
                 preparingRequestIDs.remove(request.requestID)
@@ -605,7 +593,7 @@ extension PluginRuntimeManager {
                     networkPolicy: submission.networkPolicy,
                     permissions: submission.permissions,
                     allowDirectSecretRead: request.allowDirectSecretRead,
-                    allowedSigningAlgorithms: signingAlgorithms,
+                    executionKind: request.executionKind,
                     resumeOnce: resumeOnce,
                     targetConnection: activeConnection,
                     idleTimeoutSeconds: clampedTimeout,

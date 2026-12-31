@@ -4,7 +4,7 @@
  * Runtime Environment:
  * - macOS native JavaScriptCore (ES2022+ with async/await & async generators)
  * - Runs inside an isolated, sandboxed XPC service (`PluginRunner.xpc`)
- * - All network requests and host capabilities are host-proxied and subject to manifest permissions
+ * - All network requests and host capabilities are host-proxied and checked against the host invocation and manifest
  *
  * Explicitly NOT Supported (DO NOT USE):
  * - No DOM / Browser globals (`window`, `document`, `localStorage`, `XMLHttpRequest`, `WebSocket`)
@@ -192,8 +192,7 @@ export interface PluginActionResultSnapshot {
  * Context payload passed to an Action plugin handler declared in `manifest.json` (`actions[].handler`).
  * Visibility predicates (`when: { hasResult, queryType }`) are evaluated host-side before invocation.
  * Basic query fields (`text`, `from`, `to`, `queryType`) and `result` snapshots are provided
- * automatically to result-surface actions without declaring `permissions.context`, which is
- * reserved for extended context metadata.
+ * automatically to result-surface actions.
  */
 export interface PluginActionContext {
   /** Action ID from `manifest.json` (`actions[].id`). */
@@ -258,7 +257,7 @@ export type PluginFetchAuth =
     };
 
 export interface PluginFetchInit {
-  /** HTTP method (must match manifest `permissions.network`). Defaults to `"GET"`. */
+  /** HTTP method. Defaults to `"GET"`. */
   method?: PluginHTTPMethod;
   /** Plain key-value HTTP headers. */
   headers?: Record<string, string>;
@@ -300,7 +299,7 @@ export interface PluginResponse {
 
 /**
  * Host-proxied streaming HTTP client (`easydict.http`).
- * Subject to the same `permissions.network` allowlist, redirect re-validation,
+ * Subject to the same `permissions.network` flag, redirect re-validation,
  * `VaporServer` hard block, and cancellation rules as `fetch()`.
  */
 export interface EasydictHTTP {
@@ -391,7 +390,7 @@ export interface EasydictCrypto {
 
 /**
  * Isolated per-plugin key-value persistence under `PluginData/<plugin-id>/`.
- * Requires `permissions.storage: true`. Values must be JSON-serializable and obey host quota limits.
+ * Available to both services and actions. Values must be JSON-serializable and obey host quota limits.
  */
 export interface EasydictStorage {
   /** Read a stored JSON value by key, or `undefined` if absent. */
@@ -417,7 +416,7 @@ export interface PluginUIQueryOptions {
 
 /**
  * Controlled host UI feedback and query navigation APIs.
- * Requires `permissions.ui: true`.
+ * Only available during a user-triggered action.
  */
 export interface EasydictUI {
   /** Display a brief non-blocking toast notification in Easydict. */
@@ -430,7 +429,7 @@ export interface EasydictUI {
 
 /**
  * Write-only clipboard bridge.
- * Requires `permissions.clipboard: true`. Reading the user's clipboard is intentionally not exposed.
+ * Only available during a user-triggered action. Reading the user's clipboard is intentionally not exposed.
  */
 export interface EasydictClipboard {
   /** Copy UTF-8 plain text to the macOS pasteboard. */
@@ -451,7 +450,7 @@ export interface PluginServiceTranslateOptions {
 
 /**
  * Controlled access to Easydict's built-in translation, language detection, and TTS services.
- * Requires `permissions.services: true`.
+ * Requires `permissions.services: true` and explicit user approval.
  * Host enforces built-in-only routing and anti-recursion guards (plugins cannot call other plugins).
  */
 export interface EasydictServices {
@@ -484,7 +483,7 @@ export interface PluginVocabularyEntry {
 
 /**
  * Vocabulary book bridge.
- * Requires `permissions.vocabulary: true`.
+ * Only available during a user-triggered action.
  */
 export interface EasydictVocabulary {
   /** Add an entry to the user's vocabulary collection. */
@@ -514,7 +513,7 @@ declare global {
 
   /**
    * Controlled host-proxied fetch.
-   * Enforces manifest origin/method/path allowlist, redirect re-validation,
+   * Enforces the network flag, redirect re-validation,
    * 5 MB response cap, and strictly blocks Easydict's own Vapor HTTP server port.
    */
   function fetch(url: string, init?: PluginFetchInit): Promise<PluginResponse>;

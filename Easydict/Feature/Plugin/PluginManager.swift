@@ -251,8 +251,9 @@ final class PluginManager: @unchecked Sendable {
 
         try verifyPermissionApprovals(
             manifest: manifest,
-            approvedDirectSecretRead: existing.approvedDirectSecretRead,
-            approvedBuiltInServices: existing.approvedBuiltInServices
+            approvedDirectSecretRead: existing.approvedDirectSecretRead && existing.manifest.requiresDirectSecretRead,
+            approvedBuiltInServices: existing.approvedBuiltInServices && manifest
+                .canReuseServiceApproval(from: existing.manifest)
         )
 
         let updated = try lock.withLock { () -> PluginRecord in
@@ -387,17 +388,7 @@ final class PluginManager: @unchecked Sendable {
         guard !record.approvedBuiltInServices else {
             return base
         }
-        return PluginPermissions(
-            network: base.network,
-            secrets: base.secrets,
-            storage: base.storage,
-            clipboard: base.clipboard,
-            context: base.context,
-            ui: base.ui,
-            services: nil,
-            allowAllBuiltInServices: false,
-            vocabulary: base.vocabulary
-        )
+        return PluginPermissions(network: base.network, secrets: base.secrets)
     }
 
     /// Evaluates whether `pluginID` is authorized to execute for `source`.

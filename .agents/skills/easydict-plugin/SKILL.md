@@ -38,9 +38,9 @@ Follow these hard runtime & security rules:
 
 - **Single self-contained `main.js`**: Runs in macOS native `JavaScriptCore` inside sandboxed `PluginRunner.xpc` (ES2022+). No `require`, no Node.js built-ins (`fs`, `Buffer`, `crypto`, `process`), no DOM (`window`, `document`, `localStorage`, `WebSocket`).
 - **Least-privilege `manifest.json`**:
-  - Declare every outbound origin, HTTP method, and path prefix in `permissions.network`.
-  - For `loopback` (`localhost`/`127.0.0.1`) or `intranet` origins, set `scope`, provide `reason`, and include an explicit port on plain `http://`. Easydict's own `VaporServer` port is always hard-blocked.
-  - Enable only required Phase 3 flags (`storage`, `clipboard`, `context`, `ui`, `services`, `vocabulary`).
+  - Use `network: true` for HTTP(S), including loopback and LAN. The Easydict server port stays blocked.
+  - Use `services: true` for built-in service calls. This requires approval. Only request `secrets.allowDirectRead` when plaintext access to the plugin's own credentials is essential.
+  - Storage and signing need no declaration. Call UI, clipboard and vocabulary APIs only from user-triggered actions, even in a plugin that also exports a service.
 - **Secrets**:
   - Declare credentials as `type: "secret"` in `options` (never set `default`).
   - Prefer `fetch` `auth` (`bearer` / `header` / `query`) or `easydict.crypto` (`{ secretRef }`) so plaintext secrets never enter JavaScript.
@@ -69,7 +69,7 @@ python3 scripts/easydict-plugin.py pack <plugin-dir> -o <out.edictplugin>
 
 ### 5. Debug Checklist
 
-- **Network request blocked**: Verify exact `origin` (scheme + host + port, no trailing slash), `methods`, `paths`, and any HTTP redirect destination.
+- **Network request blocked**: Check `permissions.network` and the destination, including redirects.
 - **Timeout / watchdog kill**: Ensure no synchronous busy loops and pass `signal` into `fetch` / `easydict.http.stream`.
 - **Action not visible**: Check `actions[].contexts` and host-evaluated `actions[].when` (`hasResult`, `queryType`).
 - **Plugin logs**: Inspect `~/Library/Application Support/<bundle-id>/logs/plugins/<plugin-id>/` (or `easydict.log` output).

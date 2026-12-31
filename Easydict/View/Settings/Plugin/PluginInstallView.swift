@@ -13,10 +13,7 @@ import SwiftUI
 
 // MARK: - PluginInstallView
 
-/// Pre-installation confirmation sheet displaying plugin identity, unverified developer notice,
-/// explicit Phase 1–3 permissions (network, secrets, storage, clipboard, context, UI, built-in services,
-/// vocabulary, actions), and required opt-in approvals for
-/// high-risk permissions.
+/// Confirm the package source and any sensitive capabilities before installation.
 struct PluginInstallView: View {
     // MARK: Lifecycle
 
@@ -335,82 +332,17 @@ struct PluginInstallView: View {
 
     @ViewBuilder
     private func permissionsCard(manifest: PluginManifest) -> some View {
-        let allowsNetwork = manifest.allowsNetwork
-        let secretPermissions = manifest.permissions?.secrets
-        let signing = secretPermissions?.signing ?? []
-        let hasDirectSecretRead = manifest.requiresDirectSecretRead
-        let actions = manifest.actions ?? []
-        let hasAnyPermission = allowsNetwork
-            || !signing.isEmpty
-            || hasDirectSecretRead
-            || manifest.hasExtendedPermissions
-            || !actions.isEmpty
-
-        VStack(alignment: .leading, spacing: 12) {
-            Text("plugin.install.permissions.title")
-                .font(.headline)
-
-            if !hasAnyPermission {
-                Text("plugin.install.permissions.none")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                if allowsNetwork {
+        if manifest.allowsNetwork || manifest.requiresDirectSecretRead || manifest.requiresBuiltInServicesPermission {
+            VStack(alignment: .leading, spacing: 10) {
+                if manifest.allowsNetwork {
                     PluginNetworkAccessRow()
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                        )
                 }
-
-                if manifest.hasExtendedPermissions {
-                    VStack(alignment: .leading, spacing: 8) {
-                        PluginExtendedPermissionsRows(manifest: manifest)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color(nsColor: .controlBackgroundColor))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                    )
-                }
-
-                if !actions.isEmpty {
-                    PluginActionsListView(actions: actions)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                        )
-                }
-
-                if !signing.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
-                        PluginBadge(titleKey: "plugin.permissions.signing.badge", tint: .green)
-                        Text("plugin.install.permissions.signing \(signing.map(\.displayName).joined(separator: ", "))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
+                PluginServicesSummary(manifest: manifest)
                 approvalCheckboxes(for: manifest)
             }
+        }
+        if let actions = manifest.actions, !actions.isEmpty {
+            PluginActionsListView(actions: actions)
         }
     }
 }
@@ -472,8 +404,10 @@ extension PluginInstallView {
             inspection = result
             existingRecord = pluginManager.plugin(id: result.manifest.id)
             if let existing = existingRecord {
-                approveDirectSecretRead = existing.approvedDirectSecretRead
-                approveBuiltInServices = existing.approvedBuiltInServices
+                approveDirectSecretRead = existing.approvedDirectSecretRead && existing.manifest
+                    .requiresDirectSecretRead
+                approveBuiltInServices = existing.approvedBuiltInServices && result.manifest
+                    .canReuseServiceApproval(from: existing.manifest)
             }
             loadError = nil
         } catch {

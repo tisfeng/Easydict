@@ -206,7 +206,7 @@ struct PluginPhase23CoreTests {
 
     // MARK: - 2. Isolated Plugin Storage
 
-    @Test("PluginStorage supports CRUD, quota enforcement, and permission denial over XPC")
+    @Test("PluginStorage supports CRUD, quota enforcement, and isolated storage over XPC")
     func testPluginStorageCRUDQuotaAndPermissions() async throws {
         let tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("plugin-storage-test-\(UUID().uuidString)", isDirectory: true)
@@ -232,7 +232,7 @@ struct PluginPhase23CoreTests {
         }
         #expect(try storage.keys(pluginID: "com.test.kv") == ["greeting", "stats"])
 
-        // XPC round-trip when permissions.storage == true.
+        // XPC round-trip without a storage grant.
         let script = """
         async function translate(query) {
             await easydict.storage.set('last', { word: query.text, n: 2 });
@@ -262,35 +262,11 @@ struct PluginPhase23CoreTests {
         )
         let result = try await runtime.execute(
             allowedReq,
-            networkPolicy: PluginNetworkPolicy(),
-            permissions: PluginPermissions(storage: true)
+            networkPolicy: PluginNetworkPolicy()
         )
         #expect(result.text.contains("\"word\":\"apple\""))
         #expect(result.text.contains("\"afterRemove\":true"))
         #expect(result.text.contains("\"afterClearCount\":0"))
-
-        // XPC permission denial when permissions.storage is not granted.
-        let deniedReq = PluginExecutionRequest(
-            pluginID: "com.test.xpc-kv-denied",
-            script: """
-            async function translate(query) {
-                await easydict.storage.set('k', 'v');
-                return { text: 'should not succeed' };
-            }
-            """,
-            query: PluginTranslateQuery(text: "apple", from: "en", to: "zh-Hans"),
-            timeoutSeconds: 5
-        )
-        do {
-            _ = try await runtime.execute(
-                deniedReq,
-                networkPolicy: PluginNetworkPolicy(),
-                permissions: PluginPermissions(storage: false)
-            )
-            Issue.record("Expected unauthorized storage error")
-        } catch let error as PluginError {
-            #expect(error.message.contains("permissions.storage"))
-        }
     }
 
     // MARK: - 3. Action Plugins & Pure-Swift `when` Matching
@@ -365,14 +341,11 @@ struct PluginPhase23CoreTests {
         #expect(textCaptured.withValue { $0.map(\.2) } == ["**apple**: 苹果"])
 
         do {
-            _ = try await runtime.executeAction(
+            _ = try await runtime.execute(
                 PluginExecutionRequest(
-                    pluginID: "com.example.denied-action",
-                    script: "async function run(ctx) { await easydict.clipboard.writeText('nope'); }",
-                    functionName: "run",
-                    executionKind: .action,
-                    query: wordContext.query,
-                    actionContext: wordContext
+                    pluginID: "com.example.denied-service",
+                    script: "async function translate() { await easydict.clipboard.writeText('nope'); }",
+                    query: wordContext.query
                 ),
                 networkPolicy: PluginNetworkPolicy(),
                 permissions: PluginPermissions()
@@ -407,11 +380,6 @@ extension PluginPhase23CoreTests {
           "name": "Action Helper",
           "version": "1.0.0",
           "main": "main.js",
-          "permissions": {
-            "clipboard": ["write"],
-            "context": ["result"],
-            "ui": ["toast", "text"]
-          },
           "services": [],
           "actions": [
             {
@@ -602,14 +570,10 @@ extension PluginPhase23CoreTests {
         )
 
         let runtime = PluginRuntimeManager(hostCapabilities: PluginHostCapabilities(hooks: hooks))
-        let permissions = PluginPermissions(
-            ui: ["query"],
-            services: ["google", "detectLanguage", "speak"],
-            vocabulary: ["add"]
-        )
+        let permissions = PluginPermissions(services: true)
 
         let script = """
-        async function translate(query) {
+        async function translate({ query }) {
             const lang = await easydict.services.detectLanguage(query.text);
             const res = await easydict.services.translate({
                 service: 'google',
@@ -633,6 +597,7 @@ extension PluginPhase23CoreTests {
             PluginExecutionRequest(
                 pluginID: "com.example.host-caps",
                 script: script,
+                executionKind: .action,
                 query: PluginTranslateQuery(text: "apple", from: "auto", to: "zh-Hans")
             ),
             networkPolicy: PluginNetworkPolicy(),
@@ -664,7 +629,7 @@ extension PluginPhase23CoreTests {
                     query: PluginTranslateQuery(text: "hi", from: "en", to: "zh-Hans")
                 ),
                 networkPolicy: PluginNetworkPolicy(),
-                permissions: PluginPermissions(services: ["google"])
+                permissions: PluginPermissions(services: true)
             )
             Issue.record("Expected plugin recursion block")
         } catch let error as PluginError {
@@ -687,7 +652,7 @@ extension PluginPhase23CoreTests {
                     query: PluginTranslateQuery(text: "hi", from: "en", to: "zh-Hans")
                 ),
                 networkPolicy: PluginNetworkPolicy(),
-                permissions: PluginPermissions(services: ["google"])
+                permissions: PluginPermissions(services: true)
             )
             Issue.record("Expected max 5 service calls error")
         } catch let error as PluginError {

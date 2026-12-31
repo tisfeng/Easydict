@@ -279,7 +279,6 @@ struct PluginExecutionRequest: Codable, Equatable, Sendable {
     var env: PluginRuntimeEnv?
     var options: [String: PluginOptionValue]?
     var allowDirectSecretRead = false
-    var allowedSigningAlgorithms: [String]?
 }
 
 // MARK: - PluginTranslateResult
@@ -420,11 +419,6 @@ struct PluginCryptoRequest: Codable, Equatable, Sendable {
     var keyCredentialID: String?
     var keyUTF8: String?
     var outputEncoding = "hex"
-
-    var usesSecret: Bool {
-        keyCredentialID != nil ||
-            (inputParts?.contains { if case .secretRef = $0 { return true }; return false } ?? false)
-    }
 }
 
 // MARK: - PluginCryptoResponse

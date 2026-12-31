@@ -385,7 +385,6 @@ extension PluginQueryService {
         let options: [String: PluginOptionValue]
         let pluginVersion: String
         let allowDirectSecretRead: Bool
-        let allowedSigningAlgorithms: [String]?
         let permissions: PluginPermissions
     }
 
@@ -470,8 +469,7 @@ extension PluginQueryService {
             timeoutSeconds: config.timeoutSeconds,
             env: env,
             options: config.options,
-            allowDirectSecretRead: config.allowDirectSecretRead,
-            allowedSigningAlgorithms: config.allowedSigningAlgorithms
+            allowDirectSecretRead: config.allowDirectSecretRead
         )
     }
 
@@ -613,7 +611,6 @@ extension PluginQueryService {
                 options: pluginManager.options(for: pluginID),
                 pluginVersion: record.manifest.version,
                 allowDirectSecretRead: record.manifest.requiresDirectSecretRead && record.approvedDirectSecretRead,
-                allowedSigningAlgorithms: (record.manifest.permissions?.secrets?.signing ?? []).map(\.rawValue),
                 permissions: pluginManager.effectivePermissions(for: record)
             )
         }
@@ -626,7 +623,6 @@ extension PluginQueryService {
                 options: standaloneDefinition.options,
                 pluginVersion: "1.0.0",
                 allowDirectSecretRead: standaloneDefinition.allowDirectSecretRead,
-                allowedSigningAlgorithms: nil,
                 permissions: standaloneDefinition.permissions
             )
         }

@@ -45,12 +45,6 @@ extension PluginPhase23CoreTests {
         """
         let manifest = try PluginManifestValidator.decodeAndValidate(from: Data(manifestJSON.utf8))
         let perms = try #require(manifest.permissions)
-        #expect(perms.allowsStorage == true)
-        #expect(perms.allowsClipboard("write") == true)
-        #expect(perms.allowsUI("toast") == true)
-        #expect(perms.allowsUI("text") == true)
-        #expect(perms.allowsUI("query") == true)
-        #expect(perms.allowsVocabulary("add") == true)
         #expect(perms.allowsService("google") == true)
         #expect(perms.allowsService("detectLanguage") == true)
         #expect(perms.allowsService("plugin.evil") == false)
@@ -197,7 +191,7 @@ extension PluginPhase23CoreTests {
         )
 
         let script = """
-        async function* translate(query) {
+        async function save({ query }) {
             await easydict.ui.showToast('Streaming...', 'info');
             await easydict.ui.showText('Preview', 'Header');
             const svc = await easydict.services.translate(query.text, { serviceId: 'google', from: 'en', to: 'zh-Hans' });
@@ -209,6 +203,8 @@ extension PluginPhase23CoreTests {
                 sourceLanguage: 'en',
                 targetLanguage: 'zh-Hans',
             });
+        }
+        async function* translate(query) {
             for await (const chunk of easydict.http.stream('https://api.example.com/sse', { method: 'GET' })) {
                 yield { delta: chunk.replace('data: ', '').trim() };
             }
@@ -216,10 +212,17 @@ extension PluginPhase23CoreTests {
         """
 
         let policy = PluginNetworkPolicy(allowsNetwork: true)
-        let perms = PluginPermissions(
-            ui: ["toast", "text"],
-            allowAllBuiltInServices: true,
-            vocabulary: ["add"]
+        let perms = PluginPermissions(services: true)
+        _ = try await runtime.executeAction(
+            PluginExecutionRequest(
+                pluginID: "com.example.direct-stream",
+                script: script,
+                functionName: "save",
+                executionKind: .action,
+                query: PluginTranslateQuery(text: "apple", from: "en", to: "zh-Hans")
+            ),
+            networkPolicy: policy,
+            permissions: perms
         )
 
         let result = try await runtime.executeStream(
@@ -382,13 +385,13 @@ extension PluginPhase23CoreTests {
         let req = PluginExecutionRequest(
             pluginID: "test.vocabstring",
             script: script,
+            executionKind: .action,
             query: PluginTranslateQuery(text: "serendipity", from: "en", to: "zh-Hans"),
             timeoutSeconds: 5
         )
         _ = try await runtime.execute(
             req,
-            networkPolicy: PluginNetworkPolicy(),
-            permissions: PluginPermissions(vocabulary: ["add"])
+            networkPolicy: PluginNetworkPolicy()
         )
         let entries = added.withValue { $0 }
         #expect(entries.count == 1)
@@ -418,7 +421,7 @@ extension PluginPhase23CoreTests {
                     query: PluginTranslateQuery(text: "hi", from: "en", to: "zh-Hans")
                 ),
                 networkPolicy: PluginNetworkPolicy(),
-                permissions: PluginPermissions(services: ["google"], allowAllBuiltInServices: true)
+                permissions: PluginPermissions(services: true)
             )
             Issue.record("Expected invalidRequest error for blank serviceId")
         } catch let error as PluginError {
