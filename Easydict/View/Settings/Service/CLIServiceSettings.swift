@@ -13,12 +13,14 @@ import SwiftUI
 
 // MARK: - IdleLifetimeOptions
 
-struct IdleLifetimeOptions: View {
+struct IdleLifetimeOptions<Value: Hashable>: View {
+    let value: (CLIIdleLifetime) -> Value
+
     var body: some View {
-        Text("service.cli.idle.ten_minutes").tag(CLIIdleLifetime.tenMinutes)
-        Text("service.cli.idle.hour").tag(CLIIdleLifetime.oneHour)
-        Text("service.cli.idle.six_hours").tag(CLIIdleLifetime.sixHours)
-        Text("service.cli.idle.forever").tag(CLIIdleLifetime.forever)
+        Text("service.cli.idle.ten_minutes").tag(value(.tenMinutes))
+        Text("service.cli.idle.hour").tag(value(.oneHour))
+        Text("service.cli.idle.six_hours").tag(value(.sixHours))
+        Text("service.cli.idle.forever").tag(value(.forever))
     }
 }
 
@@ -46,7 +48,7 @@ struct CLIServiceSettings: View {
             CLIModelConfigurationRows(service: service, catalogStore: service.cliCatalogStore)
                 .id(serviceID)
             Picker("service.cli.idle.title", selection: $lifetime) {
-                IdleLifetimeOptions()
+                IdleLifetimeOptions { $0 }
             }
             .onChange(of: lifetime) { CLIService.updateRuntimes() }
 

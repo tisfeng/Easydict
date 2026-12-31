@@ -200,7 +200,8 @@ struct LanguageAndSpeechSheet: View {
                         .help("setting.speech.preview")
                     }
                     Picker("setting.speech.lifetime", selection: $lifetime) {
-                        IdleLifetimeOptions()
+                        Text("setting.speech.immediate").tag(OfflineRetention.immediate)
+                        IdleLifetimeOptions { $0.rawValue }
                     }
                     .onChange(of: lifetime) { Task { await OfflineSpeech.shared.updateLifetime() } }
                 }

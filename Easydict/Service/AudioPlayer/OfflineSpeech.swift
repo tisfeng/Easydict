@@ -26,10 +26,17 @@ enum MiliVoice: String, CaseIterable, Defaults.Serializable {
     }
 }
 
+// MARK: - OfflineRetention
+
+enum OfflineRetention {
+    // CLI presets use zero for forever. Keep their persisted seconds compatible.
+    static let immediate = -1
+}
+
 extension Defaults.Keys {
     static let offlineSpeech = Key<Bool>("offlineSpeech", default: true)
     static let offlineVoice = Key<MiliVoice>("offlineVoice", default: .suqing)
-    static let offlineLifetime = Key<CLIIdleLifetime>("offlineSpeechLifetime", default: .tenMinutes)
+    static let offlineLifetime = Key<Int>("offlineSpeechLifetime", default: CLIIdleLifetime.tenMinutes.rawValue)
 }
 
 extension Pronunciation {
@@ -60,7 +67,7 @@ actor OfflineSpeech {
 
     private init() {
         pressure.setEventHandler { [weak self] in
-            Task { await self?.releaseIfIdle() }
+            Task { await self?.releaseIfIdle("memory pressure") }
         }
         pressure.resume()
     }
@@ -73,15 +80,16 @@ actor OfflineSpeech {
         expiry?.cancel()
         expiry = nil
         guard model != nil, active == 0 else { return }
-        guard Defaults[.offlineSpeech] else { return releaseIfIdle() }
-        let seconds = Defaults[.offlineLifetime].rawValue
+        guard Defaults[.offlineSpeech] else { return releaseIfIdle("disabled") }
+        let seconds = Defaults[.offlineLifetime]
+        if seconds == OfflineRetention.immediate { return releaseIfIdle("immediate") }
         guard seconds > 0 else { return }
         let deadline = lastUse.advanced(by: .seconds(seconds))
         expiry = Task {
             do {
                 try await Task.sleep(until: deadline, clock: .continuous)
                 try Task.checkCancellation()
-                releaseIfIdle()
+                releaseIfIdle("expired")
             } catch {}
         }
     }
@@ -89,12 +97,14 @@ actor OfflineSpeech {
     func synthesize(
         _ text: String,
         voice: MiliVoice,
-        deliver: @MainActor @Sendable ([Float]) async throws -> ()
+        deliver: @Sendable ([Float]) async throws -> (),
+        finish: @Sendable () async -> () = {}
     ) async throws {
         try Task.checkCancellation()
+        let startTime = ContinuousClock.now
         if model == nil, let path = Bundle.main.url(forResource: "Mili", withExtension: nil) {
             model = ed_model_create(path.path)
-            if model != nil { logInfo("Loaded mili-tts offline speech model") }
+            if model != nil { logInfo("[TTS] Loaded mili-tts in \(elapsed(since: startTime))") }
         }
         guard let model else { throw OfflineSpeechError.unavailable }
         expiry?.cancel()
@@ -117,10 +127,12 @@ actor OfflineSpeech {
             let buffer = UnsafeBufferPointer(start: samples, count: count)
             let start = produced ? 0 : Self.leadingSilence(buffer)
             try Task.checkCancellation()
+            if !produced { logInfo("[TTS] mili-tts first buffer ready in \(elapsed(since: startTime))") }
             try await deliver(Array(buffer.dropFirst(start)))
             produced = true
         }
         guard produced else { throw OfflineSpeechError.empty }
+        await finish()
     }
 
     // MARK: Private
@@ -137,58 +149,101 @@ actor OfflineSpeech {
         return max(0, onset - 960)
     }
 
-    private func releaseIfIdle() {
+    private func elapsed(since start: ContinuousClock.Instant) -> String {
+        let duration = start.duration(to: .now).components
+        let milliseconds = Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15
+        return String(format: "%.2f ms", milliseconds)
+    }
+
+    private func releaseIfIdle(_ reason: String) {
         guard active == 0, let model else { return }
+        let start = ContinuousClock.now
         ed_model_destroy(model)
         self.model = nil
-        logInfo("Released mili-tts offline speech model")
+        logInfo("[TTS] Released mili-tts in \(elapsed(since: start)) | \(reason)")
     }
 }
 
 // MARK: - PCMPlayer
 
-/// Keep at most two sentences queued. Stopping the owning player cancels its stream waiter.
+/// Keep at most two sentences queued. Cancellation wakes the stream waiter.
 @MainActor
 final class PCMPlayer {
     // MARK: Internal
 
     var started: Bool { pending != nil }
 
-    func enqueue(_ samples: [Float]) async throws {
+    func enqueue(_ samples: [Float], description: String) async throws {
         try Task.checkCancellation()
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else { throw OfflineSpeechError.empty }
-        buffer.frameLength = buffer.frameCapacity
-        samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: $0.count) }
-        if !started {
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: format)
-            try engine.start()
-            node.play()
-        }
         let previous = pending
         let (stream, completion) = AsyncStream<()>.makeStream()
+        try await output.schedule(samples, completion: completion)
         pending = stream
-        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in completion.finish() }
-        if let previous { for await _ in previous {} }
+        if let previous {
+            for await _ in previous {}
+        } else if !Task.isCancelled {
+            logInfo("[TTS] Playing | \(description)")
+        }
     }
 
     func finish() async {
         if let pending { for await _ in pending {} }
-        stop()
     }
 
     func stop() {
-        if engine.isRunning {
-            node.stop()
-            engine.stop()
-        }
+        guard !stopped else { return }
+        stopped = true
+        output.stop()
     }
 
     // MARK: Private
 
-    private let engine = AVAudioEngine()
-    private let node = AVAudioPlayerNode()
+    /// Only the serial queue touches the engine and node. Enforce its QoS even for UI requests.
+    private final class Output: @unchecked Sendable {
+        // MARK: Internal
+
+        @MainActor
+        func schedule(_ samples: [Float], completion: AsyncStream<()>.Continuation) async throws {
+            try await withCheckedThrowingContinuation { (result: CheckedContinuation<(), Error>) in
+                Self.queue.async(qos: .default, flags: .enforceQoS) { [self] in
+                    result.resume(with: Result { try play(samples, completion: completion) })
+                }
+            }
+        }
+
+        func stop() {
+            Self.queue.async(qos: .default, flags: .enforceQoS) { [self] in
+                guard engine.isRunning else { return }
+                node.stop()
+                engine.stop()
+            }
+        }
+
+        // MARK: Private
+
+        private static let queue = DispatchQueue(label: "Easydict.PCMPlayer", qos: .default)
+
+        private lazy var engine = AVAudioEngine()
+        private lazy var node = AVAudioPlayerNode()
+
+        private func play(_ samples: [Float], completion: AsyncStream<()>.Continuation) throws {
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+                  let channel = buffer.floatChannelData?[0] else { throw OfflineSpeechError.empty }
+            buffer.frameLength = buffer.frameCapacity
+            samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: $0.count) }
+            if node.engine == nil {
+                engine.attach(node)
+                engine.connect(node, to: engine.mainMixerNode, format: format)
+                try engine.start()
+                node.play()
+            }
+            guard engine.isRunning else { throw OfflineSpeechError.unavailable }
+            node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in completion.finish() }
+        }
+    }
+
+    private let output = Output()
     private var pending: AsyncStream<()>?
+    private var stopped = false
 }

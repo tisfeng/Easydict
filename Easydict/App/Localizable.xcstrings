@@ -50604,6 +50604,100 @@
         }
       }
     },
+    "setting.speech.immediate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach Wiedergabe freigeben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release after playback"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liberar al terminar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Libérer après la lecture"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rilascia dopo la lettura"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生後すぐに解放"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생 후 즉시 해제"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liberar após a leitura"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Освободить после чтения"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uvoľniť po prehratí"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คืนหน่วยความจำทันทีหลังเล่น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalma bitince serbest bırak"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پڑھنے کے فوراً بعد خالی کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放后立即释放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放後立即釋放"
+          }
+        }
+      }
+    },
     "setting.speech.lifetime" : {
       "localizations" : {
         "de" : {
@@ -50985,91 +51079,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für Mandarin und US-Englisch. Sonst wird der Standarddienst verwendet."
+            "value" : "Für Mandarin, US-Englisch und gemischte Texte. Britisches Englisch und andere Sprachen verwenden den bisherigen Dienst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supports Mandarin and US English. Falls back to your usual speech service when unavailable."
+            "value" : "Supports Mandarin, US English and mixed Chinese and English. British English and other languages use your usual speech service."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para chino mandarín e inglés de EE. UU. Si no está disponible, se usará el servicio habitual."
+            "value" : "Admite mandarín, inglés de EE. UU. y textos mixtos. Para el inglés británico y otros idiomas se usa el servicio habitual."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour le mandarin et l’anglais américain. Si la voix est indisponible, le service habituel prend le relais."
+            "value" : "Prend en charge le mandarin, l’anglais américain et les textes bilingues. L’anglais britannique et les autres langues utilisent le service habituel."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per il cinese mandarino e l’inglese americano. Se la voce non è disponibile, viene usato il servizio abituale."
+            "value" : "Supporta mandarino, inglese americano e testi misti. Per l’inglese britannico e le altre lingue viene usato il servizio abituale."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中国語（普通話）と米国英語に対応。利用できない場合は通常の読み上げサービスを使います。"
+            "value" : "中国語（標準語）、アメリカ英語とその混在に対応します。イギリス英語とその他の言語は通常のサービスで読み上げます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "표준 중국어와 미국 영어를 지원합니다. 사용할 수 없으면 기존 읽기 서비스를 사용합니다."
+            "value" : "표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 지원합니다. 영국 영어와 다른 언어는 기존 서비스를 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para mandarim e inglês americano. Se indisponível, usa o serviço habitual."
+            "value" : "Compatível com mandarim, inglês americano e textos mistos. Para inglês britânico e outros idiomas, usa o serviço habitual."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для китайского (путунхуа) и американского английского. Если голос недоступен, используется обычный сервис."
+            "value" : "Поддерживаются путунхуа, американский английский и их сочетание. Для британского английского и других языков используется обычный сервис."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pre mandarínčinu a americkú angličtinu. Ak hlas nie je dostupný, použije sa bežná služba."
+            "value" : "Podporuje mandarínčinu, americkú angličtinu a ich kombináciu. Britská angličtina a ostatné jazyky používajú bežnú službu."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "รองรับภาษาจีนกลางและภาษาอังกฤษแบบอเมริกัน หากใช้งานไม่ได้จะใช้บริการอ่านตามปกติ"
+            "value" : "รองรับภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษา ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเดิม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mandarin ve Amerikan İngilizcesini destekler. Kullanılamadığında normal seslendirme hizmeti kullanılır."
+            "value" : "Mandarin Çincesi, Amerikan İngilizcesi ve ikisini içeren metinler desteklenir. Britanya İngilizcesi ve diğer diller için her zamanki hizmet kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مینڈرین چینی اور امریکی انگریزی کے لیے۔ دستیاب نہ ہو تو معمول کی سروس استعمال ہوگی۔"
+            "value" : "مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں پر مشتمل متن پڑھا جا سکتا ہے۔ برطانوی انگریزی اور دیگر زبانوں کے لیے معمول کی سروس استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "支持普通话、美式英语和中英混读。不可用时按原设置朗读。"
+            "value" : "支持普通话、美式英语和中英混读。选择英式发音或朗读其他语言时，使用原有朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "支援國語、美式英語和中英混讀。無法使用時依原設定朗讀。"
+            "value" : "支援國語、美式英語和中英混讀。選擇英式發音或朗讀其他語言時，使用原有朗讀服務。"
           }
         }
       }

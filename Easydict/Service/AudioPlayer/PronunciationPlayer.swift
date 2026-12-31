@@ -30,6 +30,8 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
                 .sink { [weak self] notification in
                     guard let self, let item = notification.object as? AVPlayerItem,
                           item === player?.currentItem else { return }
+                    let ended = notification.name == AVPlayerItem.didPlayToEndTimeNotification
+                    logInfo("[TTS] \(ended ? "Finished" : "Interrupted") | \(audioSource)")
                     self.isPlaying = false
                 }
                 .store(in: &subscriptions)
@@ -72,16 +74,23 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         stop()
         isPlaying = true
         task = Task { [weak self] in
-            _ = await self?.playOffline("欢迎使用 Easydict，让语言不再成为交流的障碍。")
+            guard !Task.isCancelled else { return }
+            _ = await self?.playOffline(Pronunciation(
+                text: "欢迎使用 Easydict，让语言不再成为交流的障碍。",
+                language: .simplifiedChinese,
+                accent: nil
+            ))
             if !Task.isCancelled { self?.isPlaying = false }
         }
     }
 
     func stop() {
+        if isPlaying { logInfo("[TTS] Cancelled | \(audioSource)") }
         task?.cancel()
         task = nil
         pcm?.stop()
         pcm = nil
+        playbackObserver = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         synthesizer?.delegate = nil
@@ -90,18 +99,26 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         isPlaying = false
     }
 
+    nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        logInfo(
+            "[TTS] Playing | Apple | \(utterance.voice?.language ?? "")\(Pronunciation.logSnippet(utterance.speechString))"
+        )
+    }
+
     nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        finishSpeech(sender)
+        finishSpeech(sender, cancelled: false)
     }
 
     nonisolated func speechSynthesizer(_ sender: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        finishSpeech(sender)
+        finishSpeech(sender, cancelled: true)
     }
 
     // MARK: Private
 
+    private var audioSource = "pending"
     private var task: Task<(), Never>?
     private var player: AVPlayer?
+    private var playbackObserver: AnyCancellable?
     private var pcm: PCMPlayer?
     private var synthesizer: AVSpeechSynthesizer?
     private var subscriptions = Set<AnyCancellable>()
@@ -110,7 +127,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         _ request: Pronunciation, audioURL: String?,
         service: QueryService, preferYoudao: Bool
     ) async throws
-        -> AVURLAsset {
+        -> WordAudioCache.Audio {
         let source: String
         if let audioURL, !audioURL.isEmpty {
             source = audioURL
@@ -130,33 +147,40 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         )
     }
 
-    private nonisolated func finishSpeech(_ sender: AVSpeechSynthesizer) {
+    private nonisolated func finishSpeech(_ sender: AVSpeechSynthesizer, cancelled: Bool) {
         let finished = ObjectIdentifier(sender)
         DispatchQueue.main.async { [weak self] in
             guard let self, let synthesizer, ObjectIdentifier(synthesizer) == finished else { return }
+            logInfo("[TTS] \(cancelled ? "Cancelled" : "Finished") | Apple")
             self.synthesizer = nil
             isPlaying = false
         }
     }
 
     /// Once audio starts, never repeat the text through another service.
-    private func playOffline(_ text: String) async -> Bool {
+    private func playOffline(_ request: Pronunciation) async -> Bool {
         let playback = PCMPlayer()
         pcm = playback
-        defer {
-            playback.stop()
-            if pcm === playback { pcm = nil }
-        }
+        let voice = Defaults[.offlineVoice]
+        audioSource = "mili-tts | \(voice.rawValue)"
+        let description = "\(audioSource) | \(request.logDescription)"
+        logInfo("[TTS] Synthesizing | \(audioSource)")
         do {
-            try await OfflineSpeech.shared.synthesize(text, voice: Defaults[.offlineVoice]) { samples in
-                try await playback.enqueue(samples)
+            try await OfflineSpeech.shared.synthesize(request.text, voice: voice) { samples in
+                try await playback.enqueue(samples, description: description)
+            } finish: {
+                await playback.finish()
+                if !Task.isCancelled { logInfo("[TTS] Finished | mili-tts") }
             }
-            await playback.finish()
         } catch {
-            if !Task.isCancelled { logWarn("Offline speech failed: \(error)") }
+            if !Task.isCancelled { logWarn("[TTS] mili-tts failed | \(error)") }
         }
-        if playback.started, !Task.isCancelled { isPlaying = false }
-        return playback.started || Task.isCancelled
+        playback.stop()
+        let started = playback.started
+        if pcm === playback { pcm = nil }
+        guard !Task.isCancelled else { return true }
+        if started { isPlaying = false }
+        return started
     }
 
     private func start(
@@ -169,32 +193,40 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         guard !request.text.isEmpty else { return }
         stop()
         isPlaying = true
+        audioSource = "pending"
         let defaultType = AppConfiguration.shared.defaultTTSServiceType
         let preferYoudao = AppConfiguration.shared.preferYoudaoTTSForEnglishWord
         task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let local = !explicitService && Defaults[.offlineSpeech] &&
                 request.supportsOffline(preferBritish: AppConfiguration.shared.pronunciation == .uk)
             let recorded = isPhonetic || audioURL?.isEmpty == false
-            if local, !recorded, await self?.playOffline(request.text) != false { return }
+            if local, !recorded {
+                if await self?.playOffline(request) != false { return }
+                logInfo("[TTS] Falling back from mili-tts")
+            } else if !explicitService, !recorded, Defaults[.offlineSpeech], request.language == .english {
+                logInfo("[TTS] Skipped mili-tts | English accent: \(request.accent ?? "UK")")
+            }
             guard !Task.isCancelled else { return }
             let primary = service ?? QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue)
             if let primary, primary.serviceType() != .apple || audioURL?.isEmpty == false {
+                self?.audioSource = primary.serviceType().rawValue
                 do {
                     let asset = try await Self.resolve(
                         request, audioURL: audioURL,
                         service: primary, preferYoudao: preferYoudao && !isPhonetic
                     )
                     try Task.checkCancellation()
-                    self?.play(asset)
+                    self?.play(asset, request: request)
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
                     logWarn(
-                        "Pronunciation unavailable for \(primary.serviceType().rawValue): \(error.localizedDescription)"
+                        "[TTS] \(primary.serviceType().rawValue) unavailable, trying fallback | \((error as NSError).code)"
                     )
                 }
 
-                if local, recorded, await self?.playOffline(request.text) != false { return }
+                if local, recorded, await self?.playOffline(request) != false { return }
                 if primary.serviceType() != defaultType, defaultType != .apple,
                    let fallback = QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue),
                    let asset = try? await Self.resolve(
@@ -202,26 +234,33 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
                        service: fallback, preferYoudao: preferYoudao
                    ) {
                     guard !Task.isCancelled else { return }
-                    self?.play(asset)
+                    self?.play(asset, request: request)
                     return
                 }
             }
             guard !Task.isCancelled else { return }
-            self?.speak(request.text, language: request.language)
+            self?.speak(request)
         }
     }
 
-    private func speak(_ text: String, language: TranslationLanguage) {
+    private func speak(_ request: Pronunciation) {
         let speech = AVSpeechSynthesizer()
         speech.delegate = self
         synthesizer = speech
-        speech.speak(AppleSpeechService.utterance(for: text, language: language))
+        audioSource = "Apple"
+        let utterance = AppleSpeechService.utterance(for: request.text, language: request.language)
+        speech.speak(utterance)
     }
 
-    private func play(_ asset: AVURLAsset) {
+    private func play(_ audio: WordAudioCache.Audio, request: Pronunciation) {
+        audioSource = audio.source
         let player = player ?? AVPlayer()
         self.player = player
-        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        player.replaceCurrentItem(with: AVPlayerItem(asset: audio.asset))
+        let description = "\(audioSource) | \(request.logDescription)"
+        playbackObserver = player.publisher(for: \.timeControlStatus)
+            .first { $0 == .playing }
+            .sink { _ in logInfo("[TTS] Playing | \(description)") }
         player.play()
     }
 }

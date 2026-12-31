@@ -14,6 +14,26 @@ struct Pronunciation {
     let text: String
     let language: TranslationLanguage
     let accent: String?
+
+    var logDescription: String {
+        var description = language.rawValue
+        if language == .english, let accent { description += " (\(accent))" }
+        return description + Self.logSnippet(text)
+    }
+
+    static func logSnippet(_ text: String) -> String {
+        #if DEBUG
+        var snippet = ""
+        for character in text {
+            if character.isWhitespace, snippet.isEmpty || snippet.last == " " { continue }
+            snippet.append(character.isWhitespace ? " " : character)
+            if snippet.count > 40 { break }
+        }
+        return " | \"\(snippet.prefix(40))\(snippet.count > 40 ? "…" : "")\""
+        #else
+        return ""
+        #endif
+    }
 }
 
 // MARK: - WordAudioCache
@@ -21,6 +41,11 @@ struct Pronunciation {
 /// Shared by the providers that return local files and the player that downloads remote pronunciations.
 enum WordAudioCache {
     // MARK: Internal
+
+    struct Audio {
+        let asset: AVURLAsset
+        let source: String
+    }
 
     static func fileURL(
         _ text: String,
@@ -53,28 +78,37 @@ enum WordAudioCache {
         serviceType: ServiceType,
         preferYoudao: Bool
     ) async throws
-        -> AVURLAsset {
+        -> Audio {
+        let provider = serviceType.rawValue
         let text = pronunciation.text
         let language = pronunciation.language
         let accent = pronunciation.accent
         let isWord = text.isEnglishWord(withLanguage: language)
         if isWord && preferYoudao {
             let preferred = fileURL(text, language: language, accent: accent, serviceType: .youdao)
-            if FileManager.default.fileExists(atPath: preferred.path) { return try await localAsset(preferred) }
+            if FileManager.default.fileExists(atPath: preferred.path) {
+                return try await Audio(asset: localAsset(preferred), source: "Youdao | cache")
+            }
         }
         if source.hasPrefix("/") {
-            return try await localAsset(URL(fileURLWithPath: source))
+            let url = URL(fileURLWithPath: source)
+            let inCache = url.deletingLastPathComponent().standardizedFileURL ==
+                AppPathManager.current.audioCacheDirectory.standardizedFileURL
+            let origin = inCache ? "cache file" : "file"
+            return try await Audio(asset: localAsset(url), source: "\(provider) | \(origin)")
         }
         let cached = fileURL(text, language: language, accent: accent, serviceType: serviceType)
-        if FileManager.default.fileExists(atPath: cached.path) { return try await localAsset(cached) }
+        if FileManager.default.fileExists(atPath: cached.path) {
+            return try await Audio(asset: localAsset(cached), source: "\(provider) | cache")
+        }
 
         guard let url = URL(string: source) else { throw URLError(.badURL) }
-        if url.isFileURL { return try await localAsset(url) }
+        if url.isFileURL { return try await Audio(asset: localAsset(url), source: "\(provider) | file") }
         guard url.scheme != nil, url.host != nil else { throw URLError(.badURL) }
         if !isWord {
             let asset = AVURLAsset(url: url)
             guard try await asset.load(.isPlayable) else { throw URLError(.cannotDecodeContentData) }
-            return asset
+            return Audio(asset: asset, source: provider)
         }
 
         let request = URLRequest(url: url, timeoutInterval: AppConstants.networkTimeoutInterval)
@@ -88,9 +122,9 @@ enum WordAudioCache {
         do {
             try FileManager.default.moveItem(at: temporary, to: cached)
         } catch CocoaError.fileWriteFileExists {
-            return try await localAsset(cached)
+            return try await Audio(asset: localAsset(cached), source: "\(provider) | cache")
         }
-        return try await localAsset(cached)
+        return try await Audio(asset: localAsset(cached), source: provider)
     }
 
     // MARK: Private
