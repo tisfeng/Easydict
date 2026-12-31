@@ -50,6 +50,9 @@ fn load(root: &Path) -> Option<EDModel> {
 
 #[no_mangle]
 pub unsafe extern "C" fn ed_model_create(directory: *const c_char) -> *mut EDModel {
+    if directory.is_null() {
+        return ptr::null_mut();
+    }
     catch_unwind(|| load(Path::new(CStr::from_ptr(directory).to_str().ok()?)))
         .ok()
         .flatten()
@@ -58,11 +61,16 @@ pub unsafe extern "C" fn ed_model_create(directory: *const c_char) -> *mut EDMod
 
 #[no_mangle]
 pub unsafe extern "C" fn ed_model_destroy(model: *mut EDModel) {
-    drop(Box::from_raw(model));
+    if !model.is_null() {
+        drop(Box::from_raw(model));
+    }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ed_read(model: *const EDModel, text: *const c_char) -> *mut EDReading {
+    if model.is_null() || text.is_null() {
+        return ptr::null_mut();
+    }
     catch_unwind(AssertUnwindSafe(|| {
         let input = CStr::from_ptr(text).to_str().ok()?;
         let sentences = (*model).engine.read_bilingual(input).into_iter();
@@ -78,7 +86,9 @@ pub unsafe extern "C" fn ed_read(model: *const EDModel, text: *const c_char) -> 
 
 #[no_mangle]
 pub unsafe extern "C" fn ed_reading_destroy(reading: *mut EDReading) {
-    drop(Box::from_raw(reading));
+    if !reading.is_null() {
+        drop(Box::from_raw(reading));
+    }
 }
 
 #[no_mangle]
@@ -89,6 +99,13 @@ pub unsafe extern "C" fn ed_next_at_rate(
     rate: f32,
     samples: *mut *const f32,
 ) -> isize {
+    if samples.is_null() {
+        return -1;
+    }
+    *samples = ptr::null();
+    if model.is_null() || reading.is_null() || voice.is_null() {
+        return -1;
+    }
     catch_unwind(AssertUnwindSafe(|| {
         let reading = &mut *reading;
         let Some(s) = reading.sentences.next() else {
@@ -111,10 +128,10 @@ pub unsafe extern "C" fn ed_next_at_rate(
             return -1;
         };
         reading.audio = result.audio();
-        *samples = reading.audio.as_ptr();
         if reading.audio.is_empty() {
             -1
         } else {
+            *samples = reading.audio.as_ptr();
             reading.audio.len() as isize
         }
     }))

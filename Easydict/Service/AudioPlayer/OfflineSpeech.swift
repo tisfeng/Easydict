@@ -170,6 +170,12 @@ actor OfflineSpeech {
 /// Keep at most two sentences queued. Cancellation wakes the stream waiter.
 @MainActor
 final class PCMPlayer {
+    // MARK: Lifecycle
+
+    init(onInterruption: @escaping @MainActor @Sendable (PCMPlayer) -> ()) {
+        self.onInterruption = onInterruption
+    }
+
     // MARK: Internal
 
     var started: Bool { pending != nil }
@@ -201,6 +207,12 @@ final class PCMPlayer {
 
     /// Only the serial queue touches the engine and node. Enforce its QoS even for UI requests.
     private final class Output: @unchecked Sendable {
+        // MARK: Lifecycle
+
+        init(interrupt: @escaping @MainActor @Sendable () -> ()) {
+            self.interrupt = interrupt
+        }
+
         // MARK: Internal
 
         @MainActor
@@ -214,6 +226,10 @@ final class PCMPlayer {
 
         func stop() {
             Self.queue.async(qos: .default, flags: .enforceQoS) { [self] in
+                if let observer {
+                    NotificationCenter.default.removeObserver(observer)
+                    self.observer = nil
+                }
                 guard engine.isRunning else { return }
                 node.stop()
                 engine.stop()
@@ -224,6 +240,8 @@ final class PCMPlayer {
 
         private static let queue = DispatchQueue(label: "Easydict.PCMPlayer", qos: .default)
 
+        private let interrupt: @MainActor @Sendable () -> ()
+        private var observer: NSObjectProtocol?
         private lazy var engine = AVAudioEngine()
         private lazy var node = AVAudioPlayerNode()
 
@@ -237,6 +255,15 @@ final class PCMPlayer {
                 engine.attach(node)
                 engine.connect(node, to: engine.mainMixerNode, format: format)
                 try engine.start()
+                // A reconfiguration can discard queued buffers. Never tear down the
+                // engine on its notification thread. Cancellation wakes the waiter.
+                observer = NotificationCenter.default.addObserver(
+                    forName: .AVAudioEngineConfigurationChange,
+                    object: engine,
+                    queue: nil
+                ) { [interrupt] _ in
+                    Task { @MainActor in interrupt() }
+                }
                 node.play()
             }
             guard engine.isRunning else { throw OfflineSpeechError.unavailable }
@@ -244,7 +271,12 @@ final class PCMPlayer {
         }
     }
 
-    private let output = Output()
+    private let onInterruption: @MainActor @Sendable (PCMPlayer) -> ()
+    private lazy var output = Output { [weak self] in
+        guard let self, !stopped else { return }
+        onInterruption(self)
+    }
+
     private var pending: AsyncStream<()>?
     private var stopped = false
 }

@@ -162,7 +162,11 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Once audio starts, never repeat the text through another service.
     private func playOffline(_ request: Pronunciation) async -> Bool {
-        let playback = PCMPlayer()
+        let playback = PCMPlayer { [weak self] interrupted in
+            guard let self, pcm === interrupted else { return }
+            logInfo("[TTS] Audio configuration changed | mili-tts")
+            stop()
+        }
         pcm = playback
         let voice = Defaults[.offlineVoice]
         audioSource = "mili-tts | \(voice.rawValue)"
