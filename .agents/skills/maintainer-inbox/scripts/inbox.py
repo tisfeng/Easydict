@@ -745,6 +745,28 @@ def verification_needs_decision(item, decision):
         bool(decision.get("pending_manual")) or "needs decision" in classification(item)[0])
 
 
+def ui_busy(db):
+    return any(current_task(db, n).get("lane") == "ui" for n in active_tasks(db))
+
+
+def admitted(db, pr, config):
+    n = pr["number"]
+    return bool(config.get("mode") == "open" or n < config.get("from", 0)
+                or kv_get(db, f"prAdmitted:{n}") or any(l["name"] == ADMITTED for l in pr["labels"]))
+
+
+def assignment_blocked(db, item, active):
+    n = item["number"]
+    task = kv_get(db, f"task:{n}", {})
+    pr = task.get("pr")
+    issue = task.get("issue")
+    config = kv_get(db, "prDiscovery")
+    return (n in active or pr in active or issue in active
+            or (pr and kv_get(db, f"follow:{pr}", {}).get("stage") != "fix")
+            or (issue and kv_get(db, f"follow:{n}", {}).get("stage") == "fix")
+            or (item["kind"] == "pullRequest" and config and not admitted(db, item, config)))
+
+
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
@@ -757,6 +779,8 @@ def verification_candidates(db, *, include_blocked=False, number=None):
         if n in active or (state == "deferred" and (not until or until > today())):
             continue
         item = json.loads(raw)
+        if not include_blocked and assignment_blocked(db, item, active):
+            continue
         if item["kind"] == "pullRequest":
             if item.get("isDraft") or item.get("baseRefName") != "dev" or author_blocked(db, item):
                 continue
@@ -769,8 +793,14 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                                     or not retry_due(kv_get(db, f"uiPending:{n}"))):
             continue
         if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
-            ready.append((queue_rank(db, item), n))
-    yield from (n for _, n in sorted(ready))
+            pending = kv_get(db, f"uiPending:{n}")
+            ordinary, priority = queue_rank(db, item)
+            note = kv_get(db, f"reviewNote:{n}", {})
+            final_check = (item["kind"] == "pullRequest" and note.get("readyForUI")
+                           and note.get("reviewed") == review_input(item))
+            group = 0 if not ordinary else 1 if priority <= "P1" else 2 if final_check else 3
+            ready.append((group, priority if group == 1 else "", pending.get("since") or "", n))
+    yield from (row[-1] for row in sorted(ready))
 
 
 def ui_labeled(item):
@@ -1095,6 +1125,8 @@ def _upsert_item(db, item, fetched=False):
                 kv_put(db, f"task:{number}", dict(task, stage="review"))
         if branch_sync.accept_echo(db, item):
             return False
+        if not old or review_input(old) != review_input(item):
+            kv_put(db, f"reviewSince:{number}", now_iso())
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")

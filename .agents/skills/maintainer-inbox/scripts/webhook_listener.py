@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
-                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
+                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode, shanghai_day
 
@@ -36,8 +36,10 @@ def listener_version(directory):
 
 
 MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对话和上海时间，所有进程及分配的任务都要传入 "
-           "检查 flow status 的 security，按 references/security.md 复用开发对话，私下跟进，禁止公开告警详情。"
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
+           "读取 references/tasks-and-verification.md，按 flow status 的 dispatch 分批并行启动独立静态审查，"
+           "不等实测。每次同步、任务结束及收尾前补位，优先启动可执行的 nextUI。任务结束及每日扫描处理 cleanup，核对对话命名。"
+           "检查 flow status 的 security，按 references/security.md 复用开发对话，私下跟进，禁止公开告警详情。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
            "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
            "同步后先读 references/pr-workflow.md 第 1 节。同一评论交办开发并邀请协作时，先登记 deliver-pr 再处理邀请。"
@@ -194,10 +196,10 @@ def gmail_due(db, now):
 def due(db, now):
     if (kv_get(db, "securityRetry") or float("inf")) <= now:
         return True
-    if kv_get(db, "prInvitationPending"):
+    if kv_get(db, "prInvitationPending") or kv_get(db, "staticRefill"):
         return True
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) == "normal" and any(verification_candidates(db)):
+    if mode(local) == "normal" and not ui_busy(db) and any(verification_candidates(db)):
         return True
     if (overdue_active_task(db, now) or mail_pending_due(db, now)
             or branch_check_due(db, now) or follow_due(db, now) or gmail_due(db, now)):
@@ -281,8 +283,7 @@ def dispatch(config):
         if not thread:
             print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
             return False
-        current_mode = mode()
-        message = MESSAGE + " 当前模式=" + current_mode + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
+        message = MESSAGE + " 每次分配及操作前按实时 flow status.mode 复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
@@ -322,8 +323,6 @@ def dispatch(config):
                 kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
-    if current_mode == "quiet":
-        env["EASYDICT_QUIET_HOURS"] = "1"
     result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
                             env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
     print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)

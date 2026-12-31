@@ -45,6 +45,8 @@ Issue 与 PR 登记、延期、完成、取消或清除界面实测后，按[实
 
 所有来源和独立对话共用[构建队列](references/tasks-and-verification.md#共享构建队列)。分配任务时传递可信 dev 构建入口及目标工作树，手动任务也遵守四个并发名额上限。
 
+自动巡检按[任务分配与回收](references/tasks-and-verification.md#自动任务分配与回收)执行。每次读取最新 `flow status.dispatch`，静态审查、开发、前台实测分别占用名额。每轮同步后、任务结束后和收尾前都要补位，静默时段继续并行审查。
+
 ## 专题导航
 
 - **Issue 分类、质量复核与标签**：[references/issues.md](references/issues.md)
