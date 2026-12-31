@@ -1540,7 +1540,7 @@ def task(db, req, number):
         kind = "Issue" if item["kind"] == "issue" else "PR"
         role = ("验证" if old.get("reproductionOnly") else "开发") if kind == "Issue" else ("修复" if developing else "审查")
         return dict(old, dispatch="current" if direct else dispatch, taskRole=operation,
-                    titlePrefix=f"[自动] {kind} #{number} · {role} · " if not directed else None)
+                    titlePrefix=None if direct else f"[自动] {kind} #{number} · {role} · ")
     return old
 
 
