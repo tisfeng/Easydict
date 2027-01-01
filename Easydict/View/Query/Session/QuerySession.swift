@@ -76,17 +76,18 @@ final class QuerySession {
     func edit(_ text: String) {
         let isEmptyEdit = text.trim().isEmpty
         if isEmptyEdit {
+            deferredExpansionServiceIDs.removeAll()
             deferredServiceUpdates.removeAll()
         }
         // Same-text user edits (.inputQuery) cancel pending OCR; streamed previews arrive as .ocrQuery.
         if isOCRStreamingInProgress, model.actionType == .inputQuery {
-            cancelPendingOCR(clearDeferredServiceUpdates: isEmptyEdit)
+            cancelPendingOCR(clearDeferredActions: isEmptyEdit)
             onLoading?(false)
         }
         guard model.inputText != text else { return }
         let previous = model.inputText.trim()
         if isOCRStreamingInProgress || model.actionType == .inputQuery || model.ocrImage != nil {
-            cancelPendingOCR(clearDeferredServiceUpdates: isEmptyEdit)
+            cancelPendingOCR(clearDeferredActions: isEmptyEdit)
             onLoading?(false)
             ocrPrefixText = nil
             if model.actionType == .ocrQuery || model.actionType == .pasteboardOCR {
@@ -136,7 +137,9 @@ final class QuerySession {
         let cancelledInFlightOCR = !continuingOCR && isOCRStreamingInProgress
         let resolvedAction: ActionType = (cancelledInFlightOCR && (action == .ocrQuery || action == .pasteboardOCR))
             ? .inputQuery : action
-        let cancelledUpdates = continuingOCR ? [] : deferredServiceUpdates
+        let carriesCancelledOCRWork = !continuingOCR && resolvedAction == .inputQuery
+        let cancelledUpdates = carriesCancelledOCRWork ? deferredServiceUpdates : []
+        let cancelledExpansions = carriesCancelledOCRWork ? deferredExpansionServiceIDs : []
         cancelDetection()
         cancelPendingOCR()
         onLoading?(false)
@@ -159,10 +162,11 @@ final class QuerySession {
         onInput?(.none)
         results.reset()
         let serviceUpdates = forcedServiceIDs + cancelledUpdates.filter { !forcedServiceIDs.contains($0) }
+        let expansionIDs = deferredExpansionIDs + cancelledExpansions.filter { !deferredExpansionIDs.contains($0) }
         refreshStaleEnabledServices(excluding: serviceUpdates)
-        let explicitRows = (serviceUpdates.isEmpty && deferredExpansionIDs.isEmpty)
+        let explicitRows = (serviceUpdates.isEmpty && expansionIDs.isEmpty)
             ? []
-            : prepareExplicitRows(serviceUpdates: serviceUpdates, expansionIDs: deferredExpansionIDs)
+            : prepareExplicitRows(serviceUpdates: serviceUpdates, expansionIDs: expansionIDs)
         afterDetection { [weak self] in
             guard let self else { return }
             run()
@@ -201,7 +205,7 @@ final class QuerySession {
                 ocrRequestToken &+= 1
                 ocr.cancelOCR()
             } else {
-                cancelPendingOCR(clearDeferredServiceUpdates: preservedText.trim().isEmpty)
+                cancelPendingOCR(clearDeferredActions: preservedText.trim().isEmpty)
             }
             model.inputText = preservedText
         } else {
@@ -227,6 +231,7 @@ final class QuerySession {
         let isNewImage = image !== model.ocrImage
         let wasOCRInProgress = isOCRStreamingInProgress
         if !wasOCRInProgress, !preservingDeferred {
+            deferredExpansionServiceIDs.removeAll()
             deferredServiceUpdates.removeAll()
         }
         let hasCommittedPrefix = !committedInputText.trim().isEmpty
@@ -404,11 +409,11 @@ final class QuerySession {
         isOCRStreamingInProgress || ocr.isPerformingStandaloneOCR || ocr.isAwaitingCombinedOCRSource
     }
 
-    private func cancelPendingOCR(clearDeferredServiceUpdates: Bool = true) {
+    private func cancelPendingOCR(clearDeferredActions: Bool = true) {
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
-        deferredExpansionServiceIDs.removeAll()
-        if clearDeferredServiceUpdates {
+        if clearDeferredActions {
+            deferredExpansionServiceIDs.removeAll()
             deferredServiceUpdates.removeAll()
         }
         ocrRequestToken &+= 1
@@ -578,6 +583,7 @@ extension QuerySession {
         if autoQuery {
             staleServiceUpdateIDs.remove(identifier)
             deferredServiceUpdates.removeAll { $0 == identifier }
+            deferredExpansionServiceIDs.removeAll { $0 == identifier }
         }
         results.update(identifier, autoQuery: autoQuery)
     }
@@ -593,6 +599,7 @@ extension QuerySession {
         row.onRetry = { [weak self, weak row] in
             guard let self, let row, !isOCROwningModel, results.contains(row) else { return }
             let serviceID = row.service.serviceTypeWithUniqueIdentifier()
+            deferredExpansionServiceIDs.removeAll { $0 == serviceID }
             let retryOCRImage = row.result.combinedOCRRetryRequiresImage && row.result.queryText == model.queryText
                 ? model.ocrImage : nil
             if staleServiceUpdateIDs.remove(serviceID) != nil {
@@ -770,6 +777,7 @@ extension QuerySession {
         row.service.enabledQuery = row.isExpanded
         let serviceID = row.service.serviceTypeWithUniqueIdentifier()
         if !row.isExpanded {
+            deferredExpansionServiceIDs.removeAll { $0 == serviceID }
             deferredServiceUpdates.removeAll { $0 == serviceID }
         }
         if isOCROwningModel {
@@ -778,12 +786,11 @@ extension QuerySession {
                 if staleServiceUpdateIDs.contains(serviceID), !deferredServiceUpdates.contains(serviceID) {
                     deferredServiceUpdates.append(serviceID)
                 }
-            } else {
-                deferredExpansionServiceIDs.removeAll { $0 == serviceID }
             }
         }
         if row.isExpanded, !isOCROwningModel, !row.result.isCombinedOCRInProgress,
            staleServiceUpdateIDs.remove(serviceID) != nil {
+            deferredExpansionServiceIDs.removeAll { $0 == serviceID }
             deferredServiceUpdates.removeAll { $0 == serviceID }
             let prepared = prepareExplicitRows(serviceUpdates: [serviceID], expansionIDs: [])
             onToggle?()
@@ -796,6 +803,9 @@ extension QuerySession {
         }
         let needsQuery = row.isExpanded && !isOCROwningModel
             && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)
+        if needsQuery {
+            deferredExpansionServiceIDs.removeAll { $0 == serviceID }
+        }
         results.onRefresh?(row, .none)
         onToggle?()
         guard needsQuery else { return }

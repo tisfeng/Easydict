@@ -567,4 +567,66 @@ extension AppendModeOCRTests {
             #expect(manualService.recordedRequests[1].text.contains("https://example.com"))
         }
     }
+
+    @Test("Cancelling OCR with an edit replays a manual-only expansion once for the submitted text")
+    func cancellingOCRWithEditReplaysManualExpansionOnce() async throws {
+        try await withAppendOCRTestConfig {
+            let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [manualService])
+            let manualRow = try #require(session.results.rows.first)
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            manualRow.toggle()
+            #expect(manualRow.isExpanded)
+            #expect(manualService.recordedRequests.isEmpty)
+
+            session.edit("Edited text")
+            session.start("Edited text", action: .inputQuery)
+            try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 1 }
+            #expect(manualService.recordedRequests[0].text == "Edited text")
+            #expect(manualRow.isExpanded)
+
+            session.start("Next text", action: .inputQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(manualService.recordedRequests.count == 1)
+            #expect(!manualRow.isExpanded)
+        }
+    }
+
+    @Test("Collapsing, clearing, or starting another query cancels a deferred manual-only expansion")
+    func collapseClearOrNewQueryCancelsDeferredManualExpansion() async throws {
+        try await withAppendOCRTestConfig {
+            let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [manualService])
+            let manualRow = try #require(session.results.rows.first)
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            manualRow.toggle()
+            session.edit("Edited before collapse")
+            manualRow.toggle()
+            #expect(!manualRow.isExpanded)
+            session.start("Edited before collapse", action: .inputQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(manualService.recordedRequests.isEmpty)
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            manualRow.toggle()
+            session.edit("Edited before clear")
+            session.clear()
+            session.start("After clear", action: .inputQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(manualService.recordedRequests.isEmpty)
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            manualRow.toggle()
+            session.edit("Edited before invoke")
+            session.start("External query", action: .invokeQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(manualService.recordedRequests.isEmpty)
+        }
+    }
 }
