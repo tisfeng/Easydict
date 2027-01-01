@@ -1811,11 +1811,17 @@ def _prior_close_comment(db, action):
 OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
 
 
+def owner_pr(item):
+    return item["kind"] == "pullRequest" and (item.get("author") or {}).get("login", "").casefold() == "tisfeng"
+
+
 def _check_owner_notice(db, item, action):
     """Lightweight dedup: prevent repeating @tisfeng on the same day or same discussion version."""
     text = coord.without_intro(action.get("comment") or action.get("value") or "")
     if not OWNER_MENTION.search(text):
         return
+    if owner_pr(item) and not manual_trigger():
+        raise ValueError("Omit the owner mention on the owner's own PR")
     number = item["number"]
     current_day = today()
     current_ver = discussion_version(item)

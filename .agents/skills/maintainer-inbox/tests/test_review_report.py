@@ -41,6 +41,42 @@ class ReviewReport(unittest.TestCase):
         self.ev["scenarios"][0]["status"] = "fail"
         self.assertIn("需要修改后重新评审", report.render(self.ev, self.public))
 
+    def test_half_scores_and_cutoffs(self):
+        self.ev["scores"].update(need=5.0, approach=4.5, verification=4.5)
+        body = report.render(self.ev, self.public)
+        self.assertIn("需求价值 | 5/5", body)
+        self.assertIn("处理方案 | 4.5/5 | ✅", body)
+        self.assertIn("**4.45/5** | ✅", body)
+        for value, route in [(2, "reassess"), (2.5, "improve"), (3.5, "improve"), (4, "approval"),
+                             (4.1, "complete_report"), (True, "complete_report"), (5.5, "complete_report")]:
+            self.ev["scores"]["approach"] = value
+            self.assertEqual(pr_review.assess(self.ev)["route"], route, value)
+        self.ev["scores"]["approach"] = 3.5
+        self.assertIn("处理方案 | 3.5/5 | ❌", report.render(self.ev, self.public))
+
+    def test_owner_feature_separates_approval_from_technical_review(self):
+        pr = dict(make_item(5, kind="pullRequest"), author=dict(login="tisfeng"))
+        self.ev.update(risk="feature", tradeoff="cost", recommendation="keep",
+                       head=pr["headRefOid"], base=pr["baseRefOid"], signal=inbox.pr_signal(pr))
+        product = dict.fromkeys(report.PRODUCT, dict(status="pass", detail="适用"))
+        product.update(维护成本=dict(status="risk", detail="安装包增大"), recommendation="保留内置模型")
+        self.public["product"] = product
+        with self.assertRaisesRegex(ValueError, "product assessment"):
+            report.current(pr, self.ev, dict(self.public, product=None), automatic=True)
+        body = report.current(pr, self.ev, self.public, automatic=True)
+        for text in ("产品评估", "安装包增大", "保留内置模型", "✅ | **技术评审通过**", "等待合并授权",
+                     "<!-- easydict-outcome:risk -->"):
+            self.assertIn(text, body)
+        for text in ("@tisfeng", "维护者批准", "A. 接受", "自动合并"):
+            self.assertNotIn(text, body)
+        product["dispute"] = "默认回退可能联网"
+        body = report.current(pr, self.ev, self.public, automatic=True)
+        self.assertIn("⚠️ | **存在产品分歧**", body)
+        self.assertIn("等待产品决策", body)
+        self.assertNotIn("@tisfeng", body)
+        self.ev["scores"]["need"] = 3.5
+        self.assertIn("需要修改后重新评审", report.current(pr, self.ev, self.public, automatic=True))
+
     def test_feature_and_preview_deduplication(self):
         self.ev.update(risk="feature", tradeoff="cost", recommendation="simplify")
         self.public["product"] = dict.fromkeys(report.PRODUCT, dict(status="pass", detail="适用"))
@@ -57,6 +93,8 @@ class ReviewReport(unittest.TestCase):
         with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="webhook"):
             body = inbox.preview(db, [entry])[0]["action"]["value"]
         self.assertEqual(body.count("@tisfeng"), 1)
+        self.assertIn("✅ | **技术评审通过**", body)
+        self.assertIn("<!-- easydict-outcome:risk -->", body)
         self.assertIn("当前状态", body)
         self.assertIn("维护者批准 | ⏳", body)
         self.assertIn("B，减少入口", body)

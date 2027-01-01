@@ -26,36 +26,53 @@ def row(label, check):
     return f"| {cell(label)} | {ICONS[status]} | {cell(check.get('detail'))} |"
 
 
-def outcome(ev, result, statuses, *, approved=False, automatic=True):
+def technical_outcome(ev, result, statuses):
     scores = ev.get("scores") or {}
     for case in ev.get("scenarios") or []:
         if case.get("status") != "pass":
             statuses.add("fail" if case.get("status") == "fail" else "pending")
     if (ev.get("blockers") or result in ("improve", "reassess") or "fail" in statuses
-            or any(type(v) is int and 1 <= v < 4 for v in scores.values())):
+            or any(pr_review.valid_score(v) and v < 4 for v in scores.values())):
         return "fail"
     elif result in ("validate", "complete_report") or "pending" in statuses or "pass" not in statuses:
         return "pending"
-    elif "risk" in statuses or result == "manual" or (automatic and result == "approval" and not approved):
+    elif "risk" in statuses or result == "manual":
         return "risk"
     return "pass"
 
 
-def render(ev, public, *, approved=False, automatic=False):
+def workflow_outcome(technical, route, approved):
+    return "risk" if technical == "pass" and route == "approval" and not approved else technical
+
+
+def render(ev, public, *, approved=False, automatic=False, owner=False):
     assessment = pr_review.assess(ev)
     scores = ev.get("scores") or {}
     checks = public["checks"]
     if not isinstance(checks, list) or not checks:
         raise ValueError("Supply public verification results")
     statuses = {check.get("status") for check in checks}
-    status = outcome(ev, assessment["route"], statuses, approved=approved, automatic=automatic)
+    # The hidden outcome also gates merging. An outstanding approval only affects that workflow.
+    route = assessment["route"]
+    technical = technical_outcome(ev, route, statuses)
+    status = workflow_outcome(technical, route, approved)
+    product = None
+    if ev.get("risk") == "feature":
+        product = public.get("product")
+        if not isinstance(product, dict):
+            raise ValueError("Supply a public product assessment for features")
+    dispute = product and product.get("dispute")
+    if dispute and (approved or not pr_review.filled(product, "dispute")):
+        raise ValueError("Reconcile the product decision before publishing")
     verdict = {"fail": "需要修改后重新评审", "pending": "待补充证据或验证",
-               "risk": "需要维护者判断", "pass": "技术评审通过"}[status]
+               "risk": "需要维护者判断", "pass": "技术评审通过"}[technical]
+    if dispute and technical == "pass":
+        technical, verdict = "risk", "存在产品分歧"
     lines = ["## 🤖 自动化评审", "", "### 📊 评审结果", "",
              "| 评审项目 | 评分 | 结果 | 评审意见 |", "|---|:---:|:---:|---|"]
     for key, label in DIMENSIONS.items():
         score = scores.get(key)
-        known = type(score) is int and 1 <= score <= 5
+        known = pr_review.valid_score(score)
         mark = ("pass" if score >= 4 else "fail") if known else "pending"
         if key == "verification" and mark != "fail":
             if "fail" in statuses:
@@ -64,10 +81,11 @@ def render(ev, public, *, approved=False, automatic=False):
                 mark = "pending"
             elif "risk" in statuses:
                 mark = "risk"
-        lines.append(f"| {label} | {str(score) + '/5' if known else '—'} | {ICONS[mark]} | {cell(public[key])} |")
-    total = f"{assessment['total']:.1f}/5" if "total" in assessment else "—"
-    lines += [f"| **综合评分** | **{total}** | {ICONS[status]} | **{verdict}** |", ""]
-    if status == "fail":
+        display = f"{score:g}/5" if known else "—"
+        lines.append(f"| {label} | {display} | {ICONS[mark]} | {cell(public[key])} |")
+    total = f"{assessment['total']:g}/5" if "total" in assessment else "—"
+    lines += [f"| **综合评分** | **{total}** | {ICONS[technical]} | **{verdict}** |", ""]
+    if technical == "fail":
         lines += ["### 需要修改", "", cell(public["fix"]), ""]
     lines += ["### 🧪 验证结果", ""]
     if len(checks) > 5:
@@ -76,21 +94,28 @@ def render(ev, public, *, approved=False, automatic=False):
     lines.extend(row(check["name"], check) for check in checks)
     if len(checks) > 5:
         lines += ["", "</details>"]
-    if ev.get("risk") == "feature":
-        product = public["product"]
-        lines += ["", "### 🧭 产品决策", "", "| 决策项目 | 状态 | 评审建议 |", "|---|:---:|---|"]
+    if product is not None:
+        title = "产品评估" if owner else "产品决策"
+        lines += ["", "### 🧭 " + title, "", "| 评估项目 | 状态 | 评审建议 |", "|---|:---:|---|"]
         lines.extend(row(name, product[name]) for name in PRODUCT)
-        if approved:
+        if owner:
+            lines += ["", cell(product["recommendation"])]
+        elif approved:
             lines += ["| 维护者批准 | ✅ | 已确认产品范围与当前实现 |"]
         else:
             lines += ["| 维护者批准 | ⏳ | 请确认产品范围与当前实现 |", "",
                       "A. 接受当前方案 · B. 简化后再合并 · C. 暂不引入", "", cell(product["recommendation"])]
+        if dispute:
+            lines += ["", "**产品分歧** · " + cell(dispute)]
     lines += ["", "### 💡 评审结论", "", cell(public["conclusion"])]
     if automatic:
+        decision = "等待产品决策。" if dispute else "等待维护者判断。"
+        if technical == "pass":
+            decision = "技术评审通过，等待合并授权。" if owner or not product else "等待确认产品方案与当前实现。"
         action = {
             "fail": "需要修改，更新后重新评审。",
             "pending": "等待补充验证，完成后继续评审。",
-            "risk": "@tisfeng 请确认上述方案是否可以合并，或指出需要调整的地方。",
+            "risk": decision if owner else "@tisfeng " + decision,
             "pass": "评审通过。待必需检查、讨论线程和合并条件全部核实后自动合并。",
         }[status]
         lines += ["", "**当前状态** · " + action, f"<!-- easydict-outcome:{status} -->"]
@@ -141,7 +166,7 @@ def current(item, ev, public, *, automatic=False, db=None):
         raise ValueError("Stale or already published review")
     route = pr_review.assess(ev)["route"]
     approved = route == "approval" and pr_review.approved(item, ev, db=db)
-    body = render(ev, public, approved=approved, automatic=automatic)
+    body = render(ev, public, approved=approved, automatic=automatic, owner=core.owner_pr(item))
     body += "\n\n" + marker(item)
     check_publication(item, body, automatic=automatic)
     return body
@@ -149,4 +174,4 @@ def current(item, ev, public, *, automatic=False, db=None):
 
 if __name__ == "__main__":
     data = json.load(sys.stdin)
-    print(render(data["evidence"], data["public"]))
+    print(render(data["evidence"], data["public"], owner=data.get("author", "").casefold() == "tisfeng"))

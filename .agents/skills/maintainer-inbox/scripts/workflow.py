@@ -890,7 +890,8 @@ def review_outcome(db, item):
         return None
     route = pr_review.assess(ev)["route"]
     approved = route == "approval" and pr_review.approved(item, ev, db=db)
-    status = review_report.outcome(ev, route, {"pass"}, approved=approved)
+    technical = review_report.technical_outcome(ev, route, {"pass"})
+    status = review_report.workflow_outcome(technical, route, approved)
     if status in ("pass", "risk") and not reviewer_invites.accepted(item, task, ev):
         return "recheck"
     if review_report.latest_outcome(item) == status:
@@ -1474,7 +1475,7 @@ def task(db, req, number):
                     or (req.get("head"), req.get("base")) != (item["headRefOid"], item["baseRefOid"])
                     or not isinstance(note, dict) or not pr_review.filled(note, *pr_review.WEIGHTS, "alternative", "next")
                     or not isinstance(note.get("scores"), dict) or set(note["scores"]) != set(pr_review.WEIGHTS)
-                    or any(v is not None and (type(v) is not int or not 1 <= v <= 5) for v in note["scores"].values())):
+                    or any(v is not None and not pr_review.valid_score(v) for v in note["scores"].values())):
                 raise policy.Blocked("Expected a bound local assessment on the current PR")
             old.update(head=req["head"], base=req["base"], stage="manual")
             kv_put(db, f"reviewNote:{number}", dict(report=note, reviewed=core.review_input(item),

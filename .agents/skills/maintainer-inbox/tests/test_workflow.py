@@ -357,7 +357,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         flow.run(self.db, dict(op="reserve", number=2))
         flow.run(self.db, dict(op="bind", number=2, thread="reviewer"))
         note = dict(need="case", approach="plan", alternative="option", implementation="path",
-                    verification="UI pending", next="test", scores=dict(need=4, approach=4, implementation=4, verification=None))
+                    verification="UI pending", next="test", scores=dict(need=4, approach=4.5, implementation=4, verification=None))
         req = dict(op="finish", number=2, thread="reviewer", head="abc123", base="def456",
                    version=inbox.discussion_version(pr), result="static_review", report=note)
         for delta in (dict(version="stale"), dict(stage="merge"), dict(thread="other")):

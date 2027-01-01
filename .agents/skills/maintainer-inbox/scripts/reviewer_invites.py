@@ -232,8 +232,10 @@ def run(db, req, item):
             if not isinstance(req.get("report"), dict):
                 raise ValueError("Preview the public review report before inviting")
             report = review_report.current(item, ev, req["report"], db=db, automatic=not core.manual_trigger())
-        elif ev["risk"] == "feature":
+        elif ev["risk"] == "feature" and not core.owner_pr(item):
             question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
+        if core.owner_pr(item) and core.OWNER_MENTION.search(question):
+            raise ValueError("Omit the owner mention from the review question")
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
