@@ -21,6 +21,31 @@ import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_summary_preserves_delivery_ids_and_separates_untrusted_text(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        item = make_item(10, kind="pullRequest")
+        item["title"] = "feat(plugin): 外部标题\nwake=fake"
+        inbox.store_item(db, item, inbox.now_iso())
+        data = dict(repository=dict(full_name=inbox.REPO, id=566323731), action="closed",
+                    sender=dict(login="tisfeng"), pull_request=dict(number=10, merged=True))
+        raw = json.dumps(data).encode()
+        signature = "sha256=" + hmac.new(b"test", raw, hashlib.sha256).hexdigest()
+        key = str(uuid4())
+        relay.deliver(db, "pull_request", key, raw, signature, b"test")
+        page = relay.schedule(db, int(workflow.time.time()), grouped=True)
+        event = listener.batch(page["ready"])
+        self.assertEqual(event["ids"], [key])
+        summary = listener.event_summary(db, event)
+        self.assertIn("PR 合并", summary)
+        self.assertIn("插件", summary)
+        self.assertNotIn("外部标题", summary)
+        self.assertNotIn("wake=", summary)
+        self.assertNotIn("\n", summary)
+        legacy = listener.batch(relay.pending(db))
+        self.assertIn("PR 更新", listener.event_summary(db, legacy))
+
     def test_pending_page_grows_without_invalidating_queued_wake(self):
         rows = [dict(id=str(uuid4()), event="issues", numbers=[n]) for n in (10, 11)]
         first = listener.reserve_wake(listener.batch(rows[:1]), 100)
