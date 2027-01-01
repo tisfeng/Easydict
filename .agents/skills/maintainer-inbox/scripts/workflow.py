@@ -1345,6 +1345,50 @@ def ui_candidate(db, item, pending):
                         item.get("body"), coord.signals(item), row.get("base") if pending.get("conflictTree") else None])
 
 
+def dispatch_brief(db, item, binding, req, developing, link):
+    """Keep operational context out of the message sent to the bound conversation."""
+    number = item["number"]
+    kind = "Issue" if item["kind"] == "issue" else "PR"
+    action = ("实测" if binding.get("lane") == "ui" else
+              "解冲突" if binding.get("mechanicalOnly") or req.get("purpose") == "conflict" else
+              "验证" if binding.get("reproductionOnly") else
+              "修复" if developing else "开发" if kind == "Issue" else "审查")
+    ticket = uuid4().hex[:16]
+    parent = os.getenv("EASYDICT_MAINTENANCE_TASK") or os.getenv("CODEX_THREAD_ID")
+    brief = dict(ticket=ticket, thread=binding["thread"], trigger=policy.trigger(), parent=parent,
+                 origin=os.getenv("EASYDICT_MAINTENANCE_ORIGIN") or os.getenv("CODEX_THREAD_ID"),
+                 version=core.discussion_version(item), head=item.get("headRefOid"), base=item.get("baseRefOid"),
+                 context=req.get("context"), action=action, binding=binding)
+    kv_put(db, f"brief:{number}", brief)
+    focus = " ".join(str(req.get("focus") or "").split())[:70]
+    goal = f" · {focus}" if focus else ""
+    entry = f"本地 dev · maintainer-inbox「自动交接」 {brief['trigger']} {ticket}"
+    return dict(binding, ticket=ticket, message=f"{action} {link}{goal}  \n{entry}")
+
+
+def task_receipt(db, item, req):
+    number = item["number"]
+    key = f"brief:{number}"
+    brief = kv_get(db, key) or {}
+    bound = core.current_task(db, number)
+    if (number not in active_tasks(db) or bound.get("step") != "bind"
+            or not brief or req.get("ticket") != brief["ticket"] or bound.get("thread") != brief["thread"]
+            or brief["trigger"] != policy.trigger()):
+        raise policy.Blocked("Refresh the task binding and candidate")
+    changed = core.discussion_version(item) != brief["version"]
+    if req["op"] == "task-read":
+        return dict(changed=changed, version=brief["version"], receipt=brief.get("receipt"))
+    if os.getenv("CODEX_THREAD_ID") != brief["thread"]:
+        raise policy.Blocked("Use the bound task conversation")
+    if req["op"] == "task-brief":
+        return dict(brief, changed=changed)
+    receipt = req.get("receipt")
+    if not isinstance(receipt, dict) or not receipt or ("receipt" in brief and brief["receipt"] != receipt):
+        raise policy.Blocked("Expected one structured result per assignment")
+    kv_put(db, key, dict(brief, receipt=receipt))
+    return dict(saved=True)
+
+
 def task(db, req, number):
     if req.get("role") not in (None, "development"):
         raise policy.Blocked("Unknown task role")
@@ -1557,6 +1601,10 @@ def task(db, req, number):
             raise policy.Blocked("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
+        if not directed:
+            # Validate before creating a worktree, which a database rollback cannot undo.
+            kind = "Issue" if item["kind"] == "issue" else "PR"
+            link = core.post_link(number, kind, req.get("anchor", "").removeprefix("#"))
         if temporary:
             source = core.get_item(db, old["pr"]) if item["kind"] == "issue" and old.get("pr") else item
             workspaces.create(db, source, number, req["branch"] if operation == "development" else None, req["thread"], token)
@@ -1582,11 +1630,14 @@ def task(db, req, number):
         return old
     kv_put(db, key, old)
     if req["op"] == "reserve":
+        kv_put(db, f"brief:{number}", None)
         dispatch = "resume" if old.get("thread") else "lookup"
         kind = "Issue" if item["kind"] == "issue" else "PR"
         role = ("验证" if old.get("reproductionOnly") else "开发") if kind == "Issue" else ("修复" if developing else "审查")
         return dict(old, dispatch="current" if direct else dispatch, taskRole=operation,
                     titlePrefix=None if direct else f"[自动] {kind} #{number} · {role} · ")
+    if req["op"] == "bind" and not directed:
+        return dispatch_brief(db, item, old, req, developing, link)
     return old
 
 
@@ -1805,6 +1856,8 @@ def run(db, req):
     if not item:
         raise ValueError("Unknown number")
     control = op in ("context", "direction") and core.manual_review(db, item) and not core.hard_hold(db, item)
+    if op in ("task-brief", "task-return", "task-read"):
+        return task_receipt(db, item, req)
     if op == "context":
         if not control:
             core.guard(db, item, {})

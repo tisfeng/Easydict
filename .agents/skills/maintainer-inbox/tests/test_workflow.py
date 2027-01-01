@@ -346,6 +346,37 @@ class MaintenanceWorkflow(unittest.TestCase):
                        dict(commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]})):
             self.assertEqual(flow.next_action(self.db, dict(same, **change))[0], "recheck")
 
+    def test_automatic_receipt_is_bound_to_one_dispatch_and_never_finishes_review(self):
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook", CODEX_THREAD_ID="parent"):
+            flow.run(self.db, dict(op="reserve", number=2, lane="static"))
+            bind = dict(op="bind", number=2, thread="child", focus="复核 CI", anchor="#discussion_r123",
+                        context={"baseline": "private"})
+            with self.assertRaisesRegex(ValueError, "anchor"):
+                flow.run(self.db, dict(bind, temporary=True, anchor="bad](https://example.org)"))
+            sent = flow.run(self.db, bind)
+            self.assertIn("[PR #2](https://github.com/tisfeng/Easydict/pull/2#discussion_r123)", sent["message"])
+            self.assertNotIn("private", sent["message"])
+            req = dict(number=2, ticket=sent["ticket"])
+            result = dict(req, op="task-return", receipt={"report": {"need": "review"}})
+            with self.assertRaises(ValueError):
+                flow.run(self.db, result)
+            with patch.dict(os.environ, CODEX_THREAD_ID="child"):
+                self.assertEqual(flow.run(self.db, dict(req, op="task-brief"))["context"], bind["context"])
+                flow.run(self.db, result)
+                flow.run(self.db, result)
+                with self.assertRaises(ValueError):
+                    flow.run(self.db, dict(result, receipt={"other": True}))
+            inbox._upsert_item(self.db, dict(pr, headRefOid="new"))
+            read = flow.run(self.db, dict(req, op="task-read"))
+            self.assertTrue(read["changed"])
+            self.assertEqual(read["receipt"], result["receipt"])
+            self.assertIn(2, inbox.active_tasks(self.db))
+            flow.run(self.db, dict(op="cancel-reservation", number=2))
+            with self.assertRaises(ValueError):
+                flow.run(self.db, dict(req, op="task-read"))
+
     def test_local_assessment_is_not_a_merge_pass_or_a_new_decision(self):
         pr = dict(make_item(2, kind="pullRequest"), isDraft=False)
         inbox._upsert_item(self.db, pr)

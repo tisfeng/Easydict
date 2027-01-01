@@ -43,8 +43,8 @@ class WebhookTests(unittest.TestCase):
                 dict(id=str(uuid4()), event="pull_request_review", numbers=[1516], action="submitted")]
         event = listener.batch(rows)
         summary = listener.event_summary(db, event)
-        self.assertIn("#1516 提交评审", summary)
-        self.assertNotIn("#9 ", summary)
+        self.assertIn("[PR #1516](https://github.com/tisfeng/Easydict/pull/1516) 提交评审", summary)
+        self.assertNotIn("#9]", summary)
         self.assertIn("另有 1 个帖子", summary)
         self.assertEqual(event["ids"], [row["id"] for row in rows])
         self.assertEqual(event["numbers"], [9, 26, 28, 31, 32, 33, 1516])
@@ -66,13 +66,13 @@ class WebhookTests(unittest.TestCase):
         event = listener.batch(page["ready"])
         self.assertEqual(event["ids"], [key])
         summary = listener.event_summary(db, event)
-        self.assertIn("PR 合并", summary)
+        self.assertIn("[PR #10](https://github.com/tisfeng/Easydict/pull/10) 合并", summary)
         self.assertIn("插件", summary)
         self.assertNotIn("外部标题", summary)
         self.assertNotIn("wake=", summary)
         self.assertNotIn("\n", summary)
         legacy = listener.batch(relay.pending(db))
-        self.assertIn("PR 更新", listener.event_summary(db, legacy))
+        self.assertIn(") 更新", listener.event_summary(db, legacy))
 
     def test_pending_page_grows_without_invalidating_queued_wake(self):
         rows = [dict(id=str(uuid4()), event="issues", numbers=[n]) for n in (10, 11)]

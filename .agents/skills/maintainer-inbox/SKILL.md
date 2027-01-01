@@ -19,6 +19,12 @@ description: 查询、分类和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 从可信本地 dev 读取[自动维护流程](references/patrol-and-ops.md#自动维护流程)、[任务分配](references/tasks-and-verification.md)和[对外沟通](references/outreach.md)，按 begin 实际返回范围处理、核实并结束。每次操作前复核实时模式。不要复述本段或例行检查步骤。
 
+## 自动交接
+
+自动派发和续办均按[独立任务交接](references/tasks-and-verification.md#自动对话消息)执行。主对话只发送 `bind` 返回的 `message`，禁止让对方在聊天中返回 JSON。独立对话从可信本地 dev 读取本节，按末行来源、任务号和链接中的帖子编号取 `task-brief`，完成后写 `task-return`，主对话用 `task-read` 核实后收尾。安全告警沿用[私下交接](references/security.md#开发与回执)。
+
+所有自动对话的首条消息、续办、进度和结论都使用简短中文。Issue、PR 编号逐个用 Markdown 直链，特定评论、评审优先定位原文。直接说明变化、判断和剩余事项，只有 CI 变化时只报增量。不要粘贴执行模板、环境变量、内部字段、完整 SHA 或机器回执。旧对话也按本轮规则，保留历史记录。
+
 ## 触发来源与权限
 
 按来源设置 `EASYDICT_MAINTENANCE_TRIGGER`（普通开发者命令行未设 `EASYDICT_MAINTENANCE=1` 时默认 `manual`；已设 `EASYDICT_MAINTENANCE=1` 且未显式指定触发来源时默认 `auto`，防止自动子会话越权提升为 `manual`）：

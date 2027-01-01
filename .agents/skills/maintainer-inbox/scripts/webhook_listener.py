@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import branch_sync
-from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
+from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item, post_link,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode, scheduled_mode, shanghai_day
@@ -39,7 +39,7 @@ def listener_version(directory):
 
 PREFIX = "📥 Easydict · "
 WAKE_PREFIXES = (PREFIX, "收到 Easydict 自动维护事件。")
-ENTRY = "按可信本地 dev 的 maintainer-inbox/SKILL.md「Webhook 入口」执行。"
+ENTRY = "本地 dev · maintainer-inbox「Webhook 入口」"
 TOPICS = {"plugin": "插件", "tts": "语音朗读", "input": "输入翻译", "settings": "设置",
           "query": "查询", "selection": "划词", "screenshot": "截图翻译", "wordbook": "生词本",
           "openai": "OpenAI", "custom-openai": "自定义 OpenAI", "ollama": "Ollama", "mdict": "MDICT",
@@ -72,19 +72,24 @@ def event_summary(db, pending):
             continue
         posts.append((ci_only, number, item))
     for _, number, item in sorted(posts)[:3]:
-        kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"), "")
+        events = pending.get("events", {}).get(str(number), [])
+        is_pr = any(e.startswith("pull_request") or e == "check_suite" for e in events)
+        kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"))
+        if not kind:
+            kind = "PR" if is_pr else "Issue" if "issues" in events else ""
         # Emit only local vocabulary. Never concatenate author-controlled text into a wake.
         scope = (item.get("title") or "").partition("(")[2].partition("):")[0].lower()
         topic = TOPICS.get(scope)
         labels = sorted(pending.get("labels", {}).get(str(number), []), key=lambda s: s == "CI 完成")
         label = "、".join(labels[:2]) or "动态"
-        parts.append(f"{kind} #{number} {label}".strip() + (f" · {topic}" if topic else ""))
+        label = "、".join(part.removeprefix(kind + " ") for part in label.split("、"))
+        parts.append(f"{post_link(number, kind)} {label}" + (f" · {topic}" if topic else ""))
     if len(posts) > 3:
         parts.append(f"另有 {len(posts) - 3} 个帖子")
     if not parts:
         parts.append("核对 CI 关联")
     heading = f"{len(pending['ids'])} 条事件\n" if len(pending["ids"]) > 1 else ""
-    return heading + "\n".join(parts)
+    return (heading + "\n".join(parts)).replace("\n", "  \n")
 
 
 def request(config, action, payload=None):
@@ -438,7 +443,7 @@ def expand_batch(pending, rows):
 
 
 def reserve_wake(event, now):
-    return dict(event, wake=event.get("wake") or uuid4().hex,
+    return dict(event, wake=event.get("wake") or uuid4().hex[:16],
                 attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
 
 
@@ -519,7 +524,7 @@ def dispatch(config):
             kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
             if daily_full:
                 kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
-        message = PREFIX + summary + "\n" + ENTRY + args
+        message = PREFIX + summary + "  \n" + ENTRY + args
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     try:

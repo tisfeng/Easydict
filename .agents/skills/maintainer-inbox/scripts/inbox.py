@@ -530,6 +530,14 @@ def current_task(db, number):
     return dev if development_active(dev) else kv_get(db, f"task:{number}", {})
 
 
+def post_link(number, kind, anchor=""):
+    if anchor and not re.fullmatch(r"(?:issuecomment-|discussion_r|pullrequestreview-)[0-9]+", anchor):
+        raise ValueError("Expected a GitHub comment or review anchor")
+    path = "pull" if kind == "PR" else "issues"
+    suffix = "#" + anchor if anchor else ""
+    return f"[{kind + ' ' if kind else ''}#{int(number)}](https://github.com/{REPO}/{path}/{int(number)}{suffix})"
+
+
 def get_item(db, number):
     if isinstance(db, Report) and int(number) in db.items:
         return db.items[int(number)]
