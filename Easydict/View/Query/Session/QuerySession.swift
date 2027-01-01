@@ -74,15 +74,19 @@ final class QuerySession {
     }
 
     func edit(_ text: String) {
+        let isEmptyEdit = text.trim().isEmpty
+        if isEmptyEdit {
+            deferredServiceUpdates.removeAll()
+        }
         // Same-text user edits (.inputQuery) cancel pending OCR; streamed previews arrive as .ocrQuery.
         if isOCRStreamingInProgress, model.actionType == .inputQuery {
-            cancelPendingOCR()
+            cancelPendingOCR(clearDeferredServiceUpdates: isEmptyEdit)
             onLoading?(false)
         }
         guard model.inputText != text else { return }
         let previous = model.inputText.trim()
         if isOCRStreamingInProgress || model.actionType == .inputQuery || model.ocrImage != nil {
-            cancelPendingOCR()
+            cancelPendingOCR(clearDeferredServiceUpdates: isEmptyEdit)
             onLoading?(false)
             ocrPrefixText = nil
             if model.actionType == .ocrQuery || model.actionType == .pasteboardOCR {
@@ -132,6 +136,7 @@ final class QuerySession {
         let cancelledInFlightOCR = !continuingOCR && isOCRStreamingInProgress
         let resolvedAction: ActionType = (cancelledInFlightOCR && (action == .ocrQuery || action == .pasteboardOCR))
             ? .inputQuery : action
+        let cancelledUpdates = continuingOCR ? [] : deferredServiceUpdates
         cancelDetection()
         cancelPendingOCR()
         onLoading?(false)
@@ -150,13 +155,8 @@ final class QuerySession {
         if isNewInvokeQuery { model.isReplacementInvalidated = false }
         onInput?(.none)
         results.reset()
-        let staleEnabled = staleServiceUpdateIDs.isEmpty
-            ? []
-            : results.rows
-            .filter { $0.service.enabledQuery }
-            .map { $0.service.serviceTypeWithUniqueIdentifier() }
-            .filter { staleServiceUpdateIDs.contains($0) && !forcedServiceIDs.contains($0) }
-        let serviceUpdates = forcedServiceIDs + staleEnabled
+        let serviceUpdates = forcedServiceIDs + cancelledUpdates.filter { !forcedServiceIDs.contains($0) }
+        refreshStaleEnabledServices(excluding: serviceUpdates)
         let explicitRows = (serviceUpdates.isEmpty && deferredExpansionIDs.isEmpty)
             ? []
             : prepareExplicitRows(serviceUpdates: serviceUpdates, expansionIDs: deferredExpansionIDs)
@@ -216,6 +216,9 @@ final class QuerySession {
     func recognize(_ image: NSImage, action: ActionType, autoQuery: Bool) {
         let isNewImage = image !== model.ocrImage
         let wasOCRInProgress = isOCRStreamingInProgress
+        if !wasOCRInProgress {
+            deferredServiceUpdates.removeAll()
+        }
         let hasCommittedPrefix = !committedInputText.trim().isEmpty
         if config.enableAppendMode, isNewImage, !wasOCRInProgress, ocrRestoreSnapshot == nil, hasCommittedPrefix {
             ocrRestoreSnapshot = makeOCRRestoreSnapshot()
@@ -387,11 +390,13 @@ final class QuerySession {
         isOCRStreamingInProgress || ocr.isPerformingStandaloneOCR || ocr.isAwaitingCombinedOCRSource
     }
 
-    private func cancelPendingOCR() {
+    private func cancelPendingOCR(clearDeferredServiceUpdates: Bool = true) {
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
         deferredExpansionRows.removeAll()
-        deferredServiceUpdates.removeAll()
+        if clearDeferredServiceUpdates {
+            deferredServiceUpdates.removeAll()
+        }
         ocrRequestToken &+= 1
         ocr.cancelOCR()
     }
@@ -505,19 +510,21 @@ final class QuerySession {
         if model.inputText.isURL() {
             model.inputText += " "
             onInput?(.none)
+            if model.canQueryText {
+                replayDeferredWithoutAutoQuery(
+                    serviceUpdates: deferredUpdates,
+                    expansionIDs: deferredExpansions,
+                    isAppend: appendContext != nil
+                )
+            }
             return
         }
         guard autoQuery else {
-            if appendContext != nil { results.reset() }
-            let prepared = prepareExplicitRows(serviceUpdates: deferredUpdates, expansionIDs: deferredExpansions)
-            if !prepared.isEmpty {
-                afterDetection { [weak self] in
-                    guard let self, !isOCROwningModel else { return }
-                    startExplicitRows(prepared)
-                }
-            } else if appendContext != nil, model.needDetectLanguage {
-                detect()
-            }
+            replayDeferredWithoutAutoQuery(
+                serviceUpdates: deferredUpdates,
+                expansionIDs: deferredExpansions,
+                isAppend: appendContext != nil
+            )
             return
         }
         if let combined, combined.canReuseOCRTranslation(for: model) {
@@ -638,6 +645,36 @@ extension QuerySession {
                 startExplicitRows(startedExpansions)
             }
         } else if model.needDetectLanguage, model.canQueryText {
+            detect()
+        }
+    }
+
+    private func refreshStaleEnabledServices(excluding excludedIDs: [String]) {
+        guard !staleServiceUpdateIDs.isEmpty else { return }
+        let excluded = Set(excludedIDs)
+        let staleRefresh = results.rows
+            .filter { $0.service.enabledQuery }
+            .map { $0.service.serviceTypeWithUniqueIdentifier() }
+            .filter { staleServiceUpdateIDs.contains($0) && !excluded.contains($0) }
+        for id in staleRefresh {
+            staleServiceUpdateIDs.remove(id)
+            results.update(id, autoQuery: true, startQuery: false)
+        }
+    }
+
+    private func replayDeferredWithoutAutoQuery(
+        serviceUpdates: [String],
+        expansionIDs: [ObjectIdentifier],
+        isAppend: Bool
+    ) {
+        if isAppend { results.reset() }
+        let prepared = prepareExplicitRows(serviceUpdates: serviceUpdates, expansionIDs: expansionIDs)
+        if !prepared.isEmpty {
+            afterDetection { [weak self] in
+                guard let self, !isOCROwningModel else { return }
+                startExplicitRows(prepared)
+            }
+        } else if isAppend, model.needDetectLanguage {
             detect()
         }
     }

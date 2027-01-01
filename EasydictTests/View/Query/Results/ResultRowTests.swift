@@ -7,8 +7,11 @@
 //
 
 import AppKit
+import Defaults
 @testable import Easydict
 import Testing
+
+// MARK: - ResultRowTests
 
 @MainActor
 @Suite("Query result lifetime", .tags(.unit))
@@ -150,6 +153,88 @@ struct ResultRowTests {
         defer { updates.finish() }
         for await _ in changes {
             if row.result.copiedText != nil || row.dictionaryFailed { break }
+        }
+    }
+}
+
+extension AppendModeOCRTests {
+    @Test("Clearing input cancels deferred model-change query while refreshing service config on next start")
+    func clearingInputCancelsDeferredModelQueryAndRefreshesConfig() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-clear-cancel-\(UUID().uuidString)"
+            let configService = CustomOpenAIService()
+            configService.uuid = testUUID
+            let usageKey = configService.serviceUsageStatusKey
+            Defaults[usageKey] = .alwaysOff
+            defer { Defaults.reset(usageKey) }
+
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            originalRow.service.enabledQuery = true
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            session.updateService(serviceID, autoQuery: true)
+            #expect(session.results.rows.first === originalRow)
+
+            session.clear()
+            session.start("Fresh text", action: .inputQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+
+            let currentRow = try #require(session.results.rows.first)
+            #expect(currentRow !== originalRow)
+            #expect(currentRow.service is CustomOpenAIService)
+            #expect(currentRow.service.serviceUsageStatus() == .alwaysOff)
+            #expect(!currentRow.isExpanded)
+            #expect(currentRow.result.queryText.isEmpty)
+            #expect(!currentRow.result.isLoading)
+        }
+    }
+
+    @Test("URL OCR replays manual expansion while keeping auto-query skipped and app URLs blocked")
+    func urlOCRReplaysManualExpansionWhileSkippingAutoAndBlockingAppURL() async throws {
+        try await withAppendOCRTestConfig(appendMode: false) {
+            let autoTranslator = SessionTestTranslationService(type: .youdao, autoQuery: true)
+            let manualTranslator = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [autoTranslator, manualTranslator])
+            let manualRow = try #require(session.results.rows.last)
+
+            session.recognize(makePlanTestImage("https://example.com", width: 720), action: .ocrQuery, autoQuery: true)
+            manualRow.isExpanded = true
+            manualRow.onToggle?()
+
+            try await waitForCondition(iterations: 3000) { manualTranslator.recordedRequests.count == 1 }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText.trim() == "https://example.com")
+            #expect(manualTranslator.recordedRequests[0].text == "https://example.com")
+            #expect(autoTranslator.recordedRequests.isEmpty)
+
+            let blockedAuto = SessionTestTranslationService(type: .youdao, autoQuery: true)
+            let blockedManual = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let blockedSession = QuerySession(windowType: .none, services: [blockedAuto, blockedManual])
+            let blockedManualRow = try #require(blockedSession.results.rows.last)
+            var isLoading = false
+            var finished = false
+            blockedSession.onLoading = { loading in
+                isLoading = loading
+                if !loading { finished = true }
+            }
+
+            blockedSession.recognize(
+                makePlanTestImage("easydict://query?text=hello", width: 880),
+                action: .ocrQuery,
+                autoQuery: true
+            )
+            blockedManualRow.isExpanded = true
+            blockedManualRow.onToggle?()
+
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(blockedSession.model.inputText.lowercased().contains("easydict://"))
+            #expect(blockedAuto.recordedRequests.isEmpty)
+            #expect(blockedManual.recordedRequests.isEmpty)
         }
     }
 }

@@ -790,7 +790,7 @@ private func withFixedWindowDeferredTest(
 }
 
 @MainActor
-private func withAppendOCRTestConfig(
+func withAppendOCRTestConfig(
     appendMode: Bool = true,
     editable: Bool? = nil,
     _ body: () async throws -> ()
@@ -813,8 +813,8 @@ private func withAppendOCRTestConfig(
     try await body()
 }
 
-private func makePlanTestImage(_ text: String) -> NSImage {
-    let size = NSSize(width: 480, height: 120)
+func makePlanTestImage(_ text: String, width: CGFloat = 480) -> NSImage {
+    let size = NSSize(width: width, height: 120)
     let image = NSImage(size: size)
     image.lockFocus()
     NSColor.white.setFill()
@@ -830,7 +830,7 @@ private func makePlanTestImage(_ text: String) -> NSImage {
     return image
 }
 
-private func waitForCondition(iterations: Int = 600, _ condition: () -> Bool) async throws {
+func waitForCondition(iterations: Int = 600, _ condition: () -> Bool) async throws {
     for _ in 0 ..< iterations {
         if condition() { return }
         try await Task.sleep(for: .milliseconds(5))
@@ -840,7 +840,7 @@ private func waitForCondition(iterations: Int = 600, _ condition: () -> Bool) as
 
 // MARK: - SessionTestTranslationService
 
-private final class SessionTestTranslationService: QueryService {
+final class SessionTestTranslationService: QueryService {
     // MARK: Lifecycle
 
     convenience init(type: ServiceType = .apple, uuid: String = "", autoQuery: Bool = true) {
