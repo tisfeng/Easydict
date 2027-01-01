@@ -5,7 +5,7 @@ import argparse
 from contextlib import ExitStack
 from functools import wraps
 import policy
-from maintenance_time import manual_trigger
+from maintenance_time import manual_trigger, quiet_command
 import comment_bot
 import issue_quality as quality
 import coordination as coord
@@ -2299,6 +2299,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", help="Deprecated, ignored. Use EASYDICT_MAINTENANCE_TRIGGER.")
     cmds = parser.add_subparsers(dest="command", required=True)
+    quiet = cmds.add_parser("quiet", help="Pause automated UI checks or restore the Shanghai schedule")
+    quiet.add_argument("action", nargs="?", default="status", choices=("status", "today", "on", "off"))
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     verify = cmds.add_parser("verification", help="Capture or hand off local validation before submitting a PR")
@@ -2324,6 +2326,12 @@ def main():
     cmds.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
     args = parser.parse_args()
     os.umask(0o077)
+    if args.command == "quiet":
+        try:
+            print(json.dumps(quiet_command(args.action)))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
     ROOT.mkdir(parents=True, exist_ok=True)
     db_path = ROOT / "inbox.sqlite3"
     read_only = args.command in ("history", "search", "list", "show", "mail-status", "mail-window")

@@ -1,9 +1,12 @@
 """Time policy shared by the listener, patrol and maintenance UI entry."""
 import os
+import tempfile
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+QUIET_FILE = Path.home() / "Library/Application Support/Easydict-Maintainer/ui-quiet"
 
 
 def shanghai_day(now=None):
@@ -22,10 +25,51 @@ def window(day):
     return start, start.replace(hour=19 if day.weekday() < 5 else 9)
 
 
-def mode(now=None):
+def scheduled_mode(now=None):
     now = now or datetime.now(SHANGHAI)
     start, end = window(now)
     return "normal" if start <= now < end else "quiet"
+
+
+def quiet_status(now=None):
+    now = now or datetime.now(SHANGHAI)
+    try:
+        value = QUIET_FILE.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        value = None
+    except (OSError, UnicodeError):
+        value = "invalid"
+    override = "off"
+    if value == "on":
+        override = "on"
+    elif value is not None:
+        try:
+            if datetime.strptime(value, "%Y-%m-%d").date() >= now.date():
+                override = "today"
+        except ValueError:
+            override = "invalid"
+    schedule = scheduled_mode(now)
+    return dict(override=override, schedule=schedule, mode=schedule if override == "off" else "quiet",
+                through=value if override == "today" else None)
+
+
+def mode(now=None):
+    return quiet_status(now)["mode"]
+
+
+def quiet_command(action):
+    if action == "status":
+        return quiet_status()
+    if not manual_trigger() or action not in ("on", "today", "off"):
+        raise ValueError("Only manual commands can change UI quiet mode")
+    if action == "off":
+        QUIET_FILE.unlink(missing_ok=True)
+    else:
+        QUIET_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=QUIET_FILE.parent, mode="w", delete=False) as tmp:
+            tmp.write("on" if action == "on" else shanghai_day())
+        os.replace(tmp.name, QUIET_FILE)
+    return quiet_status()
 
 
 def first_full_window(since):

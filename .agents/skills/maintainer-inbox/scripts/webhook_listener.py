@@ -19,7 +19,7 @@ import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
-from maintenance_time import mode, shanghai_day
+from maintenance_time import mode, scheduled_mode, shanghai_day
 
 WAKE_RESERVATION = 1800
 CLAIM_GRACE = 180
@@ -293,7 +293,7 @@ def patrol_active(db, now=None, ttl=PATROL_TTL):
 def daily_full_due(db, now):
     """Trigger at most one daily full scan per Shanghai day in normal mode."""
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) != "normal":
+    if scheduled_mode(local) != "normal":
         return False
     if kv_get(db, "lastFullDay") == shanghai_day(now):
         return False

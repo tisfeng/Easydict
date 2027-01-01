@@ -3,8 +3,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import coordination
@@ -32,6 +34,31 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ.pop("EASYDICT_MAINTENANCE", None)
         os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
         os.environ.pop("EASYDICT_MAINTENANCE_SCOPE", None)
+
+    def test_ui_quiet_override_is_live_and_expires_on_shanghai_midnight(self):
+        friday = datetime(2027, 1, 1, 14, tzinfo=maintenance_time.SHANGHAI)
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ) as state:
+            with patch.object(maintenance_time, "shanghai_day", return_value="2027-01-01"):
+                maintenance_time.quiet_command("today")
+            self.assertEqual(maintenance_time.task_mode(friday), "normal")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+            self.assertEqual(maintenance_time.task_mode(friday), "quiet")
+            self.assertEqual(maintenance_time.scheduled_mode(friday), "normal")
+            self.assertEqual(maintenance_time.quiet_status(friday + timedelta(hours=10))["override"], "off")
+            saturday = friday + timedelta(hours=13)
+            self.assertEqual(maintenance_time.task_mode(saturday), "normal")
+            with self.assertRaises(ValueError):
+                maintenance_time.quiet_command("off")
+            os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER")
+            maintenance_time.quiet_command("on")
+            self.assertEqual(maintenance_time.mode(saturday), "quiet")
+            state.write_text("broken")
+            self.assertEqual(maintenance_time.mode(friday), "quiet")
+            maintenance_time.quiet_command("off")
+            self.assertEqual(maintenance_time.mode(friday), "normal")
+            self.assertEqual(maintenance_time.mode(friday.replace(hour=20)), "quiet")
 
     def test_unset_trigger_defaults_to_manual_and_quiet_hours_apply_to_auto(self):
         self.assertEqual(maintenance_time.trigger(), "manual")
