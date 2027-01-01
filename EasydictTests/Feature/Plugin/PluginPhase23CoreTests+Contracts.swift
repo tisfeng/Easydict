@@ -180,6 +180,7 @@ extension PluginPhase23CoreTests {
         let vocabCaptured = ContractLockedBox<[PluginVocabularyAddPayload]>([])
         let textCaptured = ContractLockedBox<[(String?, String)]>([])
         let hooks = PluginHostCapabilityHooks(
+            notificationCenter: NotificationCenter(),
             onShowText: { _, title, text in textCaptured.withValue { $0.append((title, text)) } },
             serviceTranslator: { serviceID, text, _, _ in ("\(serviceID):\(text)", "en") },
             vocabularyAdder: { payload in vocabCaptured.withValue { $0.append(payload) } }

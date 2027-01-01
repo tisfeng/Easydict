@@ -542,6 +542,7 @@ extension PluginPhase23CoreTests {
         let queriedItems = Phase23LockedBox<[(String, String?, String?)]>([])
 
         let hooks = PluginHostCapabilityHooks(
+            notificationCenter: NotificationCenter(),
             maxServiceCallsPerInvocation: 5,
             onTriggerQuery: { _, text, from, to in
                 queriedItems.withValue { $0.append((text, from, to)) }
