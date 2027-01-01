@@ -22,6 +22,7 @@ from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode, shanghai_day
 
 WAKE_RESERVATION = 1800
+CLAIM_GRACE = 180
 QUEUE_TIMEOUT = 60
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
@@ -62,18 +63,26 @@ def event_summary(db, pending):
         parts.append("安全告警（私下处理）")
     if pending.get("scan"):
         parts.append("dev 更新")
-    numbers = pending["numbers"]
-    for number in numbers[:3]:
+    posts = []
+    for number in pending["numbers"]:
         item = get_item(db, number) or {}
+        events = set(pending.get("events", {}).get(str(number), []))
+        ci_only = events == {"check_suite"}
+        if ci_only and item.get("kind") == "issue":
+            continue
+        posts.append((ci_only, number, item))
+    for _, number, item in sorted(posts)[:3]:
         kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"), "")
         # Emit only local vocabulary. Never concatenate author-controlled text into a wake.
         scope = (item.get("title") or "").partition("(")[2].partition("):")[0].lower()
         topic = TOPICS.get(scope)
-        labels = pending.get("labels", {}).get(str(number), [])
+        labels = sorted(pending.get("labels", {}).get(str(number), []), key=lambda s: s == "CI 完成")
         label = "、".join(labels[:2]) or "动态"
         parts.append(f"{kind} #{number} {label}".strip() + (f" · {topic}" if topic else ""))
-    if len(numbers) > 3:
-        parts.append(f"另有 {len(numbers) - 3} 个帖子")
+    if len(posts) > 3:
+        parts.append(f"另有 {len(posts) - 3} 个帖子")
+    if not parts:
+        parts.append("核对 CI 关联")
     heading = f"{len(pending['ids'])} 条事件\n" if len(pending["ids"]) > 1 else ""
     return heading + "\n".join(parts)
 
@@ -302,7 +311,7 @@ def handle_branches(db, config, event):
         return False
 
 
-async def queued_wakes(cli, thread):
+async def queue_snapshot(cli, thread):
     """Query the same local Codex queue as the CLI without resuming the conversation."""
     async with asyncio.timeout(5):
         proc = await asyncio.create_subprocess_exec(cli, "app-server", stdin=subprocess.PIPE,
@@ -328,7 +337,12 @@ async def queued_wakes(cli, thread):
                                  for part in item["input"]) for item in page["data"])
                 cursor = page.get("nextCursor")
                 if not cursor or count > 1:
-                    return count
+                    if count:
+                        return count, 0
+                    # A separate app-server can report a live Desktop turn as interrupted.
+                    # Use the persisted start time, never its inferred runtime status.
+                    turns = await call("thread/turns/list", dict(threadId=thread, limit=1, itemsView="notLoaded"))
+                    return 0, (turns["data"][0].get("startedAt") or 0) if turns["data"] else 0
         finally:
             proc.stdin.close()
             if proc.returncode is None:
@@ -337,6 +351,80 @@ async def queued_wakes(cli, thread):
                 except ProcessLookupError:
                     pass
             await asyncio.wait_for(proc.communicate(), timeout=1)
+
+
+def ensure_daemon(cli):
+    for command in ("version", "start"):
+        result = subprocess.run([cli, "app-server", "daemon", command],
+                                capture_output=True, timeout=10,
+                                env={k: v for k, v in os.environ.items() if not k.startswith("EASYDICT_MAINTENANCE")})
+        if result.returncode == 0:
+            return json.loads(result.stdout)["socketPath"]
+    raise OSError("Codex daemon unavailable")
+
+
+async def resume_queued(socket, thread):
+    """Resume only a maintenance wake at the front of the bound queue, without appending."""
+    import websockets
+
+    async with asyncio.timeout(10), websockets.unix_connect(socket, close_timeout=1) as ws:
+        async def call(method, **params):
+            await ws.send(json.dumps(dict(id=method, method=method, params=params)))
+            while True:
+                reply = json.loads(await ws.recv())
+                if reply.get("id") == method:
+                    return reply["result"]
+
+        await call("initialize", clientInfo=dict(name="inbox", version="1"),
+                   capabilities=dict(experimentalApi=True))
+        page = await call("thread/queue/list", threadId=thread, limit=1)
+        if not page["data"]:
+            return "dequeued"
+        if not any(part.get("text", "").startswith(WAKE_PREFIXES) for part in page["data"][0]["input"]):
+            return "waiting"
+        await call("thread/resume", threadId=thread, excludeTurns=True)
+        return "resumed"
+
+
+def check_delivery(config):
+    # Check the existing submission independently of the 30-minute redelivery deadline.
+    with locked() as db:
+        now = time.time()
+        status = kv_get(db, "dispatchStatus") or {}
+        if (status.get("state") not in ("submitted", "queued", "resumeFailed", "sending")
+                or now < status.get("resumeAfter", status.get("at", now) + 90)
+                or patrol_active(db, now) or not enabled(config)
+                or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai")))):
+            return
+        thread = authorized_event_thread(config)
+        if not thread:
+            return
+    try:
+        result = asyncio.run(resume_queued(ensure_daemon(config["cli"]), thread))
+    except Exception as exc:
+        # RPC errors can include user content. Keep only the exception type.
+        print("queue resume failed", type(exc).__name__, flush=True)
+        result = "failed"
+    with locked() as db:
+        if kv_get(db, "dispatchStatus") != status or not enabled(config):
+            return
+        state = {"failed": "resumeFailed", "dequeued": "claiming"}.get(result, "queued")
+        # A broken resume RPC must never postpone the independent CLI queue check.
+        updated = dict(status, state=state, resume=result, resumeAfter=now + 90)
+        if state == "claiming":
+            updated["probeAfter"] = now + CLAIM_GRACE
+            event = kv_get(db, "webhook")
+            if event and not event.get("completed") and event.get("wake") == status.get("wake") and event.get("wake"):
+                kv_put(db, "webhook", dict(event, after=min(event["after"], updated["probeAfter"])))
+        kv_put(db, "dispatchStatus", updated)
+
+
+def defer_claim(db, previous, last_start, now):
+    if not last_start or now >= last_start + CLAIM_GRACE or previous.get("state") == "started":
+        return False
+    kv_put(db, "dispatchStatus", dict(state="claiming", at=now, probeAfter=last_start + CLAIM_GRACE,
+                                     since=previous.get("since", previous.get("at", now))))
+    return True
 
 
 def expand_batch(pending, rows):
@@ -401,14 +489,19 @@ def dispatch(config):
         if now < previous.get("probeAfter", 0):
             return None
         try:
-            count = asyncio.run(queued_wakes(config["cli"], thread))
+            count, last_start = asyncio.run(queue_snapshot(config["cli"], thread))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
             return False
         if count:
-            since = previous.get("since", previous.get("at", now)) if previous.get("state") in ("queued", "submitted") else now
-            kv_put(db, "dispatchStatus", dict(state="queued", count=count, since=since,
-                                              at=now, probeAfter=now + 60))
+            failed = previous.get("state") == "resumeFailed"
+            since = previous.get("since", previous.get("at", now)) if failed or previous.get("state") in ("queued", "submitted") else now
+            kv_put(db, "dispatchStatus", dict(state="resumeFailed" if failed else "queued",
+                                              count=count, since=since, at=now, probeAfter=now + 60,
+                                              wake=previous.get("wake"),
+                                              resumeAfter=previous.get("resumeAfter", now + 60)))
+            return None
+        if defer_claim(db, previous, last_start, now):
             return None
         if pending:
             pending = reserve_wake(pending, now)
@@ -418,6 +511,7 @@ def dispatch(config):
         elif daily_full:
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         kv_put(db, "dispatchStatus", dict(state="sending", at=now,
+                                         wake=pending.get("wake") if pending else None,
                                          failures=previous.get("failures", 0)))
         if resume:
             if pending:
@@ -429,9 +523,14 @@ def dispatch(config):
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     try:
+        try:
+            ensure_daemon(config["cli"])
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+            print("daemon unavailable, preserving local queue", flush=True)
         result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
                                 env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
         success = result.returncode == 0
+        resume_failed = b"could not resume" in result.stderr.lower()
     except (OSError, subprocess.TimeoutExpired):
         success = False
     with locked() as db:
@@ -439,8 +538,10 @@ def dispatch(config):
         if status.get("at") == now:
             status.update(state="submitted" if success else "failed",
                           failures=0 if success else status["failures"] + 1)
+            if success and resume_failed:
+                status.update(state="resumeFailed", resumeAfter=time.time() + 60)
             kv_put(db, "dispatchStatus", status)
-    print("queue submitted" if success else "queue failed", flush=True)
+    print("queue failed" if not success else "queued, resume failed" if resume_failed else "queue submitted", flush=True)
     return success
 
 
@@ -566,6 +667,7 @@ def main():
                 try:
                     tick(config, boot)
                 finally:
+                    check_delivery(config)
                     queued = dispatch(config)
                 if not confirmed and queued is not False and enabled(config):
                     lock.seek(0)

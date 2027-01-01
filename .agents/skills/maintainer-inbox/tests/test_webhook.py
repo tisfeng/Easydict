@@ -21,6 +21,34 @@ import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_dequeued_before_begin_defers_redelivery_without_extending_grace(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        previous = dict(state="queued", at=1)
+        self.assertTrue(listener.defer_claim(db, previous, 4597, 4606))
+        status = inbox.kv_get(db, "dispatchStatus")
+        self.assertEqual(status["state"], "claiming")
+        self.assertIn("wakeStalled", recovery.status(db, 4607)["alerts"])
+        self.assertFalse(listener.defer_claim(db, status, 4597, status["probeAfter"]))
+        self.assertFalse(listener.defer_claim(db, dict(state="started"), 4597, 4626))
+
+    def test_ci_issue_noise_does_not_hide_review_or_mutate_receipts(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        for n in (9, 26, 28):
+            inbox.store_item(db, make_item(n), inbox.now_iso())
+        rows = [dict(id=str(uuid4()), event="check_suite", numbers=[9, 26, 28, 31, 32, 33]),
+                dict(id=str(uuid4()), event="pull_request_review", numbers=[1516], action="submitted")]
+        event = listener.batch(rows)
+        summary = listener.event_summary(db, event)
+        self.assertIn("#1516 提交评审", summary)
+        self.assertNotIn("#9 ", summary)
+        self.assertIn("另有 1 个帖子", summary)
+        self.assertEqual(event["ids"], [row["id"] for row in rows])
+        self.assertEqual(event["numbers"], [9, 26, 28, 31, 32, 33, 1516])
+
     def test_summary_preserves_delivery_ids_and_separates_untrusted_text(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
