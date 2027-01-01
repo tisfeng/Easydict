@@ -6,6 +6,7 @@
 - Manifest 校验 Schema：[`manifest.schema.json`](manifest.schema.json)
 - 完整架构规范：[`docs/design-docs/plugin-system.md`](../design-docs/plugin-system.md)
 - 官方插件中心、示例插件与开发者 CLI：[tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins)
+- 功能介绍与使用反馈：[插件系统说明帖](https://github.com/tisfeng/Easydict/issues/1523)
 
 ## 1. 快速开始
 
@@ -117,6 +118,10 @@ async function saveToVocabulary(context) {
   - 无直接文件系统读写、Shell 命令执行或直连 Socket。
 
 ## 4. 权限、凭据与安全边界
+
+智能查询按服务的 `capabilities` 选择插件。查单词需声明 `dictionary`，翻译文本和句子需声明 `translate`，两者可以同时声明。使用自有密钥的服务应将必要的密钥选项标为 `required: true`，宿主会检查这些密钥是否全部配置。
+
+词典的 `phonetics[].audioUrl` 需要联网权限和 HTTPS 地址。播放时宿主会重新检查插件状态和网络权限，校验重定向并限制下载大小。请提供直接可解码的音频文件，不要返回播放列表。
 
 ### 从旧版清单迁移
 

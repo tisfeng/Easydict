@@ -18,6 +18,7 @@ struct PluginNetworkPolicy: Equatable, Sendable {
     // MARK: Internal
 
     var allowsNetwork = false
+    var requiresHTTPS = false
 
     /// Optional explicit override for blocked loopback ports. When `nil`, dynamically reads
     /// both `VaporServer.shared.httpPort` (actual active listener) and `Defaults[.httpPort]`.
@@ -124,7 +125,7 @@ struct PluginNetworkPolicy: Equatable, Sendable {
         guard allowsNetwork else {
             throw PluginError(code: .httpBlocked, message: "Network access is not permitted by plugin manifest.")
         }
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || (!requiresHTTPS && scheme == "http") else {
             throw PluginError(code: .httpBlocked, message: "Only http and https URLs are allowed.")
         }
         guard let rawHost = url.host, !rawHost.isEmpty else {
@@ -156,17 +157,13 @@ struct PluginNetworkPolicy: Equatable, Sendable {
         guard blockedPorts.contains(effectivePort) else { return }
 
         let host = Self.normalizeHost(rawHost)
-        if Self.isLoopbackHost(host) {
-            throw PluginError(
-                code: .httpBlocked,
-                message: "Access to Easydict's local HTTP server port \(effectivePort) is forbidden."
-            )
-        }
-
+        // Literal loopback hosts have already been rejected by validate(url:method:).
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
         var result: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else { return }
+        guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else {
+            throw PluginError(code: .httpBlocked, message: "Cannot verify destination on port \(effectivePort).")
+        }
         defer { freeaddrinfo(first) }
 
         var ptr: UnsafeMutablePointer<addrinfo>? = first

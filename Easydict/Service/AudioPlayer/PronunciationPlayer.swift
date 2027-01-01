@@ -99,6 +99,11 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         -> AVURLAsset {
         let source: String
         if let audioURL, !audioURL.isEmpty {
+            if let plugin = service as? PluginQueryService {
+                return try await WordAudioCache.pluginAsset(
+                    source: audioURL, serviceType: plugin.serviceType(), policy: plugin.pronunciationPolicy()
+                )
+            }
             source = audioURL
         } else {
             guard let response = try await service.textToAudio(

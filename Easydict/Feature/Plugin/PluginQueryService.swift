@@ -308,6 +308,19 @@ final class PluginQueryService: QueryService {
     /// Explicit invocation source for the next query. Defaults to `.manualQuery`.
     var invocationSource: PluginInvocationSource = .manualQuery
 
+    /// A previously rendered result may outlive its plugin or its network permission.
+    func pronunciationPolicy() throws -> PluginNetworkPolicy {
+        var policy: PluginNetworkPolicy
+        if let pluginManager {
+            let record = try pluginManager.canExecute(pluginID: pluginID, source: .manualQuery).get()
+            policy = record.manifest.makeNetworkPolicy()
+        } else {
+            policy = standaloneDefinition?.networkPolicy ?? PluginNetworkPolicy()
+        }
+        policy.requiresHTTPS = true
+        return policy
+    }
+
     func translate(
         _ text: String,
         from: TranslationLanguage,

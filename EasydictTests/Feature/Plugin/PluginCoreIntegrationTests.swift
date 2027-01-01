@@ -335,6 +335,12 @@ struct PluginCoreIntegrationTests {
         )
         #expect(dictService.intelligentQueryTextType() == .dictionary)
         #expect(!dictService.hasPrivateAPIKey())
+        let audioPolicy = try dictService.pronunciationPolicy()
+        let audioRedirect = RedirectPolicyDelegate(policy: audioPolicy, originalOrigin: nil)
+        let insecure = try #require(URL(string: "http://example.com/hello.mp3"))
+        #expect(throws: PluginError.self) {
+            try audioRedirect.sanitizedRedirectRequest(for: URLRequest(url: insecure))
+        }
         let dictResult = try await dictService.translate(
             "hello",
             from: .english,
@@ -345,6 +351,8 @@ struct PluginCoreIntegrationTests {
         #expect(dictResult.dictionaryEntry?.phonetics?.first?.value == "həˈloʊ")
         #expect(dictResult.dictionaryEntry?.parts?.first?.part == "n.")
         #expect(dictResult.dictionaryEntry?.parts?.first?.means == ["a greeting"])
+        try env.manager.setEnabled(false, pluginID: dictRecord.id)
+        #expect(throws: PluginAuthorizationError.self) { try dictService.pronunciationPolicy() }
 
         // 3. Real `custom-translator` example plugin (Keychain secret Bearer injection + options)
         let customRecord = try env.manager.loadDevelopmentFolder(
@@ -527,7 +535,7 @@ extension PluginCoreIntegrationTests {
         #expect(throws: PluginError.self) {
             try offlinePolicy.validate(url: try #require(URL(string: "https://api.example.com/v1")), method: "GET")
         }
-        // DNS resolution check blocks loopback alias on blocked VaporServer port.
+        // Exercise the resolver independently of the URL's literal-host check.
         #expect(throws: PluginError.self) {
             try vaporPolicy.validateResolvedDestination(
                 for: try #require(URL(string: "http://localhost:8080/selectedText"))
