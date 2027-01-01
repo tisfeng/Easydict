@@ -907,6 +907,14 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
+        if (action in ("assess_invite", "prepare_invite", "reconfirm", "await_reviewer", "assess_reminder",
+                       "assess_backup", "check_handoff")
+                and "needs decision" in core.classification(item)[0] and reviewer_invites.reviewable(item)):
+            ev = pr_review.evidence(db, n)
+            if (ev.get("signal") == core.pr_signal(item) and pr_review.assess(ev)["route"] == "approval"
+                    and not pr_review.approved(item, ev, db=db) and not pr_review.owner_review(item)
+                    and (summary := review_report.published_summary(item))):
+                result[n]["decisionSummary"] = summary
         if action not in ("inflight", "deferred", "reconcile", "refresh") and (outcome := review_outcome(db, item)):
             result[n]["reviewOutcome"] = outcome
         if action in ("recheck", "verify_sync"):

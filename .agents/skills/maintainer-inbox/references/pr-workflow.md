@@ -121,9 +121,13 @@
 
 1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要,"author":作者登录名}`，只输出 Markdown。分数和权重沿用评审记录，加权结果最多显示两位小数，省略末尾零，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
 2. `public` 传四项短评 need、approach、implementation、verification，非空 checks 数组及 conclusion（结论、下一步，复审时说明旧问题解决情况）。每项检查写 name、status、detail。pass ✅ 通过、fail ❌ 失败、risk ⚠️ 需决策、pending ⏳ 必验待办、optional ⚪ 非阻塞缺口。只列实际相关项，超过五项自动折叠。维度无证据用 null，显示 —，不得当作通过。低分或阻塞必填 fix，说明位置、影响和建议。
-3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation。外部 PR 说明推荐选项（A 接受 / B 简化 / C 暂缓）和理由。维护者自己的 PR 用自然语言写建议和理由，结合正文和后续意见评估已有决定，省略选项和批准请求，报告、邀审、复审及提醒均不 @ 本人。作者身份不授予合并权限。
+3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail。待决摘要统一写推荐意见，不再罗列 A/B/C。维护者自己的 PR 用自然语言写建议和理由，结合正文和后续意见评估已有决定，省略选项和批准请求，报告、邀审、复审及提醒均不 @ 本人。作者身份不授予合并权限。
    - 技术结论与当前状态分开写。仅缺授权时技术评审可通过。明确存在会改变方案的产品分歧时，在 product.dispute 写明分歧、影响及建议，等待产品决策。可接受的代价只在相关行说明。收到有效决定后移除 dispute，有新异议先复核批准有效性。
-4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已有报告时用普通评论流程补充变化的结论，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
+4. 新功能或复杂修复仅在技术通过、必验与 CI 通过、无开放阻塞且尚缺有效批准时，提供 `public.decision`。摘要放在最前，详细评分、验证与产品评估折叠。产品分歧优先写清争议。已有批准或可自动合并时简述结果和下一步。需要修改时先写 fix，待验证时先用 conclusion 说明缺项。
+   - `overview` 一两句讲用户原来遇到什么、现在怎么用。接着用 `checked` 概括检查结果、实测和重要缺口，分数与技术结论由模板生成。
+   - `points` 只列影响决断的事项，每项用 `name`、`impact`、`recommendation` 写选择、具体影响与建议。已明确的取舍说明影响即可，无额外事项传空数组，不凑数。非阻塞建议单列到可选的 `suggestion`。
+   - `advice` 三选一，`merge` 建议合并、`adjust` 建议调整后合并、`defer` 建议暂缓合并。`reason` 说明理由及其他选择的代价。后两者和产品分歧必须有对应事项。推荐不构成授权。
+5. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已有报告时用普通评论流程补充变化的结论，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
 
 ## 5. 自动合并
 
