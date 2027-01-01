@@ -296,7 +296,9 @@ final class PluginHostCapabilities: @unchecked Sendable {
 
         let fromLang = PluginResultMapper.defaultLanguageResolver(fromCode)
         let toLang = PluginResultMapper.defaultLanguageResolver(toCode)
-        let queryResult = try await service.translate(payload.text, from: fromLang, to: toLang)
+        let queryResult = try await service.translate(
+            payload.text, from: fromLang, to: toLang, enablePrehandle: true
+        )
         let translatedText = queryResult.translatedText ?? ""
         let detected = queryResult.from == .auto ? nil : queryResult.from.code
         return try encodeResponse(ServicesTranslateResult(text: translatedText, detectedLanguage: detected))

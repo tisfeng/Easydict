@@ -333,6 +333,8 @@ struct PluginCoreIntegrationTests {
         let dictService = try #require(
             factory.service(withTypeId: dictRecord.serviceType.rawValue) as? PluginQueryService
         )
+        #expect(dictService.intelligentQueryTextType() == .dictionary)
+        #expect(!dictService.hasPrivateAPIKey())
         let dictResult = try await dictService.translate(
             "hello",
             from: .english,
@@ -355,6 +357,10 @@ struct PluginCoreIntegrationTests {
         let customService = try #require(
             factory.service(withTypeId: customRecord.serviceType.rawValue) as? PluginQueryService
         )
+        #expect(customService.intelligentQueryTextType() == [.translation, .sentence])
+        #expect(!customService.hasPrivateAPIKey())
+        try env.manager.setSecret("configured", key: "apiKey", pluginID: customRecord.id)
+        #expect(customService.hasPrivateAPIKey())
         let customResult = try await customService.translate(
             "Good morning",
             from: .english,
@@ -590,6 +596,28 @@ extension PluginCoreIntegrationTests {
             credentialStore: PluginCredentialStore()
         ).digest
         #expect(json["md5Composite"] as? String == expectedMD5)
+    }
+
+    @Test(
+        "Plugin calls a fresh built-in translator through the host",
+        .tags(.requiresLocalEnvironment),
+        arguments: ["google", "apple"]
+    )
+    func testBuiltInTranslation(serviceID: String) async throws {
+        let request = PluginExecutionRequest(
+            pluginID: "com.example.builtin",
+            script: """
+            async function translate(query) {
+              return await easydict.services.translate(query.text, { serviceId: "\(serviceID)", from: "auto", to: "zh-Hans" });
+            }
+            """,
+            query: PluginTranslateQuery(text: "Good morning", from: "auto", to: "zh-Hans")
+        )
+        let result = try await PluginRuntimeManager().execute(
+            request, networkPolicy: PluginNetworkPolicy(), permissions: PluginPermissions(services: true)
+        )
+        #expect(!result.text.isEmpty)
+        #expect(result.text != "Good morning")
     }
 
     @Test("Runtime enforcement strips built-in services permission whenever approvedBuiltInServices is false")

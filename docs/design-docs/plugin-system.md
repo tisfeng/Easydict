@@ -3,6 +3,7 @@
 - 状态：adopted
 - 初次记录：2026-12-28
 - 最近更新：2027-01-01
+- 功能说明与反馈：[Issue #1523](https://github.com/tisfeng/Easydict/issues/1523)。插件功能、安装入口、授权或兼容性发生变化时，更新该帖正文和开发指南。在 [PR #1516](https://github.com/tisfeng/Easydict/pull/1516) 开放期间同步更新 PR 正文，保留历史讨论与验证材料。合并时保留长期说明帖。
 
 ## 背景
 

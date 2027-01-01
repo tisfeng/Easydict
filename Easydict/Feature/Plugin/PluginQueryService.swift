@@ -126,6 +126,28 @@ final class PluginQueryService: QueryService {
         return pluginManager?.plugin(id: pluginID)?.manifest.apiKeyRequirement ?? .none
     }
 
+    public override func hasPrivateAPIKey() -> Bool {
+        guard let pluginManager, let record = pluginManager.plugin(id: pluginID) else { return false }
+        let required = record.manifest.secretOptionFields.filter(\.isRequired)
+        return !required.isEmpty && required.allSatisfy {
+            pluginManager.hasSecret(key: $0.key, pluginID: pluginID)
+        }
+    }
+
+    public override func supportedQueryType() -> QueryTextType {
+        guard let capabilities = pluginManager?.plugin(id: pluginID)?.manifest.primaryService?.capabilities else {
+            return super.supportedQueryType()
+        }
+        var types: QueryTextType = []
+        if capabilities.contains(.translate) { types.formUnion([.translation, .sentence]) }
+        if capabilities.contains(.dictionary) { types.insert(.dictionary) }
+        return types
+    }
+
+    public override func intelligentQueryTextType() -> QueryTextType {
+        supportedQueryType()
+    }
+
     public override func configurationListItems() -> Any? {
         PluginOptionsView(service: self)
     }
