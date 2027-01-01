@@ -14,6 +14,29 @@ import xcode_verification as verification
 
 
 class VerificationTests(unittest.TestCase):
+    def test_snapshot_matches_commit_without_touching_staged_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                                "-c", "commit.gpgSign=false", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("commit", "-qm", "initial", "--allow-empty")
+            source = root / "source"
+            source.write_text("staged")
+            git("add", "source")
+            source.write_text("verified")
+            (root / "new").touch()
+            snapshot = verification.source_tree(root)
+            self.assertEqual(git("show", ":source"), "staged")
+            git("add", "source", "new")
+            git("commit", "-qm", "tested")
+            self.assertEqual(snapshot, git("rev-parse", "HEAD^{tree}"))
+            source.write_text("changed")
+            self.assertNotEqual(snapshot, verification.source_tree(root))
+
     def test_receipt_rejects_changed_untracked_inputs_plan_and_expiry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

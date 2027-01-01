@@ -28,6 +28,7 @@ import reviewer_invites
 import pr_review
 import review_report
 import website_dependencies
+import workspaces
 import merge_issues
 import mail_evidence
 import closed_pr_labels
@@ -38,6 +39,7 @@ is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-com
 PRIORITY = core.PRIORITY
 PATROL_TTL = 7200
 TASK_TTL = 14400
+CAPACITY = {"static": 8, "work": 3, "ui": 1}
 DEFAULT_WAKE_AFTER = 1800
 
 
@@ -239,9 +241,10 @@ def patrol(db, req):
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
-                raise ValueError("Unknown or stale webhook wake")
+                return dict(skipped="staleWake")
             needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
+        kv_put(db, "dispatchStatus", dict(state="started", at=now))
         resume = kv_get(db, "recovery") or {}
         if (policy.trigger() in ("auto", "webhook") and os.getenv("EASYDICT_MAINTENANCE") == "1"
                 and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
@@ -304,7 +307,23 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, completed=True))
             else:
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
-    kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
+    now = time.time()
+    local = datetime.fromtimestamp(now, maintenance_time.SHANGHAI)
+    opening, _ = maintenance_time.window(local)
+    wake = now + DEFAULT_WAKE_AFTER
+    if local < opening:
+        wake = min(wake, opening.timestamp())
+    if mode() == "normal" and not core.ui_busy(db) and any(core.verification_candidates(db)):
+        idle = kv_get(db, "uiIdle") or now
+        kv_put(db, "uiIdle", max(idle, opening.timestamp()))
+        wake = min(wake, now + (60 if current.get("uiReserved") else 300))
+    else:
+        kv_put(db, "uiIdle", None)
+    if current.get("staticReserved") or kv_get(db, "staticRefill"):
+        kv_put(db, "staticRefill", bool(dispatch_plan(task_report(db))["static"]))
+    if kv_get(db, "staticRefill"):
+        wake = min(wake, now + 300)
+    kv_put(db, "wakeAfter", wake)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
                 assignments=assignments, closedPRLabels=retired,
@@ -386,7 +405,7 @@ def digest(db):
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     risks = {n: risk for n, item in open_items(db, "pullRequest")
              if (risk := coord.review_risk(item))}
-    return dict(date=day, invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, dispatch=dispatch_plan(db), invitedIssues=invitation_state.daily(db, day), reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 issuePRs=list(issue_pr.pending(db)),
                 issuePRChanges=[v for _, v in entries(db, "issuePRHistory:") if v["date"] == day],
                 security=security_alerts.status(db),
@@ -591,8 +610,9 @@ def ui_followup(item, pending, eligible, now):
         marker = f"<!-- ui-wait:{core.digest(since)} -->"
         if not any(core._sender(c) == core.comment_bot.SLUG and marker in c.get("body", "")
                    for c in item["comments"]):
-            plan["quietNotice"] = (f"当前处于静默时段，界面实测将于北京时间 {start:%m 月 %d 日 %H:%M} "
-                                   f"后自动安排，无需人工介入。\n\n{marker}")
+            plan["quietNotice"] = ("当前处于静默时段，暂不进行界面实测。该任务已加入验证队列，"
+                                   "静默时段结束后，系统会根据本机负载和其他任务的进度安排实测，"
+                                   f"完成后会在这里反馈结果。\n\n{marker}")
     return plan
 
 
@@ -672,7 +692,7 @@ def audit(db):
         due = core.retry_due(verification)
         item = core.get_item(db, n)
         manual = core.verification_needs_decision(item, latest.get(n, {}))
-        if foreground and due and not manual:
+        if foreground and due and not manual and not core.assignment_blocked(db, item, active):
             verify_first.append(n)
         row = snapshot.get("rows", {}).get(str(n))
         age = kv_get(db, f"conflictAge:{n}")
@@ -807,8 +827,10 @@ def priority(db, actions):
 
 def owner_priority(db):
     # Read new instructions (including cancellations) before resuming older work.
-    return sorted((n for n, item in open_items(db) if core.owner_first(db, item)),
-                  key=lambda n: core.attention(db, core.get_item(db, n)) != "owner-review")
+    ordered = sorted((not core.new_owner_reply(db, item), core.queue_rank(db, item),
+                      item["createdAt"], n)
+                     for n, item in open_items(db) if core.owner_first(db, item))
+    return [row[-1] for row in ordered]
 
 
 def owner_queue(db):
@@ -918,6 +940,93 @@ def coordination_status(db):
                 translationCandidates=translations, settling=kv_get(db, "settling", {}))
 
 
+def available_slots(db):
+    slots = CAPACITY.copy()
+    for n in active_tasks(db):
+        task = core.current_task(db, n)
+        if not task.get("manualTask"):
+            lane = task.get("lane", "work")
+            slots[lane] = max(0, slots[lane] - 1)
+    return slots
+
+
+def dispatch_plan(db, actions=None, missing=None):
+    if actions is None:
+        actions = progress(db)
+    active = set(active_tasks(db))
+    slots = available_slots(db)
+    queue = []
+    for n in actions if missing is None else missing:
+        item = core.get_item(db, n)
+        if (core.assignment_blocked(db, item, active) or actions[n]["action"] in ("inflight", "reconcile", "deferred", "refresh")
+                or (actions[n]["owner"] != "bot" and actions[n]["action"] != "await_ci") or item.get("isDraft")
+                or item["baseRefName"] != "dev" or core.protected(db, item) or core.pause_reason(db, item)
+                or core.author_blocked(db, item) or core.mechanical_only(db, item)):
+            continue
+        if missing is None:
+            ev = pr_review.evidence(db, n)
+            if current_note(db, item) or (ev and ev.get("signal") == core.pr_signal(item)
+                                         and pr_review.assess(ev)["route"] != "complete_report"):
+                continue
+        queue.append((core.queue_rank(db, item), kv_get(db, f"reviewSince:{n}") or item["updatedAt"], n))
+    ui = list(core.verification_candidates(db))
+    normal = mode() == "normal"
+    now = datetime.now(maintenance_time.SHANGHAI)
+    waits = []
+    for n in ui:
+        since = kv_get(db, f"uiPending:{n}").get("since")
+        if since:
+            try:
+                waits.append((max(0, int((now - datetime.fromisoformat(since)).total_seconds())), n))
+            except (ValueError, TypeError):
+                continue
+    oldest = max(waits, default=(0, None))
+    next_ui = ui[0] if normal and slots["ui"] and ui else None
+    if (next_ui and kv_get(db, "uiStreak", 0) >= 3 and oldest[0] >= 86400
+            and not core.owner_first(db, core.get_item(db, next_ui))):
+        next_ui = oldest[1]
+    completed = [v for _, v in entries(db, "delivery:") if v["at"][:10] == core.today() and not v.get("manualTask")]
+    ages = [max(0, int((now - datetime.fromisoformat(since)).total_seconds()))
+            for _, _, n in queue if (since := kv_get(db, f"reviewSince:{n}"))]
+    idle = kv_get(db, "uiIdle")
+    opening, _ = maintenance_time.window(now)
+    reclaimed = [v for _, v in entries(db, "reclaimed:") if v["at"][:10] == core.today()]
+    return dict(free=slots, static=[n for _, _, n in sorted(queue) if n != next_ui][:slots["static"]],
+                cleanup={k: v for k, v in entries(db, "workspace:") if v.get("released")},
+                reclaimed=dict(trees=len(reclaimed), branches=sum(bool(v["branch"]) for v in reclaimed),
+                               kib=sum(v["kib"] for v in reclaimed)),
+                staticWaiting=len(queue), meanWaitSeconds=sum(ages) // len(ages) if ages else None,
+                timedReviews=len(ages), uiIdleSeconds=max(0, int(now.timestamp() - max(idle, opening.timestamp())))
+                if idle and next_ui else 0,
+                staticCompleted=sum(v.get("result") == "static_review" for v in completed),
+                nextUI=next_ui, uiReady=len(ui), uiWaiting=sum(1 for _ in entries(db, "uiPending:")),
+                longestReadySeconds=oldest[0], uiCompleted=kv_get(db, "uiCount:" + core.today(), 0))
+
+
+def verification_states(db):
+    """Join the two queues for display, never infer ownership from a PR number."""
+    path = Path.home() / "Library/Application Support/Agent-UI/debug-queue.json"
+    try:
+        tickets = json.loads(path.read_text())
+    except (OSError, ValueError):
+        tickets = []
+    states = {}
+    for number, item in open_items(db, include_protected=True):
+        pending = kv_get(db, f"uiPending:{number}")
+        result = kv_get(db, f"uiResult:{number}")
+        if pending:
+            states[number] = "blocked" if pending.get("blocker") else "pending"
+        elif result and result.get("outcome") == "verified" and (
+                core.ui_result_current(db, item) or
+                (result.get("head") and result["head"] == item.get("headRefOid")
+                 and result.get("base") == item.get("baseRefOid"))):
+            states[number] = "reused" if result.get("reuse") else "verified"
+    for ticket in reversed(tickets):
+        if ticket.get("app") == "com.izual.Easydict-debug" and ticket.get("number"):
+            states[ticket["number"]] = ticket.get("state", "queued")
+    return states
+
+
 def status(db):
     pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
     db = task_report(db)
@@ -941,7 +1050,7 @@ def status(db):
     notes = {n: note for n, item in open_items(db, "pullRequest") if (note := current_note(db, item))}
     missing = [n for n in actions if n not in notes and
                (not reports.get(n, {}).get("current") or reports[n]["route"] == "complete_report")]
-    return dict(priority=priority(db, actions), **owner_queue(db),
+    return dict(priority=priority(db, actions), dispatch=dispatch_plan(db, actions, missing), **owner_queue(db),
                 assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
                 closedPRLabels=closed_pr_labels.cached(db),
                 mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
@@ -952,7 +1061,9 @@ def status(db):
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
-                uiResults=dict(entries(db, "uiResult:")),
+                uiResults=dict(entries(db, "uiResult:")), uiStates=verification_states(db),
+                localVerification={n: result for n, pr in open_items(db, "pullRequest")
+                                   if (result := core.local_verification(db, pr))},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=actions, webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 prDevelopment=dict(entries(db, "prDevelopment:")),
@@ -1100,13 +1211,13 @@ def handoff(db, req, issue):
             or info["base"]["ref"] != "dev"):
         raise ValueError("Unexpected PR origin or revision")
     dev.update(branch=branch, pr=pr, step="finish", result=item["url"], at=now_iso())
+    release(db, issue, dev, published=req["head"])
     review.update(issue=issue, head=req["head"], base=req["base"], step="queued", at=now_iso())
     kv_put(db, f"task:{issue}", dev)
     kv_put(db, f"task:{pr}", review)
     source = core.get_item(db, issue)
     if core.owner_pending(db, source) and not info.get("draft") and not item.get("isDraft"):
         core.end_owner_goal(db, source, item["url"])
-    release(db, issue, dev)
     return follow(db, pr, "review")
 
 
@@ -1133,8 +1244,14 @@ def follow(db, pr, stage):
     return record
 
 
-def release(db, number, record):
+def release(db, number, record, *, published=None):
     kv_put(db, "heavy", [n for n in active_tasks(db) if n != number])
+    if record["step"] in ("finish", "cancel-reservation"):
+        workspaces.release(db, record, published)
+    if record.get("lane") in ("ui", "static"):
+        kv_put(db, "wakeAfter", 0)
+    if record.get("lane") == "static":
+        kv_put(db, "staticRefill", True)
     if record["step"] == "finish":
         kv_put(db, f"delivery:{number}:{uuid4().hex}",
                dict(record, number=number))
@@ -1203,6 +1320,12 @@ def prune_active_tasks(db, now=None, *, persist=True):
     if persist and kept != active:
         kv_put(db, "heavy", kept)
     return kept
+
+
+def ui_candidate(db, item, pending):
+    row = kv_get(db, "branchSnapshot", {}).get("rows", {}).get(str(item["number"]), {})
+    return core.digest([pending, item.get("headRefOid"), item.get("baseRefOid"), item.get("title"),
+                        item.get("body"), coord.signals(item), row.get("base") if pending.get("conflictTree") else None])
 
 
 def task(db, req, number):
@@ -1280,7 +1403,17 @@ def task(db, req, number):
             raise policy.Blocked("Awaiting repair by the development task")
         if related.intersection(active):
             raise policy.Blocked("Task already active")
-        if not directed and sum(not core.current_task(db, n).get("manualTask") for n in active) >= 3:
+        pending = kv_get(db, f"uiPending:{number}")
+        lane = req.get("lane", "work")
+        if lane not in CAPACITY or (directed and lane != "work"):
+            raise policy.Blocked("Expected an automatic task lane")
+        if lane == "static" and (developing or item["state"] != "OPEN" or item["kind"] != "pullRequest" or item.get("isDraft")
+                                 or mechanical or item["baseRefName"] != "dev" or core.assignment_blocked(db, item, active)):
+            raise policy.Blocked("Static review requires a ready PR")
+        if lane == "ui" and (mode() != "normal" or not pending or core.assignment_blocked(db, item, active) or
+                            not any(core.verification_candidates(db, number=number))):
+            raise policy.Blocked("UI verification unavailable")
+        if not directed and not available_slots(db)[lane]:
             policy.note(automationOnly=True)
             raise policy.Blocked("Automatic task capacity reached")
         check_binding(db, active, number, old)
@@ -1289,14 +1422,19 @@ def task(db, req, number):
         if item["kind"] == "issue":
             old["reproductionOnly"] = req.get("purpose") == "reproduction"
         old["manualTask"] = directed
+        old.pop("cleanup", None)
+        old["lane"] = lane
+        if lane == "ui":
+            old["uiCandidate"] = ui_candidate(db, item, pending)
         old["trigger"] = policy.trigger()
         old.pop("localConflict", None)
         if local:
             old["localConflict"] = local
         old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
-        pending = kv_get(db, f"uiPending:{number}")
-        if pending and not directed and not repair and (
+        if lane == "static" and patrol_record:
+            kv_put(db, "patrol", dict(patrol_record, staticReserved=True))
+        if pending and lane != "static" and not directed and not repair and (
                 core.verification_needs_decision(item, core.latest_decision(db, number)) or not core.retry_due(pending)):
             # Do not let a background reservation consume a UI slot or clear the retry.
             if not (developing and req.get("purpose") == "conflict"
@@ -1304,8 +1442,11 @@ def task(db, req, number):
                             and row["base"] == req.get("base") for row in audit(db)["conflictReady"])):
                 raise policy.Blocked("Verification retry not due" if not core.retry_due(pending)
                                      else "Awaiting maintainer decision")
-        elif patrol_record and pending and not directed:
-            kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
+        elif lane == "ui":
+            kv_put(db, "uiIdle", None)
+            if patrol_record:
+                kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
+        workspaces.resume(db, old)
         kv_put(db, "heavy", active + [number])
     elif number not in active:
         raise policy.Blocked("Not the active task")
@@ -1313,6 +1454,8 @@ def task(db, req, number):
         if old.get("step") not in ("reserve", "bind"):
             raise policy.Blocked("Only a reserved or bound task can be cancelled")
     elif req["op"] == "finish":
+        if old.get("lane") == "static" and req.get("result") != "static_review":
+            raise policy.Blocked("Static review cannot approve or deliver a PR")
         if not req.get("result"):
             raise policy.Blocked("Missing outcome")
         if developing:
@@ -1335,6 +1478,7 @@ def task(db, req, number):
                 raise policy.Blocked("Expected a bound local assessment on the current PR")
             old.update(head=req["head"], base=req["base"], stage="manual")
             kv_put(db, f"reviewNote:{number}", dict(report=note, reviewed=core.review_input(item),
+                   readyForUI=req.get("readyForUI") is True,
                    head=req["head"], base=req["base"], thread=old["thread"], at=now_iso()))
         elif core.manual_review(db, item):
             if req.get("stage") or req.get("thread") != old.get("thread"):
@@ -1367,6 +1511,17 @@ def task(db, req, number):
             raise policy.Blocked("Independent reviewer required")
         if ("branch" in req and old.get("branch") not in (None, "HEAD", req["branch"])):
             raise policy.Blocked("Conflicting task branch")
+        temporary = req.get("temporary") is True
+        if old.get("workspace") and req.get("worktree", old["worktree"]) != old["worktree"]:
+            raise policy.Blocked("Resume the retained workspace")
+        if temporary:
+            branch = req.get("branch")
+            if (directed or old.get("step") != "reserve" or old.get("workspace") or "worktree" in req
+                    or (operation == "development" and (not branch or not is_task_name(branch)))
+                    or (operation == "review" and branch is not None)):
+                raise policy.Blocked("Expected a new automatic workspace")
+            token = uuid4().hex
+            req = dict(req, worktree=str(core.ROOT / "worktrees" / token), branch=branch or "HEAD")
         if developing or item["kind"] == "issue":
             tree = req.get("worktree", old.get("worktree"))
             branch = req.get("branch", old.get("branch"))
@@ -1385,6 +1540,10 @@ def task(db, req, number):
             raise policy.Blocked("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
+        if temporary:
+            source = core.get_item(db, old["pr"]) if item["kind"] == "issue" and old.get("pr") else item
+            workspaces.create(db, source, number, req["branch"] if operation == "development" else None, req["thread"], token)
+            old["workspace"] = token
     now_stamp = now_iso()
     old.update(at=now_stamp, step=req["op"], result=req.get("result"))
     if req["op"] in ("reserve", "bind"):
@@ -1394,13 +1553,23 @@ def task(db, req, number):
         prior = old.pop("priorPass", None)
         if prior and (req["op"] == "cancel-reservation" or req.get("result") == "static_review"):
             previous = prior
-        release(db, number, old)
+        managed = bool(old.get("workspace"))
+        release(db, number, old, published=item["headRefOid"] if developing else None)
+        if managed and previous is prior:
+            # Restore the review decision, never a checkout that was just removed.
+            for field in ("worktree", "workspace", "branch", "cleanup"):
+                previous.pop(field, None)
+                if field in old:
+                    previous[field] = old[field]
         kv_put(db, key, previous)
         return old
     kv_put(db, key, old)
     if req["op"] == "reserve":
         dispatch = "resume" if old.get("thread") else "lookup"
-        return dict(old, dispatch="current" if direct else dispatch, taskRole=operation)
+        kind = "Issue" if item["kind"] == "issue" else "PR"
+        role = ("验证" if old.get("reproductionOnly") else "开发") if kind == "Issue" else ("修复" if developing else "审查")
+        return dict(old, dispatch="current" if direct else dispatch, taskRole=operation,
+                    titlePrefix=None if direct else f"[自动] {kind} #{number} · {role} · ")
     return old
 
 
@@ -1515,6 +1684,10 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
+    if op == "cleanup":
+        if not re.fullmatch("[0-9a-f]{32}", req["token"]):
+            raise ValueError("Expected a workspace receipt")
+        return workspaces.cleanup(db, req["token"])
     if op == "integration":
         return pr_review.integration(req["head"], req["tip"]) or {"current": True}
     if op == "security":
@@ -1673,11 +1846,36 @@ def run(db, req):
         ver = core.discussion_version(item)
         if op == "ui-done":
             outcome = req.get("outcome", "verified")
+            reuse = req.get("reuse")
+            if reuse is not None:
+                receipt = core.local_verification(db, item)
+                pending = kv_get(db, f"uiPending:{n}", {})
+                if (not receipt or receipt["match"] != "exact" or outcome != "verified"
+                        or pending.get("conflictTree") or not isinstance(reuse, list) or not reuse
+                        or not all(isinstance(k, str) and k.startswith("ui.") and k in receipt["checks"] for k in reuse)
+                        or not core.version_matches(item, req.get("version"))):
+                    raise ValueError("Missing matching local UI evidence")
             if outcome not in ("verified", "cancelled"):
                 raise ValueError("Expected outcome verified or cancelled")
             if outcome == "verified" and mode() != "normal":
                 raise ValueError("No UI verification in quiet mode")
+            if outcome == "verified" and not manual_trigger():
+                task_info = core.current_task(db, n)
+                if n not in active_tasks(db) or task_info.get("lane") != "ui" or task_info.get("step") != "bind":
+                    raise policy.Blocked("Reserve and bind the UI lane first")
+                pending = kv_get(db, f"uiPending:{n}", {})
+                if task_info.get("uiCandidate") != ui_candidate(db, item, pending):
+                    raise policy.Blocked("Candidate changed during UI verification")
+                if not pending:
+                    raise policy.Blocked("Missing UI queue entry")
+                count = "uiCount:" + core.today()
+                kv_put(db, count, kv_get(db, count, 0) + 1)
+                kv_put(db, "uiStreak", (kv_get(db, "uiStreak", 0) + 1) % 4)
             result = dict(outcome=outcome, reason=reason, version=ver, at=now_iso())
+            if item["kind"] == "pullRequest":
+                result.update(head=item["headRefOid"], base=item["baseRefOid"])
+            if reuse:
+                result.update(reuse={k: receipt["checks"][k] for k in reuse})
             if req.get("attempt") == "not-reproduced":
                 if outcome != "verified" or item["kind"] != "issue" or not quality.is_bug(item):
                     raise ValueError("Expected a completed Bug reproduction attempt")

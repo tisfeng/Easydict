@@ -29,10 +29,7 @@ def signature(pr, linked):
     return core.digest([pr["state"], pr.get("headRefOid"), pr["body"], pr["title"], linked])
 
 
-def allowed(db, pr, config):
-    p = pr["number"]
-    return bool(config.get("mode") == "open" or p < config.get("from", 0)
-                or kv_get(db, f"prAdmitted:{p}") or any(l["name"] == core.ADMITTED for l in pr["labels"]))
+allowed = core.admitted
 
 
 def queued(db, pr):

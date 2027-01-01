@@ -1,4 +1,5 @@
-"""Mac-side webhook consumer. All messages to Codex are fixed local text."""
+"""Mac-side webhook consumer. Only the final local instruction carries wake parameters."""
+import asyncio
 import fcntl
 import hashlib
 import http.client
@@ -16,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import branch_sync
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
-                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, verification_candidates)
+                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode, shanghai_day
 
@@ -35,25 +36,46 @@ def listener_version(directory):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-MESSAGE = ("收到 Easydict 自动维护事件。核对 relay.json 绑定的对话和上海时间，所有进程及分配的任务都要传入 "
-           "检查 flow status 的 security，按 references/security.md 复用开发对话，私下跟进，禁止公开告警详情。"
-           "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
-           "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
-           "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
-           "同步后先读 references/pr-workflow.md 第 1 节。同一评论交办开发并邀请协作时，先登记 deliver-pr 再处理邀请。"
-           "执行 flow pr-admission（传本轮 id）。"
-           "同步后、每完成一项和结束前执行 flow owner-check（传本轮 id）。明确交办时按规则登记 ownerGoal，同步 ownerLabelChanges。"
-           "优先处理 ownerPriority 的新意见并恢复可执行的交办任务，含 verifyFirst 实测，再处理 P0 和其他事项。标签不授权。明确合并指令绑定原提交并核验条件。dev 推送只评估影响，不批量追平；纯同步复用结论，不重复发评审表。"
-           "核实 tisfeng 对当前提交的正式批准后默认产品与实现均通过，不再邀审或重复确认，保留其他门禁。"
-           "准入后及结束前执行 flow issue-pr（传 id），逐项核对实际 diff，按关联流程指派、更新状态、简短通知并确认结果。"
-           "flow end 会静默复查待指派的任务。检查 assignments 的结果，资格不足时不催促、不重发通知。"
-           "逐一处理 prInvitations，确认邀请结果后重新读取队列，更新交接标签，按规则清理实测队列，直到没有可执行项。"
-           "核对预览后用 approved 执行并确认结果。结果不明时先查实际状态。人工分工 ack 不能代替授权。"
-           "分配任务时传递可信 dev 的 xcode-build.sh --worktree 入口，自定义构建也经 raw 共用四个名额。"
-           "同步后及结束前核对 flow status 的 progress.*.reviewOutcome，含历史人工等待。正式评审用 Bot 在 PR 公开结论、状态和下一步。"
-           "低风险通过后当轮按 PR 流程过 gate 并自动合并，其余通过项未获批准时在报告中 @tisfeng 决断。禁止仅私下交接。"
-           "按 PR 流程处理所有冲突（含 conflictReady），UI 延期仅限制前台。仍待产品决定的 PR 可独立修复冲突，但保留产品待办且不得合并该 PR。核对 conflictAlerts，若有新的交付阻塞，在本对话私下说明原因并给出建议。"
-           "汇报时用自然中文说明具体问题、处理结果和下一步，保留常用专业术语。无待办时静默结束。")
+PREFIX = "📥 Easydict · "
+WAKE_PREFIXES = (PREFIX, "收到 Easydict 自动维护事件。")
+ENTRY = "按可信本地 dev 的 maintainer-inbox/SKILL.md「Webhook 入口」执行。"
+TOPICS = {"plugin": "插件", "tts": "语音朗读", "input": "输入翻译", "settings": "设置",
+          "query": "查询", "selection": "划词", "screenshot": "截图翻译", "wordbook": "生词本",
+          "openai": "OpenAI", "custom-openai": "自定义 OpenAI", "ollama": "Ollama", "mdict": "MDICT",
+          "language": "语言偏好", "replacement": "文本替换", "dict": "词典", "service": "翻译服务"}
+EVENT_NAMES = {"issues": "Issue 更新", "pull_request": "PR 更新", "issue_comment": "评论变更",
+               "pull_request_review": "评审变更", "pull_request_review_comment": "行内评论",
+               "pull_request_review_thread": "审查线程", "check_suite": "CI 完成"}
+ACTION_NAMES = {
+    "issues": {"opened": "新 Issue", "closed": "Issue 关闭", "reopened": "Issue 重开"},
+    "pull_request": {"opened": "新 PR", "closed": "PR 关闭", "merged": "PR 合并",
+                     "reopened": "PR 重开", "synchronize": "新提交", "ready_for_review": "待评审"},
+    "issue_comment": {"created": "新评论", "edited": "评论编辑", "deleted": "评论删除"},
+    "pull_request_review": {"submitted": "提交评审"},
+    "pull_request_review_thread": {"resolved": "线程解决", "unresolved": "线程重开"},
+}
+
+
+def event_summary(db, pending):
+    parts = []
+    if pending.get("security"):
+        parts.append("安全告警（私下处理）")
+    if pending.get("scan"):
+        parts.append("dev 更新")
+    numbers = pending["numbers"]
+    for number in numbers[:3]:
+        item = get_item(db, number) or {}
+        kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"), "")
+        # Emit only local vocabulary. Never concatenate author-controlled text into a wake.
+        scope = (item.get("title") or "").partition("(")[2].partition("):")[0].lower()
+        topic = TOPICS.get(scope)
+        labels = pending.get("labels", {}).get(str(number), [])
+        label = "、".join(labels[:2]) or "动态"
+        parts.append(f"{kind} #{number} {label}".strip() + (f" · {topic}" if topic else ""))
+    if len(numbers) > 3:
+        parts.append(f"另有 {len(numbers) - 3} 个帖子")
+    heading = f"{len(pending['ids'])} 条事件\n" if len(pending["ids"]) > 1 else ""
+    return heading + "\n".join(parts)
 
 
 def request(config, action, payload=None):
@@ -89,7 +111,7 @@ def locked():
 def batch(rows):
     if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
         raise ValueError("Invalid relay batch")
-    ids, numbers = [], set()
+    ids, numbers, labels = [], set(), {}
     for row in rows:
         ids.append(str(UUID(row["id"])))
         if row["event"] not in EVENTS | {"ping"}:
@@ -99,11 +121,16 @@ def batch(rows):
                 raise ValueError("Invalid event number")
             if row["event"] != "ping":
                 numbers.add(n)
+                event = row["event"]
+                if n and event in EVENT_NAMES:
+                    name = ACTION_NAMES.get(event, {}).get(row.get("action"), EVENT_NAMES[event])
+                    labels.setdefault(str(n), {})[name] = None
     pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
     events = {n: sorted({row["event"] for row in rows if n in row["numbers"]}) for n in numbers}
     security = any(row["event"] in SECURITY for row in rows)
     return dict(ids=ids, numbers=sorted(numbers - {0}), scan=bool(pushes), pushes=pushes, security=security,
-                events={str(n): kinds for n, kinds in events.items()})
+                events={str(n): kinds for n, kinds in events.items()},
+                labels={n: list(names) for n, names in labels.items()})
 
 
 def allowed(config, now):
@@ -193,23 +220,29 @@ def gmail_due(db, now):
 
 def due(db, now):
     if (kv_get(db, "securityRetry") or float("inf")) <= now:
-        return True
+        return "安全告警复查"
     if kv_get(db, "prInvitationPending"):
-        return True
+        return "协作邀请待处理"
+    if kv_get(db, "staticRefill"):
+        return "静态审查补位"
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) == "normal" and any(verification_candidates(db)):
-        return True
-    if (overdue_active_task(db, now) or mail_pending_due(db, now)
-            or branch_check_due(db, now) or follow_due(db, now) or gmail_due(db, now)):
-        return True
-    return bool(db.execute("""
-        SELECT 1 FROM kv WHERE
+    if mode(local) == "normal" and not ui_busy(db) and any(verification_candidates(db)):
+        return "界面实测待办"
+    for check, reason in ((overdue_active_task, "在途任务超时复查"), (mail_pending_due, "邮件重试"),
+                          (branch_check_due, "分支状态复查"), (follow_due, "跟进到期"),
+                          (gmail_due, "邮件补漏")):
+        if check(db, now):
+            return reason
+    row = db.execute("""
+        SELECT key FROM kv WHERE
            (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
             AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
             AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        LIMIT 1""", (now, now, now)).fetchone())
+        LIMIT 1""", (now, now, now)).fetchone()
+    if row:
+        return {"codex": "评审复查", "notice": "通知到期", "branch": "分支复查"}[row[0].split(":")[0]]
 
 
 def enabled(config):
@@ -269,6 +302,58 @@ def handle_branches(db, config, event):
         return False
 
 
+async def queued_wakes(cli, thread):
+    """Query the same local Codex queue as the CLI without resuming the conversation."""
+    async with asyncio.timeout(5):
+        proc = await asyncio.create_subprocess_exec(cli, "app-server", stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, limit=2**20)
+
+        async def call(method, params):
+            request = dict(id=method, method=method, params=params)
+            proc.stdin.write(json.dumps(request).encode() + b"\n")
+            await proc.stdin.drain()
+            while line := await proc.stdout.readline():
+                reply = json.loads(line)
+                if reply.get("id") == method:
+                    return reply["result"]
+            raise ValueError("Codex queue unavailable")
+
+        try:
+            await call("initialize", dict(clientInfo=dict(name="inbox", version="1"),
+                                          capabilities=dict(experimentalApi=True)))
+            cursor, count = None, 0
+            while True:
+                page = await call("thread/queue/list", dict(threadId=thread, cursor=cursor, limit=20))
+                count += sum(any(part.get("text", "").startswith(WAKE_PREFIXES)
+                                 for part in item["input"]) for item in page["data"])
+                cursor = page.get("nextCursor")
+                if not cursor or count > 1:
+                    return count
+        finally:
+            proc.stdin.close()
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await asyncio.wait_for(proc.communicate(), timeout=1)
+
+
+def expand_batch(pending, rows):
+    ready = batch(rows)
+    if set(pending["ids"]) < set(ready["ids"]):
+        expanded = dict(pending, **ready)
+        if set(ready["pushes"]) - set(pending.get("pushes", [])):
+            expanded["received"] = time.time()
+        return expanded
+    return pending
+
+
+def reserve_wake(event, now):
+    return dict(event, wake=event.get("wake") or uuid4().hex,
+                attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config):
@@ -281,53 +366,82 @@ def dispatch(config):
         if not thread:
             print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
             return False
-        current_mode = mode()
-        message = MESSAGE + " 当前模式=" + current_mode + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
+        args = ""
         now = time.time()
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
-            print("Event dispatch deferred: patrol already active", flush=True)
             return None
         pending = kv_get(db, "webhook")
+        if pending and pending.get("completed"):
+            return None
         recovery = kv_get(db, "recovery")
         resume = recovery and now >= recovery.get("retry", 0)
-        if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
+        if pending and pending.get("batched") and now >= pending["after"]:
             if not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
                 print("branch events handled locally", pending["numbers"], flush=True)
                 return None
             if not enabled(config):
                 return False
-            now = time.time()
-            wake = uuid4().hex
-            kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
-            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核对执行结果。"
-        elif pending and not pending.get("completed"):
+        elif pending:
             return None
         elif resume:
-            message += " 本轮恢复离线任务，不传 wake。"
+            summary = "离线恢复"
         elif daily_full and kv_get(db, "webhookVerified"):
-            message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
-            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+            summary, args = "每日完整扫描", " full=true"
         elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
             return None
         # One initial patrol indexes historical commands on upgrade.
-        elif kv_get(db, "prInvitationPending") is not None and not due(db, now):
+        else:
+            summary = "首次索引协作邀请" if kv_get(db, "prInvitationPending") is None else due(db, now)
+            if not summary:
+                return None
+        now = time.time()
+        previous = kv_get(db, "dispatchStatus") or {}
+        if now < previous.get("probeAfter", 0):
             return None
-        # Only a completed patrol clears the reservation before its retry deadline.
+        try:
+            count = asyncio.run(queued_wakes(config["cli"], thread))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
+            return False
+        if count:
+            since = previous.get("since", previous.get("at", now)) if previous.get("state") in ("queued", "submitted") else now
+            kv_put(db, "dispatchStatus", dict(state="queued", count=count, since=since,
+                                              at=now, probeAfter=now + 60))
+            return None
+        if pending:
+            pending = reserve_wake(pending, now)
+            kv_put(db, "webhook", pending)
+            summary = event_summary(db, pending)
+            args = " wake=" + pending["wake"]
+        elif daily_full:
+            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        kv_put(db, "dispatchStatus", dict(state="sending", at=now,
+                                         failures=previous.get("failures", 0)))
         if resume:
-            message += " 核对 begin 返回的 recovery、numbers 与未确认写入，按 full 决定是否 scan。"
+            if pending:
+                summary = "离线恢复 · " + summary
             kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
             if daily_full:
                 kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        message = PREFIX + summary + "\n" + ENTRY + args
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
-    if current_mode == "quiet":
-        env["EASYDICT_QUIET_HOURS"] = "1"
-    result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
-                            env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
-    print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)
-    return result.returncode == 0
+    try:
+        result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
+                                env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
+        success = result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        success = False
+    with locked() as db:
+        status = kv_get(db, "dispatchStatus") or {}
+        if status.get("at") == now:
+            status.update(state="submitted" if success else "failed",
+                          failures=0 if success else status["failures"] + 1)
+            kv_put(db, "dispatchStatus", status)
+    print("queue submitted" if success else "queue failed", flush=True)
+    return success
 
 
 def acknowledge(config, ids):
@@ -409,6 +523,12 @@ def tick(config, boot):
         with locked() as db:
             if enabled(config):
                 note_arrivals(db, rows)
+                if (pending and pending.get("batched") and not patrol_active(db)
+                        and kv_get(db, "webhook") == pending):
+                    # Only expand an unclaimed page. Never drop deliveries or move the retry deadline.
+                    expanded = expand_batch(pending, rows)
+                    if expanded != pending:
+                        kv_put(db, "webhook", expanded)
     if pending and (pending.get("batched") or time.time() < pending["after"]):
         time.sleep(5)
         return
