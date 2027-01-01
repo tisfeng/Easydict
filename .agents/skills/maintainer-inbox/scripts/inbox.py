@@ -2305,8 +2305,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", help="Deprecated, ignored. Use EASYDICT_MAINTENANCE_TRIGGER.")
     cmds = parser.add_subparsers(dest="command", required=True)
-    quiet = cmds.add_parser("quiet", help="Pause automated UI checks or restore the Shanghai schedule")
-    quiet.add_argument("action", nargs="?", default="status", choices=("status", "today", "on", "off"))
+    quiet = cmds.add_parser("quiet", help="Use weekend UI hours (03:00–09:00 Shanghai) or restore the schedule")
+    quiet.add_argument("action", nargs="?", default="status", choices=("status", "today", "until", "on", "off"))
+    quiet.add_argument("through", nargs="?", metavar="YYYY-MM-DD", help="Last day for quiet until, inclusive")
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     verify = cmds.add_parser("verification", help="Capture or hand off local validation before submitting a PR")
@@ -2334,7 +2335,7 @@ def main():
     os.umask(0o077)
     if args.command == "quiet":
         try:
-            print(json.dumps(quiet_command(args.action)))
+            print(json.dumps(quiet_command(args.action, args.through)))
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
         return

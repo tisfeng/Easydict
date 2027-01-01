@@ -20,19 +20,21 @@ def shanghai_day(now=None):
     return local.date().isoformat()
 
 
-def window(day):
+def window(day, *, weekend=False):
     start = day.replace(hour=3, minute=0, second=0, microsecond=0)
-    return start, start.replace(hour=19 if day.weekday() < 5 else 9)
+    return start, start.replace(hour=9 if weekend or day.weekday() >= 5 else 19)
 
 
-def scheduled_mode(now=None):
+def scheduled_mode(now=None, *, weekend=False):
     now = now or datetime.now(SHANGHAI)
-    start, end = window(now)
+    start, end = window(now, weekend=weekend)
     return "normal" if start <= now < end else "quiet"
 
 
 def quiet_status(now=None):
     now = now or datetime.now(SHANGHAI)
+    if now.tzinfo:
+        now = now.astimezone(SHANGHAI)
     try:
         value = QUIET_FILE.read_text(encoding="utf-8").strip()
     except FileNotFoundError:
@@ -44,30 +46,40 @@ def quiet_status(now=None):
         override = "on"
     elif value is not None:
         try:
-            if datetime.strptime(value, "%Y-%m-%d").date() >= now.date():
-                override = "today"
+            last = datetime.strptime(value, "%Y-%m-%d").date()
+            if last >= now.date():
+                override = "today" if last == now.date() else "until"
         except ValueError:
             override = "invalid"
     schedule = scheduled_mode(now)
-    return dict(override=override, schedule=schedule, mode=schedule if override == "off" else "quiet",
-                through=value if override == "today" else None)
+    effective = scheduled_mode(now, weekend=override != "off")
+    return dict(override=override, schedule=schedule, mode="quiet" if override == "invalid" else effective,
+                through=value if override in ("today", "until") else None)
 
 
 def mode(now=None):
     return quiet_status(now)["mode"]
 
 
-def quiet_command(action):
+def quiet_command(action, through=None):
+    if (action == "until") != (through is not None):
+        raise ValueError("Use quiet until YYYY-MM-DD for an inclusive end date")
     if action == "status":
         return quiet_status()
-    if not manual_trigger() or action not in ("on", "today", "off"):
+    if not manual_trigger() or action not in ("on", "today", "until", "off"):
         raise ValueError("Only manual commands can change UI quiet mode")
     if action == "off":
         QUIET_FILE.unlink(missing_ok=True)
     else:
+        value = "on" if action == "on" else shanghai_day()
+        if action == "until":
+            last = datetime.strptime(through, "%Y-%m-%d").date().isoformat()
+            if last < value:
+                raise ValueError("End date must be today or later in Shanghai")
+            value = last
         QUIET_FILE.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=QUIET_FILE.parent, mode="w", delete=False) as tmp:
-            tmp.write("on" if action == "on" else shanghai_day())
+            tmp.write(value)
         os.replace(tmp.name, QUIET_FILE)
     return quiet_status()
 

@@ -1222,7 +1222,7 @@ class MaintenancePolicy(unittest.TestCase):
 
     def test_shanghai_boundaries(self):
         from datetime import datetime
-        from maintenance_time import mode
+        from maintenance_time import scheduled_mode as mode
         for day, end in ((18, 19), (19, 9), (20, 9)):
             with self.subTest(day=day):
                 self.assertEqual(mode(datetime(2026, 12, day, 2, 59)), "quiet")

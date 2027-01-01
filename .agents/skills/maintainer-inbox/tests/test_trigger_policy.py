@@ -53,12 +53,30 @@ class TriggerPolicyTests(unittest.TestCase):
                 maintenance_time.quiet_command("off")
             os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER")
             maintenance_time.quiet_command("on")
-            self.assertEqual(maintenance_time.mode(saturday), "quiet")
+            self.assertEqual(maintenance_time.mode(saturday), "normal")
+            self.assertEqual(maintenance_time.mode(friday), "quiet")
+            self.assertEqual(maintenance_time.mode(friday.replace(hour=8)), "normal")
             state.write_text("broken")
             self.assertEqual(maintenance_time.mode(friday), "quiet")
             maintenance_time.quiet_command("off")
             self.assertEqual(maintenance_time.mode(friday), "normal")
             self.assertEqual(maintenance_time.mode(friday.replace(hour=20)), "quiet")
+
+    def test_weekend_hours_through_last_holiday_then_restore_weekdays(self):
+        monday = datetime(2027, 1, 4, tzinfo=maintenance_time.SHANGHAI)
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ), patch.object(maintenance_time, "shanghai_day", return_value="2027-01-04"):
+            maintenance_time.quiet_command("until", "2027-01-06")
+            for invalid in (None, "2027-01-03", "2027-02-30"):
+                with self.assertRaises(ValueError):
+                    maintenance_time.quiet_command("until", invalid)
+            for day in range(3):
+                for hour, minute, expected in ((2, 59, "quiet"), (3, 0, "normal"),
+                                               (8, 59, "normal"), (9, 0, "quiet"), (18, 59, "quiet")):
+                    local = monday + timedelta(days=day, hours=hour, minutes=minute)
+                    self.assertEqual(maintenance_time.mode(local.astimezone(timezone.utc)), expected)
+            self.assertEqual(maintenance_time.mode(monday + timedelta(days=3, hours=9)), "normal")
 
     def test_unset_trigger_defaults_to_manual_and_quiet_hours_apply_to_auto(self):
         self.assertEqual(maintenance_time.trigger(), "manual")

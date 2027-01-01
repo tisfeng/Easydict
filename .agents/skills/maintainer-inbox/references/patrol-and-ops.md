@@ -9,7 +9,9 @@
 
 自动任务遵守上海时间静默规则，`manual` 触发全天为 `normal` 模式。
 
-在技能目录运行 `python3 -B scripts/inbox.py quiet today`，当天剩余时间静默。换用 `on` 持续静默，`off` 恢复原日程，`status` 查询。最后一次设置覆盖此前设置，跨工作树、重启有效。输出中 `override` 是手动设置，`through` 是最后静默日期，`schedule` 是原日程，`mode` 是自动任务实际模式。读取失败或内容异常时显示 `invalid` 并保持静默，检查后重新设置。每日后台扫描仍按原日程触发。
+在技能目录运行 `python3 -B scripts/inbox.py quiet today`，今天按周末作息执行。连续休假用 `quiet until YYYY-MM-DD`，从现在起至指定日期结束（含当天），次日零点自动恢复。用 `quiet on` 持续生效，`quiet off` 提前恢复原日程，`quiet status` 查询。临时静默期间每天仅允许在 `[03:00, 09:00)` 自动验证 UI，每日后台扫描仍按原日程触发。
+
+最后一次设置覆盖此前设置，跨工作树、重启有效。输出中 `override` 是手动设置，`through` 是最后静默日期，`schedule` 是原日程，`mode` 是自动任务实际模式。读取失败或内容异常时显示 `invalid` 并保持静默，检查后重新设置。
 
 每次前台操作前重新查询，若切入静默，停止后续交互并延期，不强退正在运行的应用。
 
