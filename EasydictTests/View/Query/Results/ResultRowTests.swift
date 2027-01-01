@@ -417,87 +417,89 @@ extension AppendModeOCRTests {
 
     @Test("Selection append rejects app URLs while preserving prior input and allowing manual web URL expansion")
     func selectionAppendRejectsAppURLsWhileAllowingWebURL() async throws {
-        let config = AppConfiguration.shared
-        let prevAppend = config.enableAppendMode
-        let prevAutoSelect = config.autoQuerySelectedText
-        let prevPinOnDisplay = config.pinWindowWhenDisplayed
-        let prevAutoCopy = config.autoCopySelectedText
-        let prevRecords = config.enableQueryRecords
-        config.enableAppendMode = true
-        config.autoQuerySelectedText = true
-        config.pinWindowWhenDisplayed = false
-        config.autoCopySelectedText = false
-        config.enableQueryRecords = false
+        try await AppendModeTestLock.shared.withLock {
+            let config = AppConfiguration.shared
+            let prevAppend = config.enableAppendMode
+            let prevAutoSelect = config.autoQuerySelectedText
+            let prevPinOnDisplay = config.pinWindowWhenDisplayed
+            let prevAutoCopy = config.autoCopySelectedText
+            let prevRecords = config.enableQueryRecords
+            config.enableAppendMode = true
+            config.autoQuerySelectedText = true
+            config.pinWindowWhenDisplayed = false
+            config.autoCopySelectedText = false
+            config.enableQueryRecords = false
 
-        let window = try #require(QueryWindowManager.shared.window(with: .fixed))
-        let controller = window.controller
-        let originalServices = controller.session.results.services
-        defer {
-            window.isPinned = false
-            window.orderOut(nil)
-            controller.cancelAutoQuery()
-            controller.session.results.install(originalServices)
-            controller.reset()
-            config.enableAppendMode = prevAppend
-            config.autoQuerySelectedText = prevAutoSelect
-            config.pinWindowWhenDisplayed = prevPinOnDisplay
-            config.autoCopySelectedText = prevAutoCopy
-            config.enableQueryRecords = prevRecords
+            let window = try #require(QueryWindowManager.shared.window(with: .fixed))
+            let controller = window.controller
+            let originalServices = controller.session.results.services
+            defer {
+                window.isPinned = false
+                window.orderOut(nil)
+                controller.cancelAutoQuery()
+                controller.session.results.install(originalServices)
+                controller.reset()
+                config.enableAppendMode = prevAppend
+                config.autoQuerySelectedText = prevAutoSelect
+                config.pinWindowWhenDisplayed = prevPinOnDisplay
+                config.autoCopySelectedText = prevAutoCopy
+                config.enableQueryRecords = prevRecords
+            }
+
+            let autoService = SessionTestTranslationService(type: .youdao, autoQuery: true)
+            let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
+            controller.session.results.install([autoService, manualService])
+            let autoRow = try #require(controller.session.results.rows.first)
+            let manualRow = try #require(controller.session.results.rows.last)
+
+            window.isPinned = true
+            controller.session.start("Hello", action: .autoSelectQuery)
+            try await waitForCondition(iterations: 3000) { autoService.recordedRequests.count == 1 }
+            #expect(autoRow.result.translatedText == "[English] Hello")
+
+            QueryWindowManager.shared.showFloating(
+                .fixed,
+                queryText: "easydict://query?text=secret",
+                autoQuery: true,
+                actionType: .autoSelectQuery
+            )
+            QueryWindowManager.shared.showFloating(
+                .fixed,
+                queryText: "easydictd://query?text=debug",
+                autoQuery: true,
+                actionType: .shortcutQuery
+            )
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(controller.session.model.inputText == "Hello")
+            #expect(autoRow.result.translatedText == "[English] Hello")
+            #expect(autoService.recordedRequests.count == 1)
+
+            QueryWindowManager.shared.showFloating(
+                .fixed,
+                queryText: "easydict://query?text=manual",
+                autoQuery: false,
+                actionType: .autoSelectQuery
+            )
+            #expect(controller.session.model.inputText == "Hello")
+            manualRow.toggle()
+            try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 1 }
+            #expect(manualService.recordedRequests[0].text == "Hello")
+
+            QueryWindowManager.shared.showFloating(
+                .fixed,
+                queryText: "https://example.com",
+                autoQuery: false,
+                actionType: .autoSelectQuery
+            )
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(controller.session.model.inputText == "Hello\nhttps://example.com")
+            #expect(autoService.recordedRequests.count == 1)
+
+            manualRow.isExpanded = true
+            manualRow.onToggle?()
+            try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 2 }
+            #expect(manualService.recordedRequests[1].text == "Hello\nhttps://example.com")
         }
-
-        let autoService = SessionTestTranslationService(type: .youdao, autoQuery: true)
-        let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
-        controller.session.results.install([autoService, manualService])
-        let autoRow = try #require(controller.session.results.rows.first)
-        let manualRow = try #require(controller.session.results.rows.last)
-
-        window.isPinned = true
-        controller.session.start("Hello", action: .autoSelectQuery)
-        try await waitForCondition(iterations: 3000) { autoService.recordedRequests.count == 1 }
-        #expect(autoRow.result.translatedText == "[English] Hello")
-
-        QueryWindowManager.shared.showFloating(
-            .fixed,
-            queryText: "easydict://query?text=secret",
-            autoQuery: true,
-            actionType: .autoSelectQuery
-        )
-        QueryWindowManager.shared.showFloating(
-            .fixed,
-            queryText: "easydictd://query?text=debug",
-            autoQuery: true,
-            actionType: .shortcutQuery
-        )
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(controller.session.model.inputText == "Hello")
-        #expect(autoRow.result.translatedText == "[English] Hello")
-        #expect(autoService.recordedRequests.count == 1)
-
-        QueryWindowManager.shared.showFloating(
-            .fixed,
-            queryText: "easydict://query?text=manual",
-            autoQuery: false,
-            actionType: .autoSelectQuery
-        )
-        #expect(controller.session.model.inputText == "Hello")
-        manualRow.toggle()
-        try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 1 }
-        #expect(manualService.recordedRequests[0].text == "Hello")
-
-        QueryWindowManager.shared.showFloating(
-            .fixed,
-            queryText: "https://example.com",
-            autoQuery: false,
-            actionType: .autoSelectQuery
-        )
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(controller.session.model.inputText == "Hello\nhttps://example.com")
-        #expect(autoService.recordedRequests.count == 1)
-
-        manualRow.isExpanded = true
-        manualRow.onToggle?()
-        try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 2 }
-        #expect(manualService.recordedRequests[1].text == "Hello\nhttps://example.com")
     }
 
     @Test("OCR append rejects app URLs and restores prior results while allowing manual web URL expansion")
@@ -628,5 +630,62 @@ extension AppendModeOCRTests {
             try? await Task.sleep(for: .milliseconds(100))
             #expect(manualService.recordedRequests.isEmpty)
         }
+    }
+}
+
+// MARK: - AppendModeTestLock
+
+@MainActor
+final class AppendModeTestLock {
+    // MARK: Internal
+
+    static let shared = AppendModeTestLock()
+
+    func withLock<T>(_ body: () async throws -> T) async rethrows -> T {
+        if isLocked {
+            await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+            }
+        }
+        isLocked = true
+        defer {
+            if waiters.isEmpty {
+                isLocked = false
+            } else {
+                waiters.removeFirst().resume()
+            }
+        }
+        return try await body()
+    }
+
+    // MARK: Private
+
+    private var isLocked = false
+    private var waiters: [CheckedContinuation<(), Never>] = []
+}
+
+@MainActor
+func withAppendOCRTestConfig(
+    appendMode: Bool = true,
+    editable: Bool? = nil,
+    _ body: () async throws -> ()
+) async throws {
+    try await AppendModeTestLock.shared.withLock {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevRecords = config.enableQueryRecords
+        let prevEditable = EventMonitor.shared.isSelectedTextEditable
+        config.enableAppendMode = appendMode
+        config.enableQueryRecords = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        if let editable { EventMonitor.shared.isSelectedTextEditable = editable }
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            Defaults[.ocrServiceID] = prevOCRService
+            EventMonitor.shared.isSelectedTextEditable = prevEditable
+        }
+        try await body()
     }
 }

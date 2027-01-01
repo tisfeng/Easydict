@@ -132,36 +132,6 @@ struct QueryPlanTests {
         #expect(records.first?.translatedResult == "こんにちは")
     }
 
-    @Test("Append mode combines text cleanly and hides Replace only for appended selections")
-    func appendModeCombineAndReplaceEligibility() throws {
-        #expect(QuerySession.combinePreviousText("", with: "Hello") == "Hello")
-        #expect(QuerySession.combinePreviousText("Hello", with: "") == "Hello")
-        #expect(QuerySession.combinePreviousText("  Hello  \n", with: " \n World ") == "Hello\nWorld")
-        #expect(QuerySession.combinePreviousText("Hello", with: "   \n  ") == "Hello")
-        #expect(QuerySession.combinePreviousText("   \n  ", with: "Hello") == "Hello")
-
-        let monitor = EventMonitor.shared
-        let previousEditable = monitor.isSelectedTextEditable
-        monitor.isSelectedTextEditable = true
-        defer { monitor.isSelectedTextEditable = previousEditable }
-
-        let session = QuerySession(windowType: .none, services: [AppleService()])
-        let row = try #require(session.results.rows.first)
-
-        session.model.actionType = .shortcutQuery
-        session.model.isAppendedQuery = false
-        session.results.reset()
-        #expect(row.showReplacement)
-
-        session.model.isAppendedQuery = true
-        session.results.reset()
-        #expect(!row.showReplacement)
-
-        session.start("standalone", action: .invokeQuery)
-        #expect(!session.model.isAppendedQuery)
-        #expect(row.showReplacement)
-    }
-
     @Test("Streaming OCR preview skips cached manual language overrides")
     func streamingOCRPreviewSkipsCachedManualLanguageOverride() {
         let model = QueryModel()
@@ -182,12 +152,39 @@ struct QueryPlanTests {
 }
 
 extension AppendModeOCRTests {
+    @Test("Append mode combines text cleanly and hides Replace only for appended selections")
+    func appendModeCombineAndReplaceEligibility() async throws {
+        try await withAppendOCRTestConfig(editable: true) {
+            #expect(QuerySession.combinePreviousText("", with: "Hello") == "Hello")
+            #expect(QuerySession.combinePreviousText("Hello", with: "") == "Hello")
+            #expect(QuerySession.combinePreviousText("  Hello  \n", with: " \n World ") == "Hello\nWorld")
+            #expect(QuerySession.combinePreviousText("Hello", with: "   \n  ") == "Hello")
+            #expect(QuerySession.combinePreviousText("   \n  ", with: "Hello") == "Hello")
+
+            let session = QuerySession(windowType: .none, services: [AppleService()])
+            let row = try #require(session.results.rows.first)
+
+            session.model.actionType = .shortcutQuery
+            session.model.isAppendedQuery = false
+            session.results.reset()
+            #expect(row.showReplacement)
+
+            session.model.isAppendedQuery = true
+            session.results.reset()
+            #expect(!row.showReplacement)
+
+            session.start("standalone", action: .invokeQuery)
+            #expect(!session.model.isAppendedQuery)
+            #expect(row.showReplacement)
+        }
+    }
+
     @Test(
         "Deferred append clears stale results and hides Replace on pinned and unpinned windows",
         arguments: [true, false]
     )
-    func deferredAppendClearsStaleReplacement(pinned: Bool) throws {
-        try withFixedWindowDeferredTest { window, controller in
+    func deferredAppendClearsStaleReplacement(pinned: Bool) async throws {
+        try await withFixedWindowDeferredTest { window, controller in
             controller.session.results.install([AppleService()])
             let row = try #require(controller.session.results.rows.first)
             controller.session.model.actionType = .shortcutQuery
@@ -643,8 +640,8 @@ extension AppendModeOCRTests {
     }
 
     @Test("Standalone deferred selection after turning off Append Mode restores Replace eligibility")
-    func standaloneDeferredSelectionRestoresReplaceAfterAppendModeOff() throws {
-        try withFixedWindowDeferredTest { window, controller in
+    func standaloneDeferredSelectionRestoresReplaceAfterAppendModeOff() async throws {
+        try await withFixedWindowDeferredTest { window, controller in
             controller.session.results.install([SessionTestTranslationService()])
             let row = try #require(controller.session.results.rows.first)
             controller.session.model.actionType = .autoSelectQuery
@@ -763,60 +760,38 @@ extension AppendModeOCRTests {
 
 @MainActor
 private func withFixedWindowDeferredTest(
-    _ body: (QueryWindow, QueryViewController) throws -> ()
-) throws {
-    let config = AppConfiguration.shared
-    let prevAppend = config.enableAppendMode
-    let prevAutoSelect = config.autoQuerySelectedText
-    let prevPinOnDisplay = config.pinWindowWhenDisplayed
-    let prevAutoCopy = config.autoCopySelectedText
-    let prevEditable = EventMonitor.shared.isSelectedTextEditable
-    config.enableAppendMode = true
-    config.autoQuerySelectedText = false
-    config.pinWindowWhenDisplayed = false
-    config.autoCopySelectedText = false
-    EventMonitor.shared.isSelectedTextEditable = true
-
-    let window = try #require(QueryWindowManager.shared.window(with: .fixed))
-    let controller = window.controller
-    let originalServices = controller.session.results.services
-    defer {
-        window.isPinned = false
-        window.orderOut(nil)
-        controller.cancelAutoQuery()
-        controller.session.results.install(originalServices)
-        controller.reset()
-        config.enableAppendMode = prevAppend
-        config.autoQuerySelectedText = prevAutoSelect
-        config.pinWindowWhenDisplayed = prevPinOnDisplay
-        config.autoCopySelectedText = prevAutoCopy
-        EventMonitor.shared.isSelectedTextEditable = prevEditable
-    }
-    try body(window, controller)
-}
-
-@MainActor
-func withAppendOCRTestConfig(
-    appendMode: Bool = true,
-    editable: Bool? = nil,
-    _ body: () async throws -> ()
+    _ body: (QueryWindow, QueryViewController) async throws -> ()
 ) async throws {
-    let config = AppConfiguration.shared
-    let prevAppend = config.enableAppendMode
-    let prevOCRService = Defaults[.ocrServiceID]
-    let prevRecords = config.enableQueryRecords
-    let prevEditable = EventMonitor.shared.isSelectedTextEditable
-    config.enableAppendMode = appendMode
-    config.enableQueryRecords = false
-    Defaults[.ocrServiceID] = ServiceType.apple.rawValue
-    if let editable { EventMonitor.shared.isSelectedTextEditable = editable }
-    defer {
-        config.enableAppendMode = prevAppend
-        config.enableQueryRecords = prevRecords
-        Defaults[.ocrServiceID] = prevOCRService
-        EventMonitor.shared.isSelectedTextEditable = prevEditable
+    try await AppendModeTestLock.shared.withLock {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevAutoSelect = config.autoQuerySelectedText
+        let prevPinOnDisplay = config.pinWindowWhenDisplayed
+        let prevAutoCopy = config.autoCopySelectedText
+        let prevEditable = EventMonitor.shared.isSelectedTextEditable
+        config.enableAppendMode = true
+        config.autoQuerySelectedText = false
+        config.pinWindowWhenDisplayed = false
+        config.autoCopySelectedText = false
+        EventMonitor.shared.isSelectedTextEditable = true
+
+        let window = try #require(QueryWindowManager.shared.window(with: .fixed))
+        let controller = window.controller
+        let originalServices = controller.session.results.services
+        defer {
+            window.isPinned = false
+            window.orderOut(nil)
+            controller.cancelAutoQuery()
+            controller.session.results.install(originalServices)
+            controller.reset()
+            config.enableAppendMode = prevAppend
+            config.autoQuerySelectedText = prevAutoSelect
+            config.pinWindowWhenDisplayed = prevPinOnDisplay
+            config.autoCopySelectedText = prevAutoCopy
+            EventMonitor.shared.isSelectedTextEditable = prevEditable
+        }
+        try await body(window, controller)
     }
-    try await body()
 }
 
 func makePlanTestImage(_ text: String, width: CGFloat = 480) -> NSImage {
