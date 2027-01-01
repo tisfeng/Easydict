@@ -135,10 +135,16 @@
             },
             "directReadReason": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 200,
-              "description": "Human-readable explanation shown to the user when allowDirectRead is true."
+              "description": "Optional explanation. When direct reading is enabled, a supplied reason must contain non-whitespace text."
             }
+          },
+          "if": {
+            "required": ["allowDirectRead"],
+            "properties": { "allowDirectRead": { "const": true } }
+          },
+          "then": {
+            "properties": { "directReadReason": { "pattern": "\\S" } }
           }
         },
         "services": {

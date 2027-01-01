@@ -118,12 +118,20 @@ async function saveToVocabulary(context) {
 
 ## 4. 权限、凭据与安全边界
 
+### 从旧版清单迁移
+
+客户端仍可读取旧版普通权限字段。更新插件或使用新版 CLI 打包时，请按 [Manifest Schema](manifest.schema.json) 清理清单。
+
+- 仅使用私有存储、宿主签名或 Action 交互时，可删除整个 `permissions`。联网或调用内置服务时，分别保留 `network: true` 或 `services: true`。旧版若只授权了指定服务，改用 `true` 会扩大范围，需用户重新确认。
+- 使用宿主签名时删除 `permissions.secrets.signing`，保留 `options` 中的密钥配置和代码中的 `secretRef`。无需开启明文读取。
+- 将显示提示、写剪贴板、发起查询和添加生词等操作移到 Action 的处理函数。即使用户手动展开 Service，宿主也会拒绝它发起的这些操作。
+
 ### 凭据与签名类 API
 
 1. **默认推荐（Keychain 托管 + 宿主注入）**：在 `options` 中将敏感字段声明为 `type: "secret"`，调用 `fetch` / `easydict.http.stream` 时通过 `auth` 交由宿主注入（`bearer`、`header` 或 `query`），明文密钥全程不进入 JS。
 2. **签名类 API（如百度、有道、火山引擎、企业内网）**：
    - 优先使用 `easydict.crypto`，传入 `{ secretRef: "apiSecret" }` 由宿主完成摘要/签名计算（见 [tisfeng/easydict-plugins](https://github.com/tisfeng/easydict-plugins/tree/main/plugins/app.easydict.example.signed-translator)）；
-   - 若签名协议无法用标准原语表达，可在 `permissions.secrets` 显式声明 `allowDirectRead: true`，可用 `directReadReason` 说明原因，安装时将展示醒目安全提示，用户确认后方可调用 `easydict.options.getSecret(key)`。
+   - 若签名协议无法用标准原语表达，可在 `permissions.secrets` 显式声明 `allowDirectRead: true`。此时可省略 `directReadReason`，填写时须包含非空白字符且不超过 200 个字符。安装时会展示安全提示，用户确认后方可调用 `easydict.options.getSecret(key)`。
 3. **内置凭据隔离**：Easydict 内置服务的任何凭据**绝不**向插件暴露。
 
 ### 网络权限与本地服务隔离
