@@ -284,4 +284,134 @@ extension AppendModeOCRTests {
             #expect(original.recordedRequests.count == 1)
         }
     }
+
+    @Test("Retrying in-flight OCR preserves queued model change for manual-only service")
+    func retryingInFlightOCRPreservesDeferredModelChange() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-retry-preserve-\(UUID().uuidString)"
+            let configService = CustomOpenAIService()
+            configService.uuid = testUUID
+            let usageKey = configService.serviceUsageStatusKey
+            Defaults[usageKey] = .alwaysOff
+            defer { Defaults.reset(usageKey) }
+
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            originalRow.service.enabledQuery = true
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            session.updateService(serviceID, autoQuery: true)
+            session.retry(language: .english)
+
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText.contains("Second")
+            }
+            let replacedRow = try #require(session.results.rows.first)
+            #expect(replacedRow.service is CustomOpenAIService)
+            #expect(replacedRow.service.serviceUsageStatus() == .alwaysOff)
+            #expect(replacedRow.isExpanded)
+            #expect(replacedRow.result.queryText.hasPrefix("Hello\n"))
+            #expect(replacedRow.result.queryText.contains("Second"))
+        }
+    }
+
+    @Test("Reordering services during standalone OCR preserves deferred manual expansion")
+    func reorderingServicesDuringStandaloneOCRPreservesDeferredExpansion() async throws {
+        try await withAppendOCRTestConfig(appendMode: false) {
+            let first = SessionTestTranslationService(type: .youdao, autoQuery: false)
+            let second = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [first, second])
+            let secondRow = try #require(session.results.rows.last)
+
+            session.recognize(makePlanTestImage("Hello world"), action: .ocrQuery, autoQuery: false)
+            secondRow.isExpanded = true
+            secondRow.onToggle?()
+
+            let reorderedSecond = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let reorderedFirst = SessionTestTranslationService(type: .youdao, autoQuery: false)
+            session.results.install([reorderedSecond, reorderedFirst])
+
+            try await waitForCondition(iterations: 3000) { reorderedSecond.recordedRequests.count == 1 }
+            try? await Task.sleep(for: .milliseconds(100))
+            let activeRow = try #require(session.results.rows.first)
+            #expect(activeRow.isExpanded)
+            #expect(reorderedSecond.recordedRequests[0].text.contains("Hello"))
+            #expect(reorderedFirst.recordedRequests.isEmpty)
+        }
+    }
+
+    @Test("Consuming a deferred model update before start does not force the next manual-only query")
+    func consumingDeferredModelUpdateBeforeStartDoesNotForceNextManualQuery() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-consume-before-start-\(UUID().uuidString)"
+            let configService = CustomOpenAIService()
+            configService.uuid = testUUID
+            let usageKey = configService.serviceUsageStatusKey
+            Defaults[usageKey] = .alwaysOff
+            defer { Defaults.reset(usageKey) }
+
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            originalRow.service.enabledQuery = true
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.edit("Hello")
+            session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
+            session.updateService(serviceID, autoQuery: true)
+            session.edit("Edited text")
+
+            originalRow.isExpanded = true
+            originalRow.onToggle?()
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText == "Edited text"
+            }
+
+            session.start("Next text", action: .inputQuery)
+            try? await Task.sleep(for: .milliseconds(100))
+            let currentRow = try #require(session.results.rows.first)
+            #expect(currentRow.service is CustomOpenAIService)
+            #expect(!currentRow.isExpanded)
+            #expect(currentRow.result.queryText.isEmpty)
+            #expect(!currentRow.result.isLoading)
+        }
+    }
+
+    @Test("Clearing input then starting non-append OCR refreshes stale enabled service config")
+    func clearingInputThenRecognizingRefreshesStaleEnabledService() async throws {
+        try await withAppendOCRTestConfig(appendMode: false) {
+            let testUUID = "test-clear-ocr-refresh-\(UUID().uuidString)"
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.recognize(makePlanTestImage("First line"), action: .ocrQuery, autoQuery: false)
+            session.updateService(serviceID, autoQuery: true)
+            session.clear()
+
+            var isLoading = false
+            var finished = false
+            session.onLoading = { loading in
+                isLoading = loading
+                if !loading { finished = true }
+            }
+            session.recognize(makePlanTestImage("Fresh line"), action: .ocrQuery, autoQuery: false)
+
+            let refreshedRow = try #require(session.results.rows.first)
+            #expect(refreshedRow !== originalRow)
+            #expect(refreshedRow.service is CustomOpenAIService)
+
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText.contains("Fresh"))
+            #expect(!refreshedRow.isExpanded)
+            #expect(refreshedRow.result.queryText.isEmpty)
+        }
+    }
 }
