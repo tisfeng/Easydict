@@ -120,7 +120,10 @@ class SubmitPRTests(unittest.TestCase):
         with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(custom_body.encode()))):
             content = sp.prepare_content(custom_args)
         self.assertEqual(sp.render_pr_body(content), custom_body)
-        self.assertFalse(content.needs_media)
+        self.assertTrue(content.needs_media)
+        custom_body += "\n![Settings](https://example.com/settings.png)\n"
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(custom_body.encode()))):
+            self.assertFalse(sp.prepare_content(custom_args).needs_media)
         incomplete_args = sp.build_parser().parse_args([
             "plan", "--title", "feat(api): adapt repo template", "--body-file", "-", "--ui-change", "--media-incomplete",
         ])
@@ -312,9 +315,16 @@ class SubmitPRTests(unittest.TestCase):
                 self.assertEqual(sp.apply_command(create, repo)["pr_action"], "created")
                 self.assertEqual(sp.apply_command(create, repo)["pr_action"], "reused")
 
+                prs.clear()
+                video = make_args(ui_change=True, media=[sp.MediaAttachment("video", "Demo", "https://example.org/watch/123")])
+                video.expected_plan_sha256 = sp.plan_command(video, repo)["plan_sha256"]
+                for action in ("created", "reused"):
+                    result = sp.apply_command(video, repo)
+                    self.assertEqual((result["pr_action"], result["needs_media"]), (action, False))
+
                 prs[0]["title"] = "changed on github"
                 with self.assertRaises(sp.SubmitPRError):
-                    sp.apply_command(create, repo)
+                    sp.apply_command(video, repo)
 
                 prs.clear()
                 git(repo, "checkout", "--detach", "HEAD")
@@ -516,6 +526,15 @@ class SubmitPRTests(unittest.TestCase):
                 self.assertEqual(git(bare, "rev-parse", "feat/demo"), res["head_sha"])
                 self.assertEqual(pr["body"], bf.read_text())
                 self.assertFalse(state["stale_after_push"])
+
+                # A settings screenshot alone cannot demonstrate the resulting UI.
+                git(repo, "commit", "--allow-empty", "-m", "adjust result view")
+                flags = dict(ui_change=True, media_incomplete=True)
+                push_plan = sp.plan_command(make_args(True, **flags), repo)
+                self.assertTrue(push_plan["needs_media"])
+                res = sp.apply_command(make_args(True, command="apply", **flags, **lock_kwargs(push_plan)), repo)
+                self.assertEqual((res["push_action"], res["needs_media"], state["edits"]), ("updated", True, 3))
+                self.assertEqual(pr["body"], bf.read_text())
 
                 # Concurrent remote body edit during push aborts before gh pr edit.
                 git(repo, "commit", "--allow-empty", "-m", "retry verification")

@@ -94,7 +94,7 @@
 
 - 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新分配整个任务。
 - `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
-- `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。可选项另列 `gaps`，记录原因、剩余风险和豁免出处。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
+- `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。`gaps` 只记录有依据且明确获准豁免的必要项。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
 - 尚无有效批准、无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时单独发布报告并 @tisfeng，不重复分配任务。
 - 收到决定时先读完整上下文与后续意见。除下述执行指令外，仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
@@ -103,6 +103,12 @@
 - 普通评论和其他维护者的批准仍须明确记录 `implementation:true`，新功能还须明确认可产品并记 `product:true`。普通评论不因来自 tisfeng 自动构成批准。
 - `candidate` 或已核准项核清人工待办后刷新 evidence、decide，当前独立通过可用 `flow follow` 传 number/version/stage=merge 从 prepare_merge 继续处理，否则增量复审。等候期间转 manual 并保留唤醒原因。不得用打分跳过现有安全检查。
 - 旧邀审后的新 head 需要再次批准时，`reconfirm` 在新 head 的公开报告中提醒维护者一次，列出补丁是否相同、增量结论和待确认范围，decide 记 shown、pending_manual 与等待原因。保留之前的邀请记录，不向原审查者重复发送邀请或提醒。收到对当前提交的明确决定后重新核验。
+
+### 截图验收与补齐
+
+- 按[PR 截图要求](../../../../docs/agents/submit-pr.md#pr-截图验收)核对正文和评论。已有合格截图直接引用，区分作者提供的图片和本机实测结果。
+- 缺图时优先用本机实测的脱敏截图补齐，只补测缺失场景。外部 PR 保留作者正文，由 `easydict-bot` 在授权范围内用 PR 评论展示截图，注明版本和场景，回读确认图片可见。
+- 无法补齐时在 `verification` 说明原因，将缺失场景列入 `blockers` 并保留待办。允许发言时一次说明缺口，避免重复催促。继续其他检查，补齐并核实前不通过验收、不邀审、不合并。
 
 ### 表格评审评论
 

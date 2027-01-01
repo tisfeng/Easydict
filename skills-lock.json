@@ -3,42 +3,42 @@
   "skills": {
     "code-maintenance": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/code-maintenance/SKILL.md",
       "computedHash": "00c864e0ec0080bdcf08db19289ca2c4b927c96f7e91016c11ef4f9a8203289f"
     },
     "git-commit": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/git-commit/SKILL.md",
       "computedHash": "993af66783516352d0962f0a452410ab63f27f33cc64a6b6ec352509b8855524"
     },
     "review": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/review/SKILL.md",
       "computedHash": "855b7782528e6c1da0e2ec9b166cb2e8c3d288ea51f5d0bc55e5e7a2b0963126"
     },
     "review-pr": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/review-pr/SKILL.md",
       "computedHash": "a48474af2544e5e7652ec4c57fd24a6810a904de95ed7d82cbe856f9961c3191"
     },
     "submit-pr": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/submit-pr/SKILL.md",
-      "computedHash": "f17c5e723efdb491292bb5c73ed96ec8a929f762ee6f41915f3c5ddcd95ded10"
+      "computedHash": "75f0ced03af5097dd0ba39388f3b90337393cc83ef4658982794e5ed80fff02a"
     },
     "worktree-rebase-merge": {
       "source": "tisfeng/skills",
-      "ref": "v0.23.0",
+      "ref": "v0.23.1",
       "sourceType": "github",
       "skillPath": "skills/worktree-rebase-merge/SKILL.md",
       "computedHash": "9f396cb43f5b26d7801918f256ccd08d77f87da3a324a8564dbeffb6902b84eb"

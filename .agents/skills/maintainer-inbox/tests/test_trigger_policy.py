@@ -172,7 +172,9 @@ class TriggerPolicyTests(unittest.TestCase):
 
     def test_automatic_task_cannot_take_manual_reservation(self):
         req = dict(number=1, role="development")
-        self.assertFalse(workflow.run(self.db, dict(req, op="reserve"))["mechanicalOnly"])
+        reservation = workflow.run(self.db, dict(req, op="reserve"))
+        self.assertFalse(reservation["mechanicalOnly"])
+        self.assertEqual(reservation["titlePrefix"], "[自动] PR #1 · 修复 · ")
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "scheduled"
         with self.assertRaisesRegex(ValueError, "take over"):
             workflow.run(self.db, dict(req, op="cancel-reservation"))
@@ -235,6 +237,7 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ.pop("ANTIGRAVITY_CONVERSATION_ID", None)
         res = workflow.run(self.db, dict(op="reserve", number=2, role="development", current=True))
         self.assertEqual(res["dispatch"], "current")
+        self.assertIsNone(res["titlePrefix"])
         self.assertEqual(res["worktree"], str(Path.cwd().resolve()))
         workflow.run(self.db, dict(op="force-release", number=2, role="development"))
         self.assertNotIn(2, inbox.active_tasks(self.db))

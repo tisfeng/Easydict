@@ -312,7 +312,11 @@ class InboxCoreInvariantsTest(unittest.TestCase):
              patch.object(workflow, "mode", return_value="normal"):
             test = dict(op="ui-done", number=3, version=entry["version"], outcome="verified",
                         reason="macOS menu and shortcut", attempt="not-reproduced", testedVersion="2.10.0")
+            workflow.run(self.db, dict(op="ui-pending", number=3, reason="verify reproduction"))
+            workflow.run(self.db, dict(op="reserve", number=3, lane="ui", purpose="reproduction"))
+            workflow.run(self.db, dict(op="bind", number=3, thread="verify", worktree="/verify", branch="fix/menu"))
             workflow.run(self.db, dict(test, channel="dev"))
+            workflow.run(self.db, dict(op="finish", number=3, result="not reproduced"))
             with self.assertRaisesRegex(ValueError, "Verify Bug logs"):
                 inbox.preview(self.db, [entry])
             workflow.run(self.db, dict(op="quality-pass", number=3, version=entry["version"],
