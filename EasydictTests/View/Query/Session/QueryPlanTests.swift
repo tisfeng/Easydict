@@ -445,18 +445,24 @@ extension AppendModeOCRTests {
             #expect(session.results.rows.first === originalRow)
 
             try await waitForCondition(iterations: 3000) { finished && !isLoading }
-            try? await Task.sleep(for: .milliseconds(50))
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText == "Hello"
+            }
+            let rolledBackRow = try #require(session.results.rows.first)
             #expect(session.model.inputText == "Hello")
-            #expect(session.results.rows.first === originalRow)
-            #expect(originalRow.result.translatedText == "[English] Hello")
+            #expect(rolledBackRow.service is CustomOpenAIService)
+            #expect(rolledBackRow.isExpanded)
+            #expect(rolledBackRow.result.queryText == "Hello")
+            #expect(originalTranslator.recordedRequests.count == 1)
 
             finished = false
             session.recognize(makePlanTestImage("Second line"), action: .ocrQuery, autoQuery: true)
             session.updateService(serviceID, autoQuery: true)
-            #expect(session.results.rows.first === originalRow)
+            #expect(session.results.rows.first === rolledBackRow)
 
             try await waitForCondition(iterations: 3000) {
-                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                guard let current = session.results.rows.first, current !== rolledBackRow else { return false }
                 return current.result.queryText.contains("Second")
             }
             let replacedRow = try #require(session.results.rows.first)

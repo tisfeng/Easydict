@@ -237,4 +237,51 @@ extension AppendModeOCRTests {
             #expect(blockedManual.recordedRequests.isEmpty)
         }
     }
+
+    @Test("Collapsing a row after model change keeps it disabled on OCR rollback and reloads on reopen")
+    func collapsingRowAfterModelChangeSkipsRollbackQueryAndReloadsOnReopen() async throws {
+        try await withAppendOCRTestConfig {
+            let testUUID = "test-rollback-collapse-\(UUID().uuidString)"
+            let original = SessionTestTranslationService(type: .customOpenAI, uuid: testUUID)
+            let session = QuerySession(windowType: .none, services: [original])
+            let originalRow = try #require(session.results.rows.first)
+            let serviceID = original.serviceTypeWithUniqueIdentifier()
+
+            session.start("Hello", action: .inputQuery)
+            try await waitForCondition(iterations: 3000) { original.recordedRequests.count == 1 }
+            #expect(originalRow.isExpanded)
+
+            var isLoading = false
+            var finished = false
+            session.onLoading = { loading in
+                isLoading = loading
+                if !loading { finished = true }
+            }
+
+            session.recognize(makePlanTestImage(""), action: .ocrQuery, autoQuery: true)
+            session.updateService(serviceID, autoQuery: true)
+            originalRow.toggle()
+            #expect(!originalRow.isExpanded)
+            #expect(!originalRow.service.enabledQuery)
+
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText == "Hello")
+            #expect(session.results.rows.first === originalRow)
+            #expect(!originalRow.isExpanded)
+            #expect(!originalRow.service.enabledQuery)
+            #expect(original.recordedRequests.count == 1)
+
+            originalRow.toggle()
+            try await waitForCondition(iterations: 3000) {
+                guard let current = session.results.rows.first, current !== originalRow else { return false }
+                return current.result.queryText == "Hello"
+            }
+            let reopenedRow = try #require(session.results.rows.first)
+            #expect(reopenedRow.service is CustomOpenAIService)
+            #expect(reopenedRow.isExpanded)
+            #expect(reopenedRow.result.queryText == "Hello")
+            #expect(original.recordedRequests.count == 1)
+        }
+    }
 }
