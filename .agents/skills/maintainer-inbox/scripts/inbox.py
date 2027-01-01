@@ -41,7 +41,7 @@ FIELDS = {
 COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
 ISSUE_SEL = "stateReason closedAt"
 CI_SEL = "commits(last:1){totalCount nodes{commit{statusCheckRollup{state}}}}"
-PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
+PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt closedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 AWAITING_PR = "awaiting PR"
 ISSUE = STATES | {AWAITING_PR, "need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
@@ -350,6 +350,9 @@ def review_input(pr):
 
 def fingerprint(item, strict=False):
     data = dict(item)
+    # PR closure time is mail evidence only. Keep existing review and task versions stable.
+    if item.get("kind") == "pullRequest":
+        data.pop("closedAt", None)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
     if "comments" in data:
         data["comments"] = [{k: v for k, v in c.items() if k not in ("createdAt", "bodyHTML")} for c in data["comments"]]
@@ -1421,7 +1424,8 @@ def mail_events(db, messages):
                 rec = dict(number=num, status="new", received=now_iso())
                 if (re.fullmatch(r'["]?github-actions\[bot\]["]?\s+<?notifications@github\.com>?', sender, re.I)
                         and (re.match(r"^github-actions\[bot\] (?:left a comment|commented) "
-                                     + re.escape(f"({REPO}#{num})") + r"\s+Bot automatically translated this content\.",
+                                     + re.escape(f"({REPO}#{num})")
+                                     + r"\s+(?:Bot automatically translated this content\.|🌐\s*(?:Automatically translated|此.+?已自动翻译))",
                                      msg.get("snippet") or "")
                              or (msg.get("snippet") or "").startswith("@github-actions[bot] commented on this pull request."))):
                     rec["candidate"] = "translation"

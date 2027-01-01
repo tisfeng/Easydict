@@ -74,6 +74,55 @@ class Notifications:
         self.threads = {note["url"]: thread for thread in item.get("reviewThreads", [])
                         for note in thread["comments"]}
 
+    def translation(self, msg):
+        """Resolve a late translation via the actual Actions comment, never quoted mail text."""
+        if not re.fullmatch(r'"?github-actions\[bot\]"?\s+<?notifications@github\.com>?', msg["from_"]):
+            return
+        item = self.item
+        prefix = item["url"] + "#"
+        links = {u for u in msg["links"] if "#issuecomment-" in u or "#discussion_r" in u}
+        if len(links) != 1 or not next(iter(links)).startswith(prefix):
+            return
+        url = links.pop()
+        thread = self.threads.get(url)
+        path = "pull" if item["kind"] == "pullRequest" else "issues"
+        expected = f"<{inbox.REPO}/{path}/{item['number']}/"
+        if thread:
+            if not re.fullmatch(re.escape(expected) + r"review/\d+@github\.com>", msg.get("message_id", "")):
+                return
+        else:
+            cid = url.removeprefix(prefix + "issuecomment-")
+            if msg.get("message_id") != expected + ("c" if path == "pull" else "") + cid + "@github.com>":
+                return
+        notes = thread["comments"] if thread else item["comments"]
+        note = next((c for c in notes if c["url"] == url and coordination.bot(c, "github-actions")), None)
+        if not note:
+            return
+        match = re.match(r"<!-- issues-translate-action:(issue-comment|review-comment|pr|issue):(\d+)(?::[a-f0-9]{64})? -->",
+                         note["body"])
+        if not match:
+            return
+        if match[1] == "review-comment":
+            if (thread and thread["isResolved"] and
+                    thread["comments"][0]["url"] == prefix + "discussion_r" + match[2]
+                    and coordination.bot(thread["comments"][0], coordination.CODEX)):
+                return "已解决审查意见的译文 " + thread["comments"][0]["url"]
+        elif match[1] == "issue-comment" and not thread:
+            source = next((c for c in notes if c["url"] == prefix + "issuecomment-" + match[2]), None)
+            if source and (source.get("author") or {}).get("login") == "tisfeng":
+                return "维护者本人评论的译文 " + source["url"]
+            if (source and (coordination.review_record(source) or {}).get("status") == "completed"
+                    and "🔄" in msg["snippet"] and ("正在运行" in msg["snippet"] or "Running" in msg["snippet"])
+                    and datetime.fromisoformat(source["updatedAt"]) >= datetime.fromisoformat(msg["email_ts"])):
+                return "已完成审查的进度译文 " + source["url"]
+        elif (not thread and match[1] == ("pr" if path == "pull" else "issue")
+              and match[2] == str(item["number"]) and item["state"] in ("MERGED", "CLOSED")
+              and (end := item.get("mergedAt") or item.get("closedAt"))
+              and datetime.fromisoformat(note["createdAt"]) <= datetime.fromisoformat(end)
+              and datetime.fromisoformat(msg["email_ts"]) <= datetime.fromisoformat(end)
+              and all(t["isResolved"] for t in item.get("reviewThreads", []))):
+            return "已结帖的原文译文 " + item["url"]
+
     @cached_property
     def commits(self):
         # A force-pushed or missing commit is not evidence of a handled push.
@@ -91,7 +140,11 @@ class Notifications:
             if item["kind"] == "pullRequest" and msg.get("success"):
                 return ci_recovery(number, msg)
             return
-        if target[:2] != (number, "pullRequest") or item["kind"] != "pullRequest" or not target[2]:
+        if target[:2] != (number, item["kind"]) or not target[2]:
+            return
+        if reason := self.translation(msg):
+            return reason
+        if item["kind"] != "pullRequest":
             return
         text, urls = msg["snippet"], set(msg["links"])
         pushed = re.match(r"^@[\w-]+ pushed ([1-9]\d*) commits?\. ", text)

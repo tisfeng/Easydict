@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import workflow as flow
+import mail_preview
 import reviewer_invites as invites
 
 
@@ -809,6 +810,52 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         self.assertEqual(self.invoke("status")["mailRecheck"], {1: ["manual"]})
         self.assertNotIn("processed", self.invoke("status")["mail"])
+
+    def test_preview_matches_late_translation_without_staging_or_reopening_read_mail(self):
+        url = self.item["url"] + "#issuecomment-"
+        source = dict(url=url + "10", author=dict(login="tisfeng"))
+        note = dict(url=url + "11", author=dict(login="github-actions", __typename="Bot"),
+                    body="<!-- issues-translate-action:issue-comment:10:" + "a" * 64 + " -->")
+        self.item.update(state="CLOSED", closedAt="2026-12-01T00:00:00Z", comments=[source, note])
+        msg = dict(id="late", from_='"github-actions[bot]" notifications@github.com',
+                   subject="Re: [tisfeng/Easydict] title (Issue #1)", links=[note["url"]],
+                   labels=["UNREAD"], is_read=False, email_ts="2026-12-01T00:01:00Z",
+                   message_id="<tisfeng/Easydict/issues/1/11@github.com>")
+        inbox.kv_put(self.db, "gmail:again", dict(number=1, status="read"))
+        batch = [msg, dict(msg, id="again"), dict(msg, id="mixed", links=[url+"12", note["url"]]),
+                 dict(msg, id="wrong", message_id="<tisfeng/Easydict/issues/1/12@github.com>")]
+        self.db.execute("PRAGMA query_only=ON")
+        self.assertEqual([r["status"] for r in mail_preview.preview(self.db, batch, {1: self.item})],
+                         ["candidate", "keep", "keep", "keep"])
+        source["author"]["login"] = "alice"
+        self.assertEqual(next(mail_preview.preview(self.db, [msg], {1: self.item}))["status"], "keep")
+
+    def test_new_activity_rechecks_only_pending_decisions_and_never_explicit_keeps(self):
+        for mid in ("pending", "protected"):
+            inbox.kv_put(self.db, "gmail:" + mid, dict(number=1, status="manual", at="2026-12-01T00:00:00Z"))
+            inbox.kv_put(self.db, "mailSeen" + inbox.digest(mid), True)
+        self.invoke("mail", ids=["protected"], status="keep", reason="explicit request")
+        self.assertEqual(self.invoke("status")["mailRecheck"], {1: ["pending"]})
+        with self.assertRaises(ValueError):
+            self.invoke("mail", ids=["protected"], status="processed", reason="closed")
+        self.invoke("mail", ids=["pending"], status="processed", reason="answered")
+        self.invoke("mail", ids=["pending"], status="keep", reason="explicit request before retry")
+        self.assertEqual(self.invoke("status")["mail"], {})
+
+    def test_closed_unmerged_pr_separates_submission_from_new_feedback(self):
+        pr = make_item(1, kind="pullRequest", state="CLOSED")
+        pr.update(mergedAt=None)
+        version = inbox.discussion_version(pr)
+        pr.update(closedAt="2026-12-02T00:00:00Z")
+        self.assertEqual(inbox.discussion_version(pr), version)
+        original = dict(id="post", from_="Alice notifications@github.com", is_read=False,
+                        subject="[tisfeng/Easydict] test (PR #1)", labels=["UNREAD"], links=[pr["url"]],
+                        message_id="<tisfeng/Easydict/pull/1@github.com>", email_ts="2026-12-01T00:00:00Z")
+        reply = dict(original, id="reply", subject="Re: " + original["subject"],
+                     email_ts="2026-12-03T00:00:00Z", message_id="<tisfeng/Easydict/pull/1/c2@github.com>")
+        rows = list(mail_preview.preview(self.db, [original, reply], {1: pr}))
+        self.assertEqual([r["status"] for r in rows], ["candidate", "keep"])
+        self.assertEqual(rows[1]["reason"], "结帖后收到的消息")
 
     def test_handled_mail_is_scoped_to_reviewed_activity_and_survives_failed_marking(self):
         inbox.kv_put(self.db, "mailThrough", 1234)

@@ -423,7 +423,7 @@ def pending_mail(db):
     for mid, rec in entries(db, "gmail:"):
         if rec["status"] == "processed" and core.mail_blocked(db, core.get_item(db, rec["number"])):
             continue
-        if rec["status"] != "read":
+        if rec["status"] not in ("read", "keep"):
             mail.setdefault(rec["status"], {}).setdefault(rec["number"], []).append(mid)
     return mail
 
@@ -1038,13 +1038,20 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     manual = manual_queue(db)
-    terminal = {}
+    recheck = {}
     for state in ("manual", "new"):
         for n, ids in mail.get(state, {}).items():
             item = core.get_item(db, n)
-            if (item and item["state"] in ("CLOSED", "MERGED") and not core.hard_hold(db, item)
-                    and not core.pause_reason(db, item) and (state == "manual" or core.manual_review(db, item))):
-                terminal.setdefault(n, []).extend(ids)
+            if not item or core.hard_hold(db, item) or core.pause_reason(db, item):
+                continue
+            if item["state"] in ("CLOSED", "MERGED") and (state == "manual" or core.manual_review(db, item)):
+                recheck.setdefault(n, []).extend(ids)
+            elif state == "manual" and item["state"] == "OPEN" and not core.manual_review(db, item):
+                for mid in ids:
+                    decision = kv_get(db, "gmail:" + mid)
+                    if (decision.get("at") and datetime.fromisoformat(item["updatedAt"])
+                            > datetime.fromisoformat(decision["at"])):
+                        recheck.setdefault(n, []).append(mid)
     actions = progress(db)
     reports = {n: dict(pr_review.assess(ev), current=ev.get("signal") == core.pr_signal(item))
                for n, item in open_items(db, "pullRequest") if (ev := pr_review.evidence(db, n))}
@@ -1054,7 +1061,7 @@ def status(db):
     return dict(priority=priority(db, actions), dispatch=dispatch_plan(db, actions, missing), **owner_queue(db),
                 assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
                 closedPRLabels=closed_pr_labels.cached(db),
-                mailRecheck=terminal, mailReviews={n: v for n, v in entries(db, "mailReview:")
+                mailRecheck=recheck, mailReviews={n: v for n, v in entries(db, "mailReview:")
                              if not core.mail_blocked(db, core.get_item(db, int(n)))},
                 security=security_alerts.status(db),
                 recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
@@ -1172,7 +1179,8 @@ def mail_update(db, req):
         if target == "read":
             if rec["status"] != "processed":
                 raise ValueError("Not processed")
-        elif (target not in ("manual", "processed") or rec["status"] not in ("new", "manual")
+        elif (target not in ("manual", "processed", "keep")
+              or (rec["status"] not in ("new", "manual") and not (target == "keep" and rec["status"] == "processed"))
               or not req.get("reason") or not kv_get(db, "mailSeen" + core.digest(mid))):
             raise ValueError("Missing sync, decision or invalid transition")
         else:
