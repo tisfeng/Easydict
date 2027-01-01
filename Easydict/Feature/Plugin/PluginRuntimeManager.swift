@@ -30,35 +30,7 @@ protocol PluginRuntimeManaging: Sendable {
         -> PluginActionExecutionResult
 
     func cancel(requestID: String)
-}
-
-extension PluginRuntimeManaging {
-    func execute(
-        _ request: PluginExecutionRequest, networkPolicy: PluginNetworkPolicy
-    ) async throws
-        -> PluginTranslateResult {
-        try await execute(request, networkPolicy: networkPolicy, permissions: PluginPermissions())
-    }
-
-    func executeStream(
-        _ request: PluginExecutionRequest, networkPolicy: PluginNetworkPolicy,
-        permissions: PluginPermissions = PluginPermissions(),
-        onChunk: @escaping @Sendable (PluginStreamChunk) -> ()
-    ) async throws
-        -> PluginTranslateResult {
-        let result = try await execute(request, networkPolicy: networkPolicy, permissions: permissions)
-        onChunk(PluginStreamChunk(text: result.text, detectedLanguage: result.detectedLanguage, isFinished: true))
-        return result
-    }
-
-    func executeAction(
-        _ request: PluginExecutionRequest, networkPolicy: PluginNetworkPolicy,
-        permissions: PluginPermissions = PluginPermissions()
-    ) async throws
-        -> PluginActionExecutionResult {
-        let result = try await execute(request, networkPolicy: networkPolicy, permissions: permissions)
-        return PluginActionExecutionResult(ok: true, message: result.text.isEmpty ? nil : result.text)
-    }
+    func cancelInvocations(pluginID: String?)
 }
 
 // MARK: - PluginRuntimeManager
@@ -74,6 +46,7 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
         secretStore: PluginSecretStoring? = nil,
         storage: PluginStorage = PluginStorage(),
         hostCapabilities: PluginHostCapabilities = PluginHostCapabilities(),
+        canStart: @escaping @Sendable (String) -> Bool = { _ in true },
         logHandler: (@Sendable (String, String, String) -> ())? = nil
     ) {
         self.serviceName = serviceName
@@ -81,6 +54,7 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
         self.secretStore = secretStore ?? httpClient.secretStore
         self.storage = storage
         self.hostCapabilities = hostCapabilities
+        self.canStart = canStart
         self.logHandler = logHandler
     }
 
@@ -162,10 +136,21 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
         return PluginActionExecutionResult(ok: true, message: result.text.isEmpty ? nil : result.text)
     }
 
+    /// A nil scope revokes every plugin. Include requests still waiting for the runner PID.
+    func cancelInvocations(pluginID: String?) {
+        let ids = stateLock.withLock {
+            for (id, owner) in preparingPlugins where pluginID == nil || pluginID == owner {
+                cancelledRequestIDs.insert(id)
+            }
+            return pendingRequests.values.filter { pluginID == nil || $0.pluginID == pluginID }.map(\.requestID)
+        }
+        ids.forEach { cancel(requestID: $0) }
+    }
+
     func cancel(requestID: String) {
         let (entry, activeConnection) = stateLock.withLock { () -> (PendingRequest?, NSXPCConnection?) in
             let removed = pendingRequests.removeValue(forKey: requestID)
-            if removed == nil, preparingRequestIDs.contains(requestID) {
+            if removed == nil, preparingPlugins[requestID] != nil {
                 cancelledRequestIDs.insert(requestID)
             }
             let conn = removed?.targetConnection ?? connection
@@ -189,7 +174,7 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
             let proxy = activeConnection.remoteObjectProxy as? PluginRunnerXPCProtocol
             proxy?.cancelRequest(requestID)
         }
-        cancelHTTPRequests(forParentRequestID: requestID)
+        cancelHostTasks(for: requestID)
         hostCapabilities.clearInvocationState(requestID: requestID)
         entry?.resumeOnce.resume(throwing: CancellationError())
     }
@@ -220,11 +205,12 @@ final class PluginRuntimeManager: PluginRuntimeManaging, @unchecked Sendable {
     private var connection: NSXPCConnection?
     private var cachedRunnerPID: Int32?
     private var pendingRequests: [String: PendingRequest] = [:]
-    private var preparingRequestIDs: Set<String> = []
+    private let canStart: @Sendable (String) -> Bool
+    private var preparingPlugins: [String: String] = [:]
     private var cancelledRequestIDs: Set<String> = []
     private var cancellingPluginIDs: [String: String] = [:]
     private var cancellingWatchdogs: [String: Task<(), Never>] = [:]
-    private var activeHTTPRequestIDsByParent: [String: Set<String>] = [:]
+    private var hostTasks: [String: [UUID: Task<(), Never>]] = [:]
 }
 
 // MARK: - Host XPC Callbacks
@@ -282,7 +268,6 @@ extension PluginRuntimeManager {
         }
 
         let streamID = httpRequest.requestID
-        stateLock.withLock { _ = activeHTTPRequestIDsByParent[requestID, default: []].insert(streamID) }
         let replyLock = NSLock()
         let repliedFlag = LockedFlag()
         let replyOnce: @Sendable (Data?, NSError?) -> () = { data, error in
@@ -294,9 +279,8 @@ extension PluginRuntimeManager {
             if shouldReply { reply(data, error) }
         }
 
-        Task { [weak self] in
+        startHostTask(requestID, reply: replyOnce) { [weak self] in
             guard let self else { return }
-            defer { stateLock.withLock { _ = self.activeHTTPRequestIDsByParent[requestID]?.remove(streamID) } }
             do {
                 let metadata = try await httpClient.performStream(
                     httpRequest,
@@ -338,7 +322,12 @@ extension PluginRuntimeManager {
             let sanitized = PluginStorageRequest(
                 pluginID: entry.pluginID, operation: decoded.operation, key: decoded.key, jsonValue: decoded.jsonValue
             )
-            reply(try JSONEncoder().encode(try storage.handle(sanitized)), nil)
+            // Revocation must wait for a write already in progress before purging data.
+            let response = try stateLock.withLock {
+                guard pendingRequests[requestID] != nil else { throw CancellationError() }
+                return try storage.handle(sanitized)
+            }
+            reply(try JSONEncoder().encode(response), nil)
         } catch {
             replyError(error, fallbackCode: .scriptError, reply: reply)
         }
@@ -356,7 +345,7 @@ extension PluginRuntimeManager {
         let sanitized = PluginCapabilityRequest(
             requestID: requestID, pluginID: entry.pluginID, kind: decoded.kind, payloadJSON: decoded.payloadJSON
         )
-        Task { [weak self] in
+        startHostTask(requestID, reply: reply) { [weak self] in
             guard let self else { return }
             do {
                 reply(
@@ -388,11 +377,8 @@ extension PluginRuntimeManager {
                 PluginError(code: .invalidRequest, message: "Invalid HTTP request payload: \(error)").asNSError
             )
         }
-        let scopedHTTPID = httpRequest.requestID
-        stateLock.withLock { _ = activeHTTPRequestIDsByParent[requestID, default: []].insert(scopedHTTPID) }
-        Task { [weak self] in
+        startHostTask(requestID, reply: reply) { [weak self] in
             guard let self else { return }
-            defer { stateLock.withLock { _ = self.activeHTTPRequestIDsByParent[requestID]?.remove(scopedHTTPID) } }
             do {
                 reply(
                     try JSONEncoder().encode(try await httpClient.perform(httpRequest, policy: entry.networkPolicy)),
@@ -432,7 +418,7 @@ extension PluginRuntimeManager {
         let pluginID = stateLock.withLock {
             pendingRequests[requestID]?.pluginID ?? cancellingPluginIDs[requestID]
         }
-        guard let pluginID else { return }
+        guard let pluginID, canStart(pluginID) else { return }
         logHandler?(level, pluginID, message)
     }
 
@@ -477,16 +463,19 @@ extension PluginRuntimeManager {
     ) async throws
         -> PluginTranslateResult {
         stateLock.withLock {
-            _ = preparingRequestIDs.insert(request.requestID)
+            preparingPlugins[request.requestID] = request.pluginID
         }
         defer {
             stateLock.withLock {
-                preparingRequestIDs.remove(request.requestID)
+                preparingPlugins.removeValue(forKey: request.requestID)
                 cancelledRequestIDs.remove(request.requestID)
             }
         }
 
         try Task.checkCancellation()
+
+        // Register first so a concurrent disable cannot slip between authorization and preparation.
+        guard canStart(request.pluginID) else { throw CancellationError() }
 
         // Ensure we have a live connection and know the runner PID before running untrusted JS
         // so the watchdog can reliably SIGKILL the process if JS enters an infinite loop.
@@ -575,7 +564,7 @@ extension PluginRuntimeManager {
             let absoluteDeadline = Date().addingTimeInterval(ceilingSeconds)
 
             let shouldProceed = stateLock.withLock { () -> Bool in
-                preparingRequestIDs.remove(request.requestID)
+                preparingPlugins.removeValue(forKey: request.requestID)
                 if Task.isCancelled || cancelledRequestIDs.remove(request.requestID) != nil {
                     return false
                 }
@@ -694,7 +683,7 @@ extension PluginRuntimeManager {
 
     private func completePendingRequest(requestID: String, result: Result<PluginTranslateResult, Error>) {
         let entry = stateLock.withLock { () -> PendingRequest? in
-            preparingRequestIDs.remove(requestID)
+            preparingPlugins.removeValue(forKey: requestID)
             cancelledRequestIDs.remove(requestID)
             guard let removed = pendingRequests.removeValue(forKey: requestID) else { return nil }
             cancellingPluginIDs.removeValue(forKey: requestID)
@@ -702,7 +691,7 @@ extension PluginRuntimeManager {
         }
         guard let entry else { return }
         entry.watchdogTask?.cancel()
-        cancelHTTPRequests(forParentRequestID: requestID)
+        cancelHostTasks(for: requestID)
         hostCapabilities.clearInvocationState(requestID: requestID)
         switch result {
         case let .success(value): entry.resumeOnce.resume(returning: value)
@@ -731,7 +720,7 @@ extension PluginRuntimeManager {
         }
         guard let timedOutEntry else { return }
 
-        cancelHTTPRequests(forParentRequestID: requestID)
+        cancelHostTasks(for: requestID)
         hostCapabilities.clearInvocationState(requestID: requestID)
         targetConnection.invalidate()
         if let pidToKill, pidToKill > 0, pidToKill != getpid() { terminateRunnerProcess(pid: pidToKill) }
@@ -774,7 +763,7 @@ extension PluginRuntimeManager {
         cachedRunnerPID = nil
         let all = Array(pendingRequests.values)
         pendingRequests.removeAll()
-        cancelledRequestIDs.formIntersection(preparingRequestIDs)
+        cancelledRequestIDs.formIntersection(preparingPlugins.keys)
         cancellingPluginIDs.removeAll()
         for task in cancellingWatchdogs.values { task.cancel() }
         cancellingWatchdogs.removeAll()
@@ -784,7 +773,7 @@ extension PluginRuntimeManager {
     private func failEntries(_ entries: [PendingRequest], error: PluginError) {
         for entry in entries {
             entry.watchdogTask?.cancel()
-            cancelHTTPRequests(forParentRequestID: entry.requestID)
+            cancelHostTasks(for: entry.requestID)
             hostCapabilities.clearInvocationState(requestID: entry.requestID)
             entry.resumeOnce.resume(throwing: error)
         }
@@ -803,10 +792,28 @@ extension PluginRuntimeManager {
         failEntries(stateLock.withLock { drainConnectionLocked(failedConnection).0 }, error: error)
     }
 
-    private func cancelHTTPRequests(forParentRequestID parentRequestID: String) {
-        for id in stateLock.withLock({ activeHTTPRequestIDsByParent.removeValue(forKey: parentRequestID) ?? [] }) {
-            httpClient.cancel(requestID: id)
+    private func startHostTask(
+        _ requestID: String, reply: @escaping (Data?, NSError?) -> (), operation: @escaping () async -> ()
+    ) {
+        let id = UUID()
+        let started = stateLock.withLock {
+            guard pendingRequests[requestID] != nil else { return false }
+            hostTasks[requestID, default: [:]][id] = Task { [weak self] in
+                guard let self else { return }
+                defer { stateLock.withLock { _ = self.hostTasks[requestID]?.removeValue(forKey: id) } }
+                guard !Task.isCancelled, authoritativeRequest(for: requestID) != nil else {
+                    return reply(nil, unauthorizedRequestError(requestID: requestID))
+                }
+                await operation()
+            }
+            return true
         }
+        if !started { reply(nil, unauthorizedRequestError(requestID: requestID)) }
+    }
+
+    private func cancelHostTasks(for requestID: String) {
+        let tasks = stateLock.withLock { hostTasks.removeValue(forKey: requestID) }
+        tasks?.values.forEach { $0.cancel() }
     }
 }
 

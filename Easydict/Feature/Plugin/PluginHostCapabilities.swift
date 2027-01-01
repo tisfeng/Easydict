@@ -83,7 +83,10 @@ final class PluginHostCapabilities: @unchecked Sendable {
         case .uiQuery:
             try handleUIQuery(request)
         case .clipboardWriteText:
-            try handleClipboardWrite(request)
+            try await MainActor.run {
+                try Task.checkCancellation()
+                return try handleClipboardWrite(request)
+            }
         case .servicesTranslate:
             try await handleServicesTranslate(request, permissions: permissions)
         case .servicesDetectLanguage:
@@ -353,7 +356,8 @@ final class PluginHostCapabilities: @unchecked Sendable {
         }
 
         let language = PluginResultMapper.defaultLanguageResolver(langCode)
-        await MainActor.run {
+        try await MainActor.run {
+            try Task.checkCancellation()
             let player = Self.sharedPronunciationPlayer
             player.play(payload.text, language: language, accent: nil, audioURL: nil, service: nil)
         }

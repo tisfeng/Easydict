@@ -17,6 +17,49 @@ import ZipArchive
 struct PluginInstallerTests {
     // MARK: Internal
 
+    @Test(
+        "Disabling or removing a plugin revokes a running Action before its next write",
+        arguments: ["disable", "disableAll", "uninstall"]
+    )
+    func revokeDelayedAction(operation: String) async throws {
+        let env = try TestPluginEnvironment()
+        defer { env.cleanup() }
+        let manager = env.manager
+        let source = try TestPluginEnvironment.examplesRootURL().appendingPathComponent("vocabulary-action")
+        let folder = env.root.appendingPathComponent("delayed")
+        try FileManager.default.copyItem(at: source, to: folder)
+        let script = """
+        async function saveToVocabulary() {
+            await easydict.storage.set("started", true);
+            await new Promise(resolve => setTimeout(resolve, 600));
+            await easydict.storage.set("late", true);
+        }
+        """
+        try script.write(to: folder.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
+        let id = try manager.installFolder(from: folder).id
+        try manager.setEnabled(true, pluginID: id)
+        let action = Task {
+            try await PluginActionDispatcher(pluginManager: manager).execute(
+                pluginID: id, actionID: "save-word",
+                context: PluginActionContext(query: PluginTranslateQuery(text: "hello", from: "en", to: "zh-Hans"))
+            )
+        }
+        defer { action.cancel() }
+        for _ in 0 ..< 250 {
+            if try manager.storage.getRawJSON(pluginID: id, key: "started") != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(try manager.storage.getRawJSON(pluginID: id, key: "started") != nil)
+        switch operation {
+        case "disable": try manager.setEnabled(false, pluginID: id)
+        case "disableAll": try manager.setDisableAllPlugins(true)
+        default: try manager.uninstallPlugin(pluginID: id, purgeData: true)
+        }
+        await #expect(throws: CancellationError.self) { try await action.value }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(try manager.storage.getRawJSON(pluginID: id, key: "late") == nil)
+    }
+
     @Test("Installs valid .edictplugin ZIP archive and preserves existing version on failed same-ID update")
     func testArchiveInstallAndTransactionalFailedUpdate() throws {
         let env = try TestPluginEnvironment()

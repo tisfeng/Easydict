@@ -115,6 +115,10 @@ final class PluginManager: @unchecked Sendable {
                 secretStore: secretStore,
                 storage: self.storage,
                 hostCapabilities: hostCapabilities,
+                canStart: { pluginID in
+                    guard let manager = weakBox.manager else { return false }
+                    return (try? manager.canExecute(pluginID: pluginID, source: .manualQuery).get()) != nil
+                },
                 logHandler: { level, pluginID, message in
                     if let manager = weakBox.manager {
                         manager.writeRedactedLog(level: level, pluginID: pluginID, message: message)
@@ -291,6 +295,7 @@ final class PluginManager: @unchecked Sendable {
             snapshot = candidate
             return candidate.plugins[index].serviceType.rawValue
         }
+        if !enabled { runtime.cancelInvocations(pluginID: pluginID) }
         postPluginsDidChange(serviceType: serviceType)
     }
 
@@ -301,6 +306,7 @@ final class PluginManager: @unchecked Sendable {
             try registry.save(candidate)
             snapshot = candidate
         }
+        if disabled { runtime.cancelInvocations(pluginID: nil) }
         postPluginsDidChange()
     }
 
@@ -319,6 +325,7 @@ final class PluginManager: @unchecked Sendable {
             return record
         }
 
+        runtime.cancelInvocations(pluginID: pluginID)
         if !removed.isDevelopmentFolder {
             try installer.removeInstalledPackage(pluginID: pluginID)
         }
