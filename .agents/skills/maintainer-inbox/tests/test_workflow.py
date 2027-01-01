@@ -41,6 +41,47 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.object(flow, "mode", return_value="normal"):
             self.assertEqual(flow.audit(self.db)["verifyFirst"], [17])
 
+    def test_authorship_schedules_without_granting_authority(self):
+        for n, author, label in [(2, "alice", "P0"), (3, "tisfeng", "P2"), (4, "bob", inbox.OWNER_LABEL)]:
+            item = make_item(n)
+            item["author"]["login"] = author
+            item["labels"] = [{"name": label}]
+            inbox._upsert_item(self.db, item)
+            inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="verify"))
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [4, 3, 2])
+        edited = inbox.get_item(self.db, 3)
+        edited["body"] = "Edited description"
+        inbox._upsert_item(self.db, edited)
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [4, 3, 2])
+        self.assertFalse(inbox.owner_pending(self.db, inbox.get_item(self.db, 3)))
+        self.assertEqual(flow.owner_queue(self.db)["ownerLabelChanges"], [])
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_reuse_requires_local_evidence_for_the_current_candidate(self, _mode):
+        item = make_item(5, kind="pullRequest")
+        item["author"]["login"] = "tisfeng"
+        item.update(headRefOid="head", baseRefOid="base", baseRefName="dev")
+        inbox._upsert_item(self.db, item)
+        inbox.kv_put(self.db, "verifiedHead:head", dict(head="head", base="base", checks={"ui.play": "played"}))
+        item["body"] = "Updated demo"
+        inbox._upsert_item(self.db, item)
+        req = dict(op="ui-done", number=5, reason="checked playback", reuse=["ui.play"],
+                   version=inbox.discussion_version(item))
+        with self.assertRaises(ValueError):
+            flow.run(self.db, dict(req, reuse=["ui.missing"]))
+        flow.run(self.db, req)
+        self.assertEqual(flow.verification_states(self.db)[5], "reused")
+        item["baseRefOid"] = "moved"
+        inbox._upsert_item(self.db, item)
+        with self.assertRaises(ValueError):
+            flow.run(self.db, dict(req, version=inbox.discussion_version(item)))
+        for head in ["second", "third"]:
+            item["headRefOid"] = head
+            inbox._upsert_item(self.db, item, fetched=True)
+            self.assertEqual(inbox.local_verification(self.db, item)["match"], "impact_review")
+        item["author"]["login"] = "other"
+        self.assertIsNone(inbox.local_verification(self.db, item))
+
     @patch.object(flow, "mode", return_value="normal")
     def test_ui_pending_done_and_clear(self, _mode):
         self.invoke("ui-pending", reason="verify focus")

@@ -47,7 +47,7 @@
 
 1. 核实 tisfeng 明确交办或批准 bot 执行后，在 `flow direction` 的 `action:accepted` 中同时传 `source`（本人原文 URL）、当前 `version`、`intent` 和 `ownerGoal`。Issue 开发或修复至正式 PR 用 `deliver-pr`，PR 修复用 `fix`，明确同意合并用 `merge`，明确撤销用 `cancel`。咨询、普通确认、仅认可方案及他人认领不填。新意见按原文重新核对，禁止从历史 accepted 批量推断授权。
 2. 每次登记、交付、取消、同步及收尾时，读取 `flow status` 或 `owner-check` 的 `ownerLabelChanges`，按当前版本逐项 `preview`、核对后 `apply --approved` 并回读。沿用保护及异常恢复规则。手动添加 `owner priority` 只提权，移除则撤销优先级。标签和 `ownerGoals` 都不能替代开发、推送或合并授权。
-3. 每轮先处理新指令，再结合 `issueProgress`、`progress`、`verifyFirst` 和原任务绑定，优先恢复 `ownerPriority` 中可执行的任务，再处理 P0。等待期间保留目标，跳过本轮已处理或仍受阻的任务。普通时段恢复后优先复用原开发对话和工作树完成实测。不得只读新意见而漏掉已确认的任务。
+3. 每轮先处理新指令，再结合 `issueProgress`、`progress`、`verifyFirst` 和原任务绑定，按新指令、已交办目标、本人发帖的顺序优先恢复 `ownerPriority` 中可执行的任务，再处理 P0。等待期间保留目标，跳过本轮已处理或仍受阻的任务。普通时段恢复后优先复用原开发对话和工作树完成实测。不得只读新意见而漏掉已确认的任务。
 4. 一次 `finish`、静默延期、CI 或评审等待不算交付。正式 PR 经 `handoff` 核验后撤销 Issue 优先级。仅以修复为目标的 PR 交付并核验远端提交、实测和审查后执行 `flow` 的 `owner-delivered`，传 `number`、当前 `version`、`head` 和 `evidence`。合并前追加修复仍保留合并目标，最新提交须重新核对授权。明确撤销合并时先取消原目标。终态 PR 按原流程清标，关闭的 Issue 仅清除此辅助标签。
 
 ## 人工意见与协调

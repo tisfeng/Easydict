@@ -47,6 +47,8 @@ description: 查询、分类和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 本机构建调度
 
+所有任务遵守[验证范围与交接](../../../docs/agents/build-and-test.md#验证范围与交接)。分配前先看 `localVerification`、`uiStates` 和开发记录，按[验证规则](references/tasks-and-verification.md)复用并核对剩余步骤。维护者新指令与已交办任务优先，其次为维护者本人创建的 Issue 和 PR，再按产品优先级调度。作者身份只影响排序，不自动写入目标、标签或授权。
+
 Issue 与 PR 登记、延期、完成、取消或清除界面实测后，按[实测等待与进度同步](references/patrol-and-ops.md#实测等待与进度同步)当轮同步辅助标签及必要说明。仅本地授权时保留差异，不写 GitHub。
 
 所有来源和独立对话共用[构建队列](references/tasks-and-verification.md#共享构建队列)。分配任务时传递可信 dev 构建入口及目标工作树，手动任务也遵守四个并发名额上限。

@@ -827,8 +827,10 @@ def priority(db, actions):
 
 def owner_priority(db):
     # Read new instructions (including cancellations) before resuming older work.
-    return sorted((n for n, item in open_items(db) if core.owner_first(db, item)),
-                  key=lambda n: core.attention(db, core.get_item(db, n)) != "owner-review")
+    ordered = sorted((not core.new_owner_reply(db, item), core.queue_rank(db, item),
+                      item["createdAt"], n)
+                     for n, item in open_items(db) if core.owner_first(db, item))
+    return [row[-1] for row in ordered]
 
 
 def owner_queue(db):
@@ -1001,6 +1003,30 @@ def dispatch_plan(db, actions=None, missing=None):
                 longestReadySeconds=oldest[0], uiCompleted=kv_get(db, "uiCount:" + core.today(), 0))
 
 
+def verification_states(db):
+    """Join the two queues for display, never infer ownership from a PR number."""
+    path = Path.home() / "Library/Application Support/Agent-UI/debug-queue.json"
+    try:
+        tickets = json.loads(path.read_text())
+    except (OSError, ValueError):
+        tickets = []
+    states = {}
+    for number, item in open_items(db, include_protected=True):
+        pending = kv_get(db, f"uiPending:{number}")
+        result = kv_get(db, f"uiResult:{number}")
+        if pending:
+            states[number] = "blocked" if pending.get("blocker") else "pending"
+        elif result and result.get("outcome") == "verified" and (
+                core.ui_result_current(db, item) or
+                (result.get("head") and result["head"] == item.get("headRefOid")
+                 and result.get("base") == item.get("baseRefOid"))):
+            states[number] = "reused" if result.get("reuse") else "verified"
+    for ticket in reversed(tickets):
+        if ticket.get("app") == "com.izual.Easydict-debug" and ticket.get("number"):
+            states[ticket["number"]] = ticket.get("state", "queued")
+    return states
+
+
 def status(db):
     pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
     db = task_report(db)
@@ -1035,7 +1061,9 @@ def status(db):
                 prInvitations=pending_invitations, schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
-                uiResults=dict(entries(db, "uiResult:")),
+                uiResults=dict(entries(db, "uiResult:")), uiStates=verification_states(db),
+                localVerification={n: result for n, pr in open_items(db, "pullRequest")
+                                   if (result := core.local_verification(db, pr))},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=actions, webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 prDevelopment=dict(entries(db, "prDevelopment:")),
@@ -1818,6 +1846,15 @@ def run(db, req):
         ver = core.discussion_version(item)
         if op == "ui-done":
             outcome = req.get("outcome", "verified")
+            reuse = req.get("reuse")
+            if reuse is not None:
+                receipt = core.local_verification(db, item)
+                pending = kv_get(db, f"uiPending:{n}", {})
+                if (not receipt or receipt["match"] != "exact" or outcome != "verified"
+                        or pending.get("conflictTree") or not isinstance(reuse, list) or not reuse
+                        or not all(isinstance(k, str) and k.startswith("ui.") and k in receipt["checks"] for k in reuse)
+                        or not core.version_matches(item, req.get("version"))):
+                    raise ValueError("Missing matching local UI evidence")
             if outcome not in ("verified", "cancelled"):
                 raise ValueError("Expected outcome verified or cancelled")
             if outcome == "verified" and mode() != "normal":
@@ -1835,6 +1872,10 @@ def run(db, req):
                 kv_put(db, count, kv_get(db, count, 0) + 1)
                 kv_put(db, "uiStreak", (kv_get(db, "uiStreak", 0) + 1) % 4)
             result = dict(outcome=outcome, reason=reason, version=ver, at=now_iso())
+            if item["kind"] == "pullRequest":
+                result.update(head=item["headRefOid"], base=item["baseRefOid"])
+            if reuse:
+                result.update(reuse={k: receipt["checks"][k] for k in reuse})
             if req.get("attempt") == "not-reproduced":
                 if outcome != "verified" or item["kind"] != "issue" or not quality.is_bug(item):
                     raise ValueError("Expected a completed Bug reproduction attempt")
