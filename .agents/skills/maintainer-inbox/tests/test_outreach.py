@@ -9,6 +9,22 @@ import thread_reply
 
 
 class OutreachTests(unittest.TestCase):
+    def test_progress_cannot_be_resolved_or_replayed_on_another_head(self):
+        decision = dict(thread_id="T", expected_thread_fp="fp", evidence="partial fix",
+                        evidence_head="a", permalink="url", reply_body="still verifying", assessment="partial")
+        plan = dict(repo="tisfeng/Easydict", number=1, headRefOid="a", decisions=[decision])
+        thread_reply.validate_plan(plan, resolve=False)
+        with self.assertRaises(thread_reply.review.ReviewAPIError):
+            thread_reply.validate_plan(plan, resolve=True)
+        with self.assertRaises(ValueError):
+            thread_reply.validate_plan(dict(plan, headRefOid="b"), resolve=False)
+        with self.assertRaises(ValueError):
+            thread_reply.validate_plan(dict(plan, decisions=[decision, decision]), resolve=False)
+        decision["assessment"] = "fixed"
+        with self.assertRaises(ValueError):
+            thread_reply.validate_plan(plan, resolve=False)
+        thread_reply.validate_plan(plan, resolve=True)
+
     def test_owner_release_receipt_does_not_hide_followup(self):
         item = make_item(42)
         receipt = "[2.1 正式版](https://github.com/tisfeng/Easydict/releases/tag/2.1)\n" \

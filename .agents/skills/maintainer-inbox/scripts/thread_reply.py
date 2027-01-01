@@ -83,7 +83,24 @@ def reply_action(thread, decision):
     raise policy.Blocked("Review thread changed")
 
 
-def apply(db, number, head, decision):
+def validate_plan(plan, resolve):
+    if resolve:
+        review.validate_plan(plan)
+        return
+    # Progress replies never enter the shared resolver's fixed/not_applicable plan.
+    seen = set()
+    for decision in plan["decisions"]:
+        if decision.get("assessment") not in ("partial", "pending_verification", "open"):
+            raise ValueError("Expected an open thread assessment")
+        for field in ("thread_id", "expected_thread_fp", "evidence", "permalink", "reply_body", "evidence_head"):
+            if not isinstance(decision.get(field), str) or not decision[field].strip():
+                raise ValueError("Missing decision field: " + field)
+        if decision["evidence_head"] != plan["headRefOid"] or decision["thread_id"] in seen:
+            raise ValueError("Stale or duplicate progress decision")
+        seen.add(decision["thread_id"])
+
+
+def apply(db, number, head, decision, *, resolve):
     tid, body = decision["thread_id"], decision["reply_body"]
     if inbox.OWNER_MENTION.search(body):
         raise ValueError("Owner mentions require a separate decision")
@@ -104,8 +121,8 @@ def apply(db, number, head, decision):
         raise policy.Blocked("Reconcile earlier reply first")
     # GitHub can report viewerCanResolve=false for an authorized installation.
     # Check the required grant before posting, then verify the actual resolver.
-    resolver = comment_bot.resolution_token(inbox.api, inbox.ROOT)
-    if not resolver:
+    resolver = comment_bot.resolution_token(inbox.api, inbox.ROOT) if resolve else None
+    if resolve and not resolver:
         raise ValueError("Missing Bot resolution token")
     posted = None
     if action == "reply":
@@ -126,6 +143,9 @@ def apply(db, number, head, decision):
     last = comments[reply_index(comments)]
     if evaluate(current, decision) != "reuse" or (posted and last["id"] != posted):
         raise policy.Blocked("Cannot verify current reply")
+    if not resolve:
+        outreach.checkpoint(db, key, number, "verified", last["url"])
+        return dict(thread=tid, status="replied" if posted else "reused", reply=last["url"])
     outreach.checkpoint(db, key, number, "pending", last["url"])
     result = bot_graphql(resolver, """
       mutation($id:ID!) {
@@ -147,12 +167,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--allow-reply", action="store_true", required=True)
-    parser.add_argument("--allow-resolve", action="store_true", required=True)
+    parser.add_argument("--allow-resolve", action="store_true")
     args = parser.parse_args()
     plan = json.loads(args.plan.read_text())
     if plan["repo"] != inbox.REPO:
         raise SystemExit("Only for Easydict review threads")
-    review.validate_plan(plan)
+    validate_plan(plan, args.allow_resolve)
     number = inbox._parse_positive_number(plan["number"])
     for decision in plan["decisions"]:
         with outreach.locked() as db, policy.audit(db, "threads", number=number, head=plan["headRefOid"],
@@ -163,7 +183,7 @@ def main():
                 result = dict(thread=decision["thread_id"], status="deferred", reason=str(exc))
                 log.update(reason=str(exc), automationOnly=False)
             else:
-                result = apply(db, number, plan["headRefOid"], decision)
+                result = apply(db, number, plan["headRefOid"], decision, resolve=args.allow_resolve)
             log.update(result=result["status"], receipt=result.get("reply"))
             print(inbox.encode(result), flush=True)
 
