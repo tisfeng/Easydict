@@ -325,12 +325,13 @@ final class PluginJSExecutionSession: @unchecked Sendable {
 
         let requestID = request.requestID
         let proxy = hostProxy
+        // Resolving a promise does not end the current JS turn. Keep the host
+        // watchdog armed until this queue actually gets to tear down the context.
         executionQueue.async {
             self.context = nil
+            handler?(result)
             proxy?.acknowledgeRequestFinished(requestID)
         }
-
-        handler?(result)
     }
 
     private func jsonQuoted(_ string: String) -> String {

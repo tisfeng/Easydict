@@ -364,9 +364,7 @@ struct PluginRuntimeTests {
 
     // MARK: - Gate 4: Infinite-Loop Watchdog Hard Kill & Runner Recovery
 
-    @Test(
-        "Infinite loop triggers watchdog timeout, terminates stuck PluginRunner process, and recovers on a fresh process"
-    )
+    @Test("Watchdog terminates stuck JS even after an early result and recovers on a fresh process")
     func testInfiniteLoopWatchdogKillAndRecovery() async throws {
         let runtime = PluginRuntimeManager()
 
@@ -376,6 +374,7 @@ struct PluginRuntimeTests {
 
         let infiniteLoopScript = """
         async function translate(query) {
+            __pluginResolve({ text: 'early' });
             while (true) {}
         }
         """
