@@ -132,7 +132,7 @@ final class QuerySession {
         forcedServiceIDs: [String] = [],
         deferredExpansionIDs: [String] = []
     ) {
-        guard !text.trim().isEmpty, !QueryURL.isAppURL(text) else { return }
+        guard !text.trim().isEmpty, !QueryURL.isAppURLInput(text) else { return }
         let cancelledInFlightOCR = !continuingOCR && isOCRStreamingInProgress
         let resolvedAction: ActionType = (cancelledInFlightOCR && (action == .ocrQuery || action == .pasteboardOCR))
             ? .inputQuery : action
@@ -283,6 +283,7 @@ final class QuerySession {
         let mode: ResultGrowth = combined?.deliversIncrementalOCRTranslation == false ? .batch : .incremental
         let progress: (String) -> () = { [weak self] text in
             guard let self, ocrRequestToken == requestToken else { return }
+            if hasAppendPrefix, QueryURL.isAppURLInput(text) { return }
             streamed = true
             onLoading?(false)
             if hasAppendPrefix, let prefix = ocrPrefixText, !prefix.isEmpty {
@@ -511,7 +512,7 @@ extension QuerySession {
             return
         }
         let ocrText = model.inputText
-        if appendContext != nil, ocrText.trim().isEmpty {
+        if appendContext != nil, ocrText.trim().isEmpty || QueryURL.isAppURLInput(ocrText) {
             restoreIfAppending()
             return
         }

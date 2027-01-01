@@ -414,4 +414,157 @@ extension AppendModeOCRTests {
             #expect(refreshedRow.result.queryText.isEmpty)
         }
     }
+
+    @Test("Selection append rejects app URLs while preserving prior input and allowing manual web URL expansion")
+    func selectionAppendRejectsAppURLsWhileAllowingWebURL() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevAutoSelect = config.autoQuerySelectedText
+        let prevPinOnDisplay = config.pinWindowWhenDisplayed
+        let prevAutoCopy = config.autoCopySelectedText
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.autoQuerySelectedText = true
+        config.pinWindowWhenDisplayed = false
+        config.autoCopySelectedText = false
+        config.enableQueryRecords = false
+
+        let window = try #require(QueryWindowManager.shared.window(with: .fixed))
+        let controller = window.controller
+        let originalServices = controller.session.results.services
+        defer {
+            window.isPinned = false
+            window.orderOut(nil)
+            controller.cancelAutoQuery()
+            controller.session.results.install(originalServices)
+            controller.reset()
+            config.enableAppendMode = prevAppend
+            config.autoQuerySelectedText = prevAutoSelect
+            config.pinWindowWhenDisplayed = prevPinOnDisplay
+            config.autoCopySelectedText = prevAutoCopy
+            config.enableQueryRecords = prevRecords
+        }
+
+        let autoService = SessionTestTranslationService(type: .youdao, autoQuery: true)
+        let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
+        controller.session.results.install([autoService, manualService])
+        let autoRow = try #require(controller.session.results.rows.first)
+        let manualRow = try #require(controller.session.results.rows.last)
+
+        window.isPinned = true
+        controller.session.start("Hello", action: .autoSelectQuery)
+        try await waitForCondition(iterations: 3000) { autoService.recordedRequests.count == 1 }
+        #expect(autoRow.result.translatedText == "[English] Hello")
+
+        QueryWindowManager.shared.showFloating(
+            .fixed,
+            queryText: "easydict://query?text=secret",
+            autoQuery: true,
+            actionType: .autoSelectQuery
+        )
+        QueryWindowManager.shared.showFloating(
+            .fixed,
+            queryText: "easydictd://query?text=debug",
+            autoQuery: true,
+            actionType: .shortcutQuery
+        )
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(controller.session.model.inputText == "Hello")
+        #expect(autoRow.result.translatedText == "[English] Hello")
+        #expect(autoService.recordedRequests.count == 1)
+
+        QueryWindowManager.shared.showFloating(
+            .fixed,
+            queryText: "easydict://query?text=manual",
+            autoQuery: false,
+            actionType: .autoSelectQuery
+        )
+        #expect(controller.session.model.inputText == "Hello")
+        manualRow.toggle()
+        try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 1 }
+        #expect(manualService.recordedRequests[0].text == "Hello")
+
+        QueryWindowManager.shared.showFloating(
+            .fixed,
+            queryText: "https://example.com",
+            autoQuery: false,
+            actionType: .autoSelectQuery
+        )
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(controller.session.model.inputText == "Hello\nhttps://example.com")
+        #expect(autoService.recordedRequests.count == 1)
+
+        manualRow.isExpanded = true
+        manualRow.onToggle?()
+        try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 2 }
+        #expect(manualService.recordedRequests[1].text == "Hello\nhttps://example.com")
+    }
+
+    @Test("OCR append rejects app URLs and restores prior results while allowing manual web URL expansion")
+    func ocrAppendRejectsAppURLsAndRestoresPriorStateWhileAllowingWebURL() async throws {
+        try await withAppendOCRTestConfig {
+            let autoService = SessionTestTranslationService(type: .youdao, autoQuery: true)
+            let manualService = SessionTestTranslationService(type: .apple, autoQuery: false)
+            let session = QuerySession(windowType: .none, services: [autoService, manualService])
+            let autoRow = try #require(session.results.rows.first)
+            let manualRow = try #require(session.results.rows.last)
+
+            session.start("Hello", action: .inputQuery)
+            try await waitForCondition(iterations: 3000) { autoService.recordedRequests.count == 1 }
+            #expect(autoRow.result.translatedText == "[English] Hello")
+
+            var isLoading = false
+            var finished = false
+            session.onLoading = { loading in
+                isLoading = loading
+                if !loading { finished = true }
+            }
+
+            session.recognize(
+                makePlanTestImage("easydict://query?text=secret", width: 960),
+                action: .ocrQuery,
+                autoQuery: true
+            )
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText == "Hello")
+            #expect(autoRow.result.translatedText == "[English] Hello")
+            #expect(autoService.recordedRequests.count == 1)
+            #expect(manualService.recordedRequests.isEmpty)
+
+            finished = false
+            session.recognize(
+                makePlanTestImage("easydictd://query?text=debug", width: 960),
+                action: .ocrQuery,
+                autoQuery: false
+            )
+            manualRow.isExpanded = true
+            manualRow.onToggle?()
+            try await waitForCondition(iterations: 3000) {
+                finished && !isLoading && manualService.recordedRequests.count == 1
+            }
+            #expect(session.model.inputText == "Hello")
+            #expect(autoRow.result.translatedText == "[English] Hello")
+            #expect(manualService.recordedRequests[0].text == "Hello")
+            #expect(autoService.recordedRequests.count == 1)
+
+            finished = false
+            session.recognize(
+                makePlanTestImage("https://example.com", width: 720),
+                action: .ocrQuery,
+                autoQuery: false
+            )
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText.hasPrefix("Hello\n"))
+            #expect(session.model.inputText.contains("https://example.com"))
+            #expect(autoService.recordedRequests.count == 1)
+
+            manualRow.isExpanded = true
+            manualRow.onToggle?()
+            try await waitForCondition(iterations: 3000) { manualService.recordedRequests.count == 2 }
+            #expect(manualService.recordedRequests[1].text.hasPrefix("Hello\n"))
+            #expect(manualService.recordedRequests[1].text.contains("https://example.com"))
+        }
+    }
 }

@@ -126,6 +126,15 @@ final class QueryWindowManager {
         let controller = window.controller
         let shouldAutoQuery = autoQuery ?? config.autoQuerySelectedText
         let baseText = controller.session.committedInputText
+        if config.enableAppendMode, isSelection, !baseText.trim().isEmpty, QueryURL.isAppURLInput(query) {
+            if window.isPinned, window.isVisible {
+                selection.dismissIcon()
+                focus(window)
+            } else {
+                present(window, at: location, allowingGrowth: false)
+            }
+            return
+        }
         let shouldAppend = config.enableAppendMode && isSelection && !query.isEmpty && !baseText.trim().isEmpty
         let shouldSkipReset = window.isPinned
             || (shouldAppend && window.isVisible && shouldAutoQuery)

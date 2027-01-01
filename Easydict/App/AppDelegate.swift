@@ -81,6 +81,10 @@ enum QueryURL {
         return isAppScheme(String(text[..<separator.lowerBound]).removeInvisibleChar().trim())
     }
 
+    static func isAppURLInput(_ text: String) -> Bool {
+        isAppURL(text) || isAppURL(text.handlingInputText())
+    }
+
     static func text(from rawURL: String) -> String? {
         guard let separator = rawURL.range(of: "://query?text="),
               isAppScheme(String(rawURL[..<separator.lowerBound])) else { return nil }
