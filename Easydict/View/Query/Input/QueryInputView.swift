@@ -49,6 +49,9 @@ final class QueryInputView: NSView, NSTextViewDelegate {
             model.rememberSourceLanguage(language)
             selectedLanguageBlock?(language)
         }
+        self.enterObserver = Defaults.observe(.enterInsertsNewline, options: []) { [weak self] _ in
+            Task { @MainActor in self?.refreshPlaceholder() }
+        }
         self.markdownObserver = Defaults.observe(.enableMarkdownRendering, options: []) { [weak self] _ in
             Task { @MainActor in self?.refreshPreview() }
         }
@@ -93,7 +96,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var textView: QueryEditor { scroll.editor }
     var visibleTextView: NSTextView { scroll.visibleTextView }
     var audioButton: AudioButton { toolbar.audio }
-    var placeholderText: String = "" { didSet { textView.placeholder = placeholderText } }
     var clearButtonHidden = true { didSet { toolbar.clear.setFaded(clearButtonHidden) } }
 
     var heightOfQueryView: CGFloat {
@@ -116,10 +118,20 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         updateBackground()
     }
 
+    func refreshPlaceholder() {
+        if !loading.isHidden || QueryUsageStore.shared.queryCount > 100 {
+            textView.placeholder = ""
+        } else if Defaults[.enterInsertsNewline] {
+            textView.placeholder = NSLocalizedString("query.input.placeholder.enter_inserts_newline", comment: "")
+        } else {
+            textView.placeholder = NSLocalizedString("query.input.placeholder", comment: "")
+        }
+    }
+
     func startLoadingAnimation(_ active: Bool) {
         // Typing or pasting while the first OCR segment is pending supersedes the request.
-        textView.placeholder = active ? "" : placeholderText
         loading.startLoading(active)
+        refreshPlaceholder()
         if active {
             cancelAutoQuery()
             scroll.resetPreview()
@@ -177,8 +189,9 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            guard !view.hasMarkedText(),
-                  NSApp.currentEvent?.modifierFlags.contains(.shift) != true else { return false }
+            guard !view.hasMarkedText() else { return false }
+            let shiftPressed = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+            guard shiftPressed == Defaults[.enterInsertsNewline] else { return false }
             cancelAutoQuery()
             enterActionBlock?(textView.string)
         case #selector(NSResponder.cancelOperation(_:)):
@@ -215,6 +228,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     private let toolbar = QueryInputToolbar(frame: .zero)
     private let loading = LoadingDotsView(frame: .zero)
     private var pendingQuery: Task<(), Never>?
+    private var enterObserver: Defaults.Observation?
     private var markdownObserver: Defaults.Observation?
 
     private func refreshPresentation() {

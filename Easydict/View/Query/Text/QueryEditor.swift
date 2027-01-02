@@ -32,6 +32,14 @@ final class QueryEditor: QueryMenuTextView {
         enabledTextCheckingTypes = checks.rawValue
         updateParagraphStyle()
         updateColors()
+        // TextKit 2 redraws its own layers for edits, including marked text.
+        // Invalidate our placeholder when the editor becomes empty or receives its first text.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refreshPlaceholderVisibility(_:)),
+            name: NSTextStorage.didProcessEditingNotification,
+            object: textStorage
+        )
     }
 
     @available(*, unavailable)
@@ -111,6 +119,15 @@ final class QueryEditor: QueryMenuTextView {
     }
 
     // MARK: Private
+
+    @objc
+    private func refreshPlaceholderVisibility(_ notification: Notification) {
+        guard !placeholder.isEmpty, let storage = notification.object as? NSTextStorage,
+              storage.editedMask.contains(.editedCharacters) else { return }
+        if storage.length == 0 || storage.length == storage.changeInLength {
+            needsDisplay = true
+        }
+    }
 
     private func updateColors() {
         backgroundColor = queryColors.input

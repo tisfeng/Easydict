@@ -353,6 +353,7 @@ struct TranslationBehaviorSheet: View {
                     "setting.translation.select_query_text_when_window_activate",
                     isOn: $selectQueryTextWhenWindowActivate
                 )
+                Toggle("setting.translation.enter_inserts_newline", isOn: $enterInsertsNewline)
             } header: {
                 Text("setting.general.input.header")
             }
@@ -397,6 +398,7 @@ struct TranslationBehaviorSheet: View {
 
     @Default(.clearQueryWhenInputTranslate) private var clearInput
     @Default(.keepPrevResultWhenSelectTranslateTextIsEmpty) private var keepPrevResultWhenEmpty
+    @Default(.enterInsertsNewline) private var enterInsertsNewline
     @Default(.selectQueryTextWhenWindowActivate) private var selectQueryTextWhenWindowActivate
 
     @Default(.replaceNewlineWithSpace) private var replaceNewlineWithSpace

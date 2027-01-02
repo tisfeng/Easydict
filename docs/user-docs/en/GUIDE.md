@@ -24,7 +24,7 @@ Requires macOS 14 or later. Download [2.31.0](https://github.com/tisfeng/Easydic
 
 Use the default combinations in the table above and in [In-app shortcuts](#in-app-shortcuts) to
 restore a shortcut you changed. Click its shortcut field and press the default combination.
-Return to query and Shift + Return to insert a new line are built into the query input.
+By default, Return queries and Shift + Return inserts a new line.
 
 - **Settings → Translation** has **Type to Translate**, **Translate Selection**, and **Translate Clipboard Contents**.
   Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
@@ -101,7 +101,7 @@ Active when an Easydict window is focused:
 
 | Shortcut | Action |
 | --- | --- |
-| `Return` / `Shift + Return` | Query / insert newline |
+| `Return` / `Shift + Return` | Query / insert newline. Enable “Enter inserts a new line, Shift + Enter queries” under Translation → Query Behavior & Text Processing to swap them. |
 | `Command + K` / `Command + Shift + K` | Clear input / clear input and results |
 | `Command + Shift + C` / `Command + Shift + J` | Copy query / copy first result |
 | `Command + I` / `Command + S` / `Command + R` | Focus input / speak query / re-query |
