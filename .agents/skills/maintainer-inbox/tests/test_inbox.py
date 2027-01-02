@@ -300,6 +300,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertFalse(inbox.needs_quality_check(self.db, changed))
 
     def test_unreproduced_allows_dev_or_stable_test_with_core_safety_guards(self):
+        inbox.kv_put(self.db, "patrol", dict(realtime=True, numbers=[3]))
         import workflow
         item = dict(make_item(3), author=dict(login="alice", __typename="User"), labels=[{"name": "bug"}])
         self.seed(item)

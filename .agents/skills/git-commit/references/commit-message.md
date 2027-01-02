@@ -11,6 +11,12 @@
   - 双语区块的 `type`、`scope`、`!`、`BREAKING CHANGE:` 及 `References:` URL 列表与顺序须一致。
   - 仅不兼容变更使用 `!` 或区块末尾 `BREAKING CHANGE:` footer。
 
+### 标题末尾的 Issue 编号
+
+- 逐条提交判断。请求、已核实的上下文或本批 diff 明确表明该提交直接实现或修复同仓 Issue 时，自动在标题末尾追加编号。没有明确关联就省略，不猜测，也不为补编号强制搜索。仅供参考的 Issue、跨仓 Issue 和 PR 不进标题。
+- 按 `References:` 中的顺序选前两个直接关联的不同 Issue。用一个半角空格分隔标题和每个编号，如 `fix(cache): 刷新缓存 #12 #34`。编号为无前导零的正整数，双语标题须同号同序。含后缀的整行最多 80 个字符，优先精简标题措辞。
+- 所有关联 Issue（含标题中列出的及超出两个的）仍在各语言区块的 `References:` 中保留完整 URL，不使用自动关单语句。起草时核实仓库、类型和关联性，脚本只校验后缀格式、去重和双语一致性。
+
 ## 正文
 
 标题后空一行，固定按下表写前三段。复杂提交有实质设计取舍时，最后追加第四段，不为凑数重复前文。
@@ -40,7 +46,7 @@
 完整双语示例（单语仅保留英文区块及可选末尾全局 trailer）：
 
 ```text
-fix(files): 原子写入后同步失效缓存哈希
+fix(files): 原子写入后同步失效缓存哈希 #42
 
 背景：原 PR 复现了连续写入后读到旧快照的问题。写入时只更新了内容，版本号和缓存哈希仍指向旧数据。
 
@@ -51,11 +57,12 @@ fix(files): 原子写入后同步失效缓存哈希
 设计取舍：为避免读线程在写入后异步刷新完成前命中旧值，选择在锁内同步更新哈希，代价是持锁时间增加。
 
 References:
+- 旧快照问题: https://github.com/example/project/issues/42
 - 原 PR 复现分析: https://github.com/example/project/pull/123
 
 ----------------------------------------------------------------------
 
-fix(files): invalidate cached hash after atomic write
+fix(files): invalidate cached hash after atomic write #42
 
 Context: The original PR reproduced stale reads after consecutive writes.
 Writes updated the content but left the version and cached hash unchanged.
@@ -68,6 +75,7 @@ Trade-offs: Refresh the hash under the lock to prevent stale reads during an asy
 This holds the lock longer.
 
 References:
+- Stale snapshots: https://github.com/example/project/issues/42
 - Original PR reproduction analysis: https://github.com/example/project/pull/123
 
 Co-authored-by: Alice <12345678+alice@users.noreply.github.com>

@@ -17,6 +17,30 @@ ZH = "fix(agent): 强制校验提交信息\n\n背景：一。\n\n变更：二。
 
 
 class CommitMessageValidatorTests(unittest.TestCase):
+    def test_issue_suffix(self) -> None:
+        title = "fix: " + "a" * 71 + " #12"
+        validator.validate_message(title, "english", short=True)
+        with self.assertRaisesRegex(validator.ValidationError, "80"):
+            validator.validate_message(title + "3", "english", short=True)
+        validator.validate_message("fix: handle C# 12 files", "english", short=True)
+        validator.validate_message("fix(theme): use #1a73e8 for links #12", "english", short=True)
+        for subject in ("#1", "fix#1", "fix  #1", "fix #0", "fix #01", "fix (#1)",
+                        "fix #1 later", "fix #1 #1", "fix #1 #2 #3", "fix owner/repo#1"):
+            with self.subTest(subject=subject), self.assertRaisesRegex(validator.ValidationError, "Issue"):
+                validator.validate_message("fix: " + subject, "english", short=True)
+        with self.assertRaisesRegex(validator.ValidationError, "punctuation"):
+            validator.validate_message("fix: handle files. #1", "english", short=True)
+
+    def test_bilingual_issue_order(self) -> None:
+        refs = "\n\nReferences:" + "".join(f"\n- https://github.com/example/repo/issues/{n}" for n in (1, 2, 3))
+        zh = ZH.replace("提交信息", "提交信息 #1 #2") + refs
+        en = EN.replace("validation", "validation #1 #2") + refs
+        validator.validate_message(f"{zh}\n\n{SEP}\n\n{en}", "bilingual")
+        for suffix in ("", " #1", " #2 #1", " #1 #3"):
+            other = en.replace(" #1 #2", suffix)
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(validator.ValidationError, "Issue"):
+                validator.validate_message(f"{zh}\n\n{SEP}\n\n{other}", "bilingual")
+
     def test_short_requires_explicit_opt_in_and_no_body(self) -> None:
         title = "docs(readme): fix typo"
         for mode, msg in (("english", title), ("bilingual", f"docs(readme): 修复拼写错误\n\n{SEP}\n\n{title}")):

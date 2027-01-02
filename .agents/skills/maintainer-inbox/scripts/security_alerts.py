@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import inbox as core
+import nightly
 from maintenance_time import manual_trigger
 
 ROOT = f"repos/{core.REPO}"
@@ -115,9 +116,15 @@ def analysis():
             for r in latest.values()]
 
 
+def active_tasks(db, data=None):
+    if data is None:
+        data = core.kv_get(db, "securityLedger", {})
+    return {k: v for k, v in data.get("tasks", {}).items() if v["step"] != "closed"}
+
+
 def status(db):
     data = core.kv_get(db, "securityLedger", {})
-    active = {k: v for k, v in data.get("tasks", {}).items() if v["step"] != "closed"}
+    active = active_tasks(db, data)
     for task in active.values():
         if task.get("pr"):
             row = db.execute("SELECT state FROM items WHERE number=? AND kind='pullRequest'", (task["pr"],)).fetchone()
@@ -182,6 +189,8 @@ def run(db, req):
         item = core.get_item(db, task["pr"])
         if not item or item["kind"] != "pullRequest":
             raise ValueError("Sync and verify the linked PR first")
+    if not manual_trigger():
+        nightly.baseline(db, thread, "security")
     task.update(thread=thread, step=req["step"], priority=priority,
                 evidence=req["evidence"].strip()[:400], at=core.now_iso())
     core.kv_put(db, "securityLedger", ledger)

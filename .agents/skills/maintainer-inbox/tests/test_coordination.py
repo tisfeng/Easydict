@@ -59,18 +59,15 @@ class CoordinationTests(unittest.TestCase):
         pr["headRefOid"] = "next"
         inbox._upsert_item(self.db, pr, True)
         self.assertEqual(inbox.pause_reason(self.db, pr), "await-codex")
-        self.assertTrue(listener.due(self.db, time.time() + 1801))
         inbox.kv_put(self.db, "codex:2", dict(head="next", deadline=0, waiting=True))
         self.assertEqual(workflow.patrol(self.db, dict(op="begin", fullAfter=60))["codexDue"], [2])
         inbox._upsert_item(self.db, pr, True)
         self.assertEqual(inbox.codex_state(self.db, pr), "timeout")
-        self.assertFalse(listener.due(self.db, time.time()))
 
     def test_short_review_is_private_but_still_blocks_work(self):
         pr = dict(make_item(2, kind="pullRequest"), updatedAt=inbox.now_iso())
         inbox._upsert_item(self.db, pr, True)
         clock = inbox.kv_get(self.db, "codex:2")
-        self.assertTrue(listener.due(self.db, time.time() + 601))
         self.assertEqual(inbox.pause_reason(self.db, pr), "await-codex")
         action = dict(op="label", value=coord.LABEL, number=2, version=inbox.fingerprint(pr, True))
         with self.assertRaisesRegex(ValueError, "Codex review state"):
@@ -118,6 +115,8 @@ class CoordinationTests(unittest.TestCase):
         actions = {1: dict(action="merge"), 3: dict(action="await-codex")}
         self.assertEqual(workflow.priority(self.db, actions), [3, 1])
         self.assertEqual(workflow.owner_priority(self.db), [2, 3])
+        self.assertEqual(workflow.owner_queue(self.db, [3])["ownerPriority"], [3])
+        self.assertEqual(workflow.owner_queue(self.db, [])["ownerPriority"], [])
         workflow.run(self.db, dict(op="direction", action="ack", number=3, version=inbox.discussion_version(pr)))
         self.assertEqual(workflow.priority(self.db, actions), [1, 3])
         pr["reviewThreads"] = [dict(isResolved=False, comments=[dict(author=owner, url="line", updatedAt="2")])]

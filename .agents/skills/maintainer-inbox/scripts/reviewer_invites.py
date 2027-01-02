@@ -116,7 +116,6 @@ def gate(db, item, operation=None):
         return False
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state,evidence_json FROM items WHERE number=?", (n,)).fetchone()
-    commits = item.get("commits", {}).get("nodes", [])
     waiting = core.kv_get(db, f"waiting:{n}")
     ev = json.loads(held[3] or "{}")
     return (reviewable(item) and held[0] and not held[1] and held[2] == "shown"
@@ -127,7 +126,7 @@ def gate(db, item, operation=None):
             and all(isinstance(ev.get(k), str) and ev[k].strip()
                     for k in ("need", "approach", "implementation", "verification"))
             and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
-            and bool(commits) and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") == "SUCCESS")
+            and core.ci_state(item) == "SUCCESS")
 
 
 def participants(n, item, people):
@@ -232,8 +231,10 @@ def run(db, req, item):
             if not isinstance(req.get("report"), dict):
                 raise ValueError("Preview the public review report before inviting")
             report = review_report.current(item, ev, req["report"], db=db, automatic=not core.manual_trigger())
-        elif ev["risk"] == "feature":
+        elif ev["risk"] == "feature" and not core.owner_pr(item):
             question += " " + pr_review.PRODUCT + " " + ev["tradeoff"] + " " + ev["recommendation"]
+        if core.owner_pr(item) and core.OWNER_MENTION.search(question):
+            raise ValueError("Omit the owner mention from the review question")
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")

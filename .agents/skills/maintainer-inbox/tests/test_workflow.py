@@ -4,11 +4,13 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import workflow as flow
+import mail_preview
 import reviewer_invites as invites
 
 
@@ -117,16 +119,13 @@ class MaintenanceWorkflow(unittest.TestCase):
         def plan(stamp):
             return flow.ui_followup(item, pending, True, flow.datetime.fromisoformat(stamp + "+08:00"))
 
-        notice = plan("2026-12-26T02:59")["quietNotice"]
-        self.assertIn("已加入验证队列", notice)
-        self.assertNotIn("03:00", notice)
-        item["comments"].append(dict(author={"__typename": "Bot", "login": inbox.comment_bot.SLUG}, body=notice))
-        self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
-        self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
-        self.assertIn("overdueSince", plan("2026-12-26T09:00"))
-        pending["progressAt"] = "2026-12-26T03:01:00+08:00"
-        self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
-        self.assertIn("overdueSince", plan("2026-12-27T09:00"))
+        with patch.object(flow.maintenance_time, "QUIET_FILE", flow.Path("/nonexistent/ui-quiet")):
+            self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
+            self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
+            self.assertIn("overdueSince", plan("2026-12-26T09:00"))
+            pending["progressAt"] = "2026-12-26T03:01:00+08:00"
+            self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
+            self.assertIn("overdueSince", plan("2026-12-27T09:00"))
 
     def test_released_deferral_allows_a_full_window_before_reporting_delay(self):
         for kind in ("issue", "pullRequest"):
@@ -175,6 +174,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(flow.audit(self.db)["conflictReady"])
 
     def test_conflict_delivery_during_ui_defer_requires_current_revisions(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1]))
         self.item = make_item(1, kind="pullRequest")
         self.seed()
         inbox.kv_put(self.db, "branchSnapshot", dict(rows={"1": dict(
@@ -345,6 +345,38 @@ class MaintenanceWorkflow(unittest.TestCase):
                        dict(commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]})):
             self.assertEqual(flow.next_action(self.db, dict(same, **change))[0], "recheck")
 
+    def test_automatic_receipt_is_bound_to_one_dispatch_and_never_finishes_review(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[2]))
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook", CODEX_THREAD_ID="parent"):
+            flow.run(self.db, dict(op="reserve", number=2, lane="static"))
+            bind = dict(op="bind", number=2, thread="child", focus="复核 CI", anchor="#discussion_r123",
+                        context={"baseline": "private"})
+            with self.assertRaisesRegex(ValueError, "anchor"):
+                flow.run(self.db, dict(bind, temporary=True, anchor="bad](https://example.org)"))
+            sent = flow.run(self.db, bind)
+            self.assertIn("[PR #2](https://github.com/tisfeng/Easydict/pull/2#discussion_r123)", sent["message"])
+            self.assertNotIn("private", sent["message"])
+            req = dict(number=2, ticket=sent["ticket"])
+            result = dict(req, op="task-return", receipt={"report": {"need": "review"}})
+            with self.assertRaises(ValueError):
+                flow.run(self.db, result)
+            with patch.dict(os.environ, CODEX_THREAD_ID="child"):
+                self.assertEqual(flow.run(self.db, dict(req, op="task-brief"))["context"], bind["context"])
+                flow.run(self.db, result)
+                flow.run(self.db, result)
+                with self.assertRaises(ValueError):
+                    flow.run(self.db, dict(result, receipt={"other": True}))
+            inbox._upsert_item(self.db, dict(pr, headRefOid="new"))
+            read = flow.run(self.db, dict(req, op="task-read"))
+            self.assertTrue(read["changed"])
+            self.assertEqual(read["receipt"], result["receipt"])
+            self.assertIn(2, inbox.active_tasks(self.db))
+            flow.run(self.db, dict(op="cancel-reservation", number=2))
+            with self.assertRaises(ValueError):
+                flow.run(self.db, dict(req, op="task-read"))
+
     def test_local_assessment_is_not_a_merge_pass_or_a_new_decision(self):
         pr = dict(make_item(2, kind="pullRequest"), isDraft=False)
         inbox._upsert_item(self.db, pr)
@@ -357,7 +389,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         flow.run(self.db, dict(op="reserve", number=2))
         flow.run(self.db, dict(op="bind", number=2, thread="reviewer"))
         note = dict(need="case", approach="plan", alternative="option", implementation="path",
-                    verification="UI pending", next="test", scores=dict(need=4, approach=4, implementation=4, verification=None))
+                    verification="UI pending", next="test", scores=dict(need=4, approach=4.5, implementation=4, verification=None))
         req = dict(op="finish", number=2, thread="reviewer", head="abc123", base="def456",
                    version=inbox.discussion_version(pr), result="static_review", report=note)
         for delta in (dict(version="stale"), dict(stage="merge"), dict(thread="other")):
@@ -571,13 +603,14 @@ class MaintenanceWorkflow(unittest.TestCase):
 
     @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
     def test_parallel_static_reviews_and_single_foreground_slot(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1, 2, 3, 10, 11]))
         for n in range(2, 12):
             inbox._upsert_item(self.db, make_item(n, kind="pullRequest"))
         with patch.object(flow, "mode", return_value="quiet"):
             self.invoke("ui-pending", reason="verify")
             with self.assertRaisesRegex(ValueError, "unavailable"):
                 self.invoke("reserve", lane="ui")
-            for n in range(2, 10):
+            for n in range(2, 4):
                 flow.run(self.db, dict(op="reserve", number=n, lane="static"))
             with self.assertRaisesRegex(ValueError, "capacity"):
                 flow.run(self.db, dict(op="reserve", number=10, lane="static"))
@@ -585,6 +618,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 flow.run(self.db, dict(op="finish", number=2, result="pass", stage="merge"))
         with patch.object(flow, "mode", return_value="normal"):
             self.invoke("reserve", lane="ui")
+            self.db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                self.invoke("bind", thread="ui", worktree="/ui", branch="fix/ui")
+            self.db.execute("UPDATE items SET decision_state=NULL WHERE number=1")
             self.invoke("bind", thread="ui", worktree="/ui", branch="fix/ui")
             self.invoke("ui-pending", reason="different candidate")
             with self.assertRaisesRegex(ValueError, "Candidate changed"):
@@ -594,7 +631,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "capacity"):
                 flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
             flow.run(self.db, dict(op="reserve", number=11, role="development"))
-            self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=2))
+            self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=0))
             self.invoke("cancel-reservation")
             flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
 
@@ -613,6 +650,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(self.invoke("status")["dispatch"]["nextUI"], 1)
 
     def test_heavy_task_binding_and_capacity(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1, 2, 3, 4, 5]))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
         self.invoke("reserve")
@@ -630,14 +668,14 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("reserve")
         for n in (2, 3, 4):
             inbox._upsert_item(self.db, make_item(n))
-        for n in (2, 3):
-            flow.run(self.db, dict(op="reserve", number=n))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            flow.run(self.db, dict(op="reserve", number=2))
         with self.assertRaises(ValueError):
             flow.run(self.db, dict(op="reserve", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         flow.run(self.db, dict(op="reserve", number=4))
         with self.assertRaisesRegex(ValueError, "already active"):
-            flow.run(self.db, dict(op="reserve", number=2))
+            flow.run(self.db, dict(op="reserve", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.invoke("finish", result="done")
         inbox._upsert_item(self.db, make_item(5))
@@ -646,11 +684,13 @@ class MaintenanceWorkflow(unittest.TestCase):
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         flow.run(self.db, dict(op="cancel-reservation", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
-        self.assertEqual(self.invoke("status")["active"], [2, 3])
+        flow.run(self.db, dict(op="reserve", number=2))
+        self.assertEqual(flow.status(self.db)["active"], [2])
         flow.run(self.db, dict(op="bind", number=2, thread="abc", worktree="/second", branch="fix/second"))
         with self.assertRaises(ValueError):
             self.invoke("reserve")
-        flow.run(self.db, dict(op="reserve", number=4))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            flow.run(self.db, dict(op="reserve", number=4))
 
     def test_patrol_overlap_and_incomplete_scan(self):
         first = self.invoke("begin", fullAfter=100)
@@ -720,6 +760,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             review("reserve")
             review("finish", **result, result="pass", stage="manual")
             self.assertFalse(self.invoke("status")["followups"])
+            inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1]))
             with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
                 with self.assertRaisesRegex(ValueError, "No repair"):
                     self.invoke("reserve")
@@ -809,6 +850,52 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         self.assertEqual(self.invoke("status")["mailRecheck"], {1: ["manual"]})
         self.assertNotIn("processed", self.invoke("status")["mail"])
+
+    def test_preview_matches_late_translation_without_staging_or_reopening_read_mail(self):
+        url = self.item["url"] + "#issuecomment-"
+        source = dict(url=url + "10", author=dict(login="tisfeng"))
+        note = dict(url=url + "11", author=dict(login="github-actions", __typename="Bot"),
+                    body="<!-- issues-translate-action:issue-comment:10:" + "a" * 64 + " -->")
+        self.item.update(state="CLOSED", closedAt="2026-12-01T00:00:00Z", comments=[source, note])
+        msg = dict(id="late", from_='"github-actions[bot]" notifications@github.com',
+                   subject="Re: [tisfeng/Easydict] title (Issue #1)", links=[note["url"]],
+                   labels=["UNREAD"], is_read=False, email_ts="2026-12-01T00:01:00Z",
+                   message_id="<tisfeng/Easydict/issues/1/11@github.com>")
+        inbox.kv_put(self.db, "gmail:again", dict(number=1, status="read"))
+        batch = [msg, dict(msg, id="again"), dict(msg, id="mixed", links=[url+"12", note["url"]]),
+                 dict(msg, id="wrong", message_id="<tisfeng/Easydict/issues/1/12@github.com>")]
+        self.db.execute("PRAGMA query_only=ON")
+        self.assertEqual([r["status"] for r in mail_preview.preview(self.db, batch, {1: self.item})],
+                         ["candidate", "keep", "keep", "keep"])
+        source["author"]["login"] = "alice"
+        self.assertEqual(next(mail_preview.preview(self.db, [msg], {1: self.item}))["status"], "keep")
+
+    def test_new_activity_rechecks_only_pending_decisions_and_never_explicit_keeps(self):
+        for mid in ("pending", "protected"):
+            inbox.kv_put(self.db, "gmail:" + mid, dict(number=1, status="manual", at="2026-12-01T00:00:00Z"))
+            inbox.kv_put(self.db, "mailSeen" + inbox.digest(mid), True)
+        self.invoke("mail", ids=["protected"], status="keep", reason="explicit request")
+        self.assertEqual(self.invoke("status")["mailRecheck"], {1: ["pending"]})
+        with self.assertRaises(ValueError):
+            self.invoke("mail", ids=["protected"], status="processed", reason="closed")
+        self.invoke("mail", ids=["pending"], status="processed", reason="answered")
+        self.invoke("mail", ids=["pending"], status="keep", reason="explicit request before retry")
+        self.assertEqual(self.invoke("status")["mail"], {})
+
+    def test_closed_unmerged_pr_separates_submission_from_new_feedback(self):
+        pr = make_item(1, kind="pullRequest", state="CLOSED")
+        pr.update(mergedAt=None)
+        version = inbox.discussion_version(pr)
+        pr.update(closedAt="2026-12-02T00:00:00Z")
+        self.assertEqual(inbox.discussion_version(pr), version)
+        original = dict(id="post", from_="Alice notifications@github.com", is_read=False,
+                        subject="[tisfeng/Easydict] test (PR #1)", labels=["UNREAD"], links=[pr["url"]],
+                        message_id="<tisfeng/Easydict/pull/1@github.com>", email_ts="2026-12-01T00:00:00Z")
+        reply = dict(original, id="reply", subject="Re: " + original["subject"],
+                     email_ts="2026-12-03T00:00:00Z", message_id="<tisfeng/Easydict/pull/1/c2@github.com>")
+        rows = list(mail_preview.preview(self.db, [original, reply], {1: pr}))
+        self.assertEqual([r["status"] for r in rows], ["candidate", "keep"])
+        self.assertEqual(rows[1]["reason"], "结帖后收到的消息")
 
     def test_handled_mail_is_scoped_to_reviewed_activity_and_survives_failed_marking(self):
         inbox.kv_put(self.db, "mailThrough", 1234)
@@ -995,10 +1082,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unresolved"):
                     self.invoke("gate")
                 inbox.kv_put(self.db, key, {})
-            with patch.object(flow.merge_issues, "before", side_effect=ValueError("Closure blocked")):
+            with patch("merge_issues.before", side_effect=ValueError("Closure blocked")):
                 with self.assertRaisesRegex(ValueError, "Closure blocked"):
                     self.invoke("gate")
-            with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
+            with patch("merge_issues.before", return_value={"head": "abc123"}) as check:
                 self.assertEqual(self.invoke("gate")["head"], "abc123")
                 check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None, integration=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, headRefOid="new-head")])):
@@ -1222,8 +1309,8 @@ class MaintenancePolicy(unittest.TestCase):
 
     def test_shanghai_boundaries(self):
         from datetime import datetime
-        from maintenance_time import mode
-        for day, end in ((18, 19), (19, 9), (20, 9)):
+        from maintenance_time import scheduled_mode as mode
+        for day, end in ((18, 9), (19, 9), (20, 9)):
             with self.subTest(day=day):
                 self.assertEqual(mode(datetime(2026, 12, day, 2, 59)), "quiet")
                 self.assertEqual(mode(datetime(2026, 12, day, 3)), "normal")
@@ -1298,6 +1385,7 @@ class MaintenancePolicy(unittest.TestCase):
 
     @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
     def test_ci_pass_requires_public_outcome_before_automatic_merge(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[103]))
         pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False,
                   commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)

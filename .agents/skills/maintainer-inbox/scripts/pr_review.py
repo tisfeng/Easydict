@@ -14,12 +14,16 @@ def filled(obj, *keys):
     return all(isinstance(obj.get(k), str) and obj[k].strip() for k in keys)
 
 
+def valid_score(value):
+    return type(value) in (int, float) and 1 <= value <= 5 and (value * 2) % 1 == 0
+
+
 def assess(ev):
     """No score, even perfect, is a write permit."""
     scores = ev.get("scores")
     risk = ev.get("risk")
     if (not isinstance(scores, dict) or set(scores) != set(WEIGHTS)
-            or any(type(v) is not int or not 1 <= v <= 5 for v in scores.values())
+            or not all(map(valid_score, scores.values()))
             or not filled(ev, *WEIGHTS, "alternative", "risk", "reason")
             or not isinstance(ev.get("blockers"), list)):
         return dict(route="complete_report")

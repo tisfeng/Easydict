@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unittest
 from datetime import datetime, timezone
@@ -5,7 +6,6 @@ from datetime import datetime, timezone
 from test_inbox import inbox, make_item
 import pr_admission as gate
 import workflow
-import webhook_listener
 
 
 class AdmissionTests(unittest.TestCase):
@@ -36,13 +36,13 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
         self.assertIsNone(inbox.kv_get(db, "patrol"))
         inbox.kv_put(db, "webhook", None)
-        self.assertTrue(webhook_listener.due(db, 0))
+        self.assertTrue(inbox.kv_get(db, "prInvitationPending"))
         retry = workflow.patrol(db, dict(op="begin"))
         self.assertEqual(retry["prInvitations"], [2])
         inbox.kv_put(db, "prCommand:IC_1", "receipt")
         end = workflow.patrol(db, dict(op="end", id=retry["id"], completed=True))
         self.assertEqual(end["prInvitations"], [])
-        self.assertFalse(webhook_listener.due(db, 0))
+        self.assertFalse(inbox.kv_get(db, "prInvitationPending"))
 
     def test_legacy_invitation_requires_refresh_not_authorization(self):
         comment = dict(self.command, body="> Example\n/invite @alice")
@@ -70,6 +70,21 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(gate.invitations(self.db), [2])
         inbox._upsert_item(self.db, dict(self.issue, labels=[dict(name="no bot")]))
         self.assertEqual(gate.invitations(self.db), [])
+
+    def test_realtime_invitation_refresh_preserves_other_posts(self):
+        previous = os.environ.get("EASYDICT_MAINTENANCE_TRIGGER")
+        self.addCleanup(os.environ.pop if previous is None else os.environ.__setitem__,
+                        "EASYDICT_MAINTENANCE_TRIGGER", previous)
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        inbox.kv_put(self.db, "prDiscovery", self.policy)
+        inbox.kv_put(self.db, "prInvitationPending", [7])
+        inbox.kv_put(self.db, "patrol", dict(realtime=True, numbers=[2]))
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.refresh_invitations(self.db), [2])
+        self.assertEqual(inbox.kv_get(self.db, "prInvitationPending"), [2, 7])
+        inbox.kv_put(self.db, "prCommand:IC_1", "receipt")
+        self.assertEqual(gate.refresh_invitations(self.db), [])
+        self.assertEqual(inbox.kv_get(self.db, "prInvitationPending"), [7])
 
     def test_commands_allow_edited_human_comment_and_reject_quotes_or_bots(self):
         def parse(body, **values):

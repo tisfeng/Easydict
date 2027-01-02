@@ -80,6 +80,7 @@ class ManualReviewTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, self.pr), "no_bot")
 
     def test_manual_local_conflict_keeps_automation_and_publication_protected(self):
+        inbox.kv_put(self.db, "patrol", dict(realtime=True, numbers=[1]))
         self.pr.update(labels=[dict(name=coord.MANUAL)])
         self.sync()
         key = "EASYDICT_MAINTENANCE_TRIGGER"

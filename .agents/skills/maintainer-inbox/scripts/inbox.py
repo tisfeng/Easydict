@@ -5,7 +5,7 @@ import argparse
 from contextlib import ExitStack
 from functools import wraps
 import policy
-from maintenance_time import manual_trigger
+from maintenance_time import manual_trigger, quiet_command
 import comment_bot
 import issue_quality as quality
 import coordination as coord
@@ -41,7 +41,7 @@ FIELDS = {
 COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
 ISSUE_SEL = "stateReason closedAt"
 CI_SEL = "commits(last:1){totalCount nodes{commit{statusCheckRollup{state}}}}"
-PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
+PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt closedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 AWAITING_PR = "awaiting PR"
 ISSUE = STATES | {AWAITING_PR, "need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
@@ -224,8 +224,10 @@ SELECTION = {kind: " ".join([COMMON, PR_SEL if kind == "pullRequest" else ISSUE_
                              *(connection(field, kind=kind) for field in fields)]) for kind, fields in ITEM_FIELDS.items()}
 
 
-def _hydrate_item(item, kind):
+def _hydrate_item(item, kind, *, routing=False):
     for field in ITEM_FIELDS[kind]:
+        if routing and field in ("files", "closingIssuesReferences"):
+            continue
         part = item[field]
         values = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
@@ -273,10 +275,15 @@ def fetch(kind, number=None):
     yield _hydrate_item(node, kind)
 
 
-def fetch_many(numbers):
+def fetch_many(numbers, *, routing=False):
     """Only an explicit NOT_FOUND for the requested alias confirms deletion."""
     ordered = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
     issue_sel, pr_sel = SELECTION["issue"], SELECTION["pullRequest"]
+    if routing:
+        owners = " assignees(first:100){nodes{login}}"
+        issue_sel += owners
+        pr_sel = " ".join([COMMON, PR_SEL, *(connection(f, kind="pullRequest") for f in ("labels", "comments", "reviews", "reviewThreads"))])
+        pr_sel += owners + " reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}"
     found, not_found = {}, set()
     batch_size = 4  # Each alias includes review threads and their nested comments.
     for start in range(0, len(ordered), batch_size):
@@ -301,7 +308,7 @@ def fetch_many(numbers):
                     continue
                 raise ApiError(f"Empty node returned for #{num}")
             kind = "pullRequest" if node.pop("__typename", None) == "PullRequest" else "issue"
-            found[num] = _hydrate_item(node, kind)
+            found[num] = _hydrate_item(node, kind, routing=routing)
     return found, not_found
 
 # MARK: - Text, Fingerprinting & Normalized SQLite Storage
@@ -309,6 +316,11 @@ def _is_noise_bot_comment(comment):
     return (coord.bot(comment, "issues-translate-bot", "github-actions")
             and (comment.get("body") or "").startswith((
                 "<!-- issues-translate-action:", " \n> Bot automatically translated this content.")))
+
+
+def ci_state(pr):
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    return (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
 
 
 def pr_signal(pr):
@@ -340,8 +352,7 @@ def review_input(pr):
                 and not _is_noise_bot_comment(c)
                 and (c.get("author") or {}).get("login") not in ("easydict-bot", "easydict-bot[bot]")]
 
-    nodes = (pr.get("commits") or {}).get("nodes") or []
-    ci = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+    ci = ci_state(pr)
     threads = [[t.get("id"), t["isResolved"], notes(t.get("comments", []))] for t in pr["reviewThreads"]]
     return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("baseRefName"), pr.get("isDraft"),
                    pr.get("title"), pr["body"], pr.get("reviewDecision"), ci, coord.codex_summary(pr),
@@ -350,6 +361,9 @@ def review_input(pr):
 
 def fingerprint(item, strict=False):
     data = dict(item)
+    # PR closure time is mail evidence only. Keep existing review and task versions stable.
+    if item.get("kind") == "pullRequest":
+        data.pop("closedAt", None)
     # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
     if "comments" in data:
         data["comments"] = [{k: v for k, v in c.items() if k not in ("createdAt", "bodyHTML")} for c in data["comments"]]
@@ -501,6 +515,31 @@ def kv_get(db, key, default=None):
     row = db.execute("SELECT value FROM kv WHERE key=?", (str(key),)).fetchone()
     return json.loads(row[0]) if row else default
 
+def handled_complete(handled, expected):
+    """Require every expected number once, ignoring order and rejecting non-integers or duplicates."""
+    if not isinstance(handled, list) or not all(type(n) is int for n in handled):
+        return False
+    return len(handled) == len(expected) and set(handled) == set(expected)
+
+
+def realtime_scope(db):
+    if policy.trigger() in ("webhook", "auto"):
+        patrol = kv_get(db, "patrol") or {}
+        if patrol.get("realtime"):
+            return patrol["numbers"]
+
+
+def numbered(db, prefix, scope=None):
+    """Point reads for a realtime batch. Only a full pass enumerates the prefix."""
+    if scope is not None:
+        for n in scope:
+            if (value := kv_get(db, f"{prefix}:{n}")) is not None:
+                yield n, value
+        return
+    for key, raw in db.execute("SELECT key,value FROM kv WHERE key GLOB ? ORDER BY key", (prefix + ":*",)):
+        yield int(key.split(":")[1]), json.loads(raw)
+
+
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
@@ -525,6 +564,14 @@ def development_active(record):
 def current_task(db, number):
     dev = kv_get(db, f"prDevelopment:{number}", {})
     return dev if development_active(dev) else kv_get(db, f"task:{number}", {})
+
+
+def post_link(number, kind, anchor=""):
+    if anchor and not re.fullmatch(r"(?:issuecomment-|discussion_r|pullrequestreview-)[0-9]+", anchor):
+        raise ValueError("Expected a GitHub comment or review anchor")
+    path = "pull" if kind == "PR" else "issues"
+    suffix = "#" + anchor if anchor else ""
+    return f"[{kind + ' ' if kind else ''}#{int(number)}](https://github.com/{REPO}/{path}/{int(number)}{suffix})"
 
 
 def get_item(db, number):
@@ -785,9 +832,11 @@ def assignment_blocked(db, item, active):
             or (item["kind"] == "pullRequest" and config and not admitted(db, item, config)))
 
 
-def verification_candidates(db, *, include_blocked=False, number=None):
+def verification_candidates(db, *, include_blocked=False, number=None, binding=False):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
+    if binding:
+        active.discard(number)
     ready = []
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
@@ -819,6 +868,28 @@ def verification_candidates(db, *, include_blocked=False, number=None):
             group = tier if tier < 2 else 2 if priority <= "P1" else 3 if final_check else 4
             ready.append((group, priority if group == 2 else "", pending.get("since") or "", n))
     yield from (row[-1] for row in sorted(ready))
+
+
+def ui_queue(db, now, *, continuation=False):
+    """Use the same owner priority and oldest-wait rotation for both dispatch paths."""
+    cooldown = kv_get(db, "uiResumeAfter", {}) if continuation else {}
+    ready, oldest = [], (0, None)
+    for n in verification_candidates(db):
+        pending = kv_get(db, f"uiPending:{n}")
+        if cooldown.get(str(n), 0) > now:
+            continue
+        ready.append(n)
+        try:
+            age = int(now - datetime.fromisoformat(pending.get("since")).timestamp())
+        except (ValueError, TypeError):
+            continue
+        if age > 0:
+            oldest = max(oldest, (age, n))
+    if (oldest[0] >= 86400 and kv_get(db, "uiStreak", 0) >= 3
+            and not owner_first(db, get_item(db, ready[0]))):
+        ready.remove(oldest[1])
+        ready.insert(0, oldest[1])
+    return ready, oldest[0]
 
 
 def ui_labeled(item):
@@ -1137,7 +1208,7 @@ def _upsert_item(db, item, fetched=False):
         import branch_sync
         if old and old.get("headRefOid") != item["headRefOid"] and (record := local_verification(db, old)):
             kv_put(db, f"priorVerification:{number}", record["head"])
-        if (branch_sync.ci(item) == "SUCCESS"
+        if (ci_state(item) == "SUCCESS"
                 and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
             db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
             task = kv_get(db, f"task:{number}") or {}
@@ -1242,7 +1313,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery") or "nightIds" in patrol):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
@@ -1421,7 +1492,8 @@ def mail_events(db, messages):
                 rec = dict(number=num, status="new", received=now_iso())
                 if (re.fullmatch(r'["]?github-actions\[bot\]["]?\s+<?notifications@github\.com>?', sender, re.I)
                         and (re.match(r"^github-actions\[bot\] (?:left a comment|commented) "
-                                     + re.escape(f"({REPO}#{num})") + r"\s+Bot automatically translated this content\.",
+                                     + re.escape(f"({REPO}#{num})")
+                                     + r"\s+(?:Bot automatically translated this content\.|🌐\s*(?:Automatically translated|此.+?已自动翻译))",
                                      msg.get("snippet") or "")
                              or (msg.get("snippet") or "").startswith("@github-actions[bot] commented on this pull request."))):
                     rec["candidate"] = "translation"
@@ -1811,11 +1883,17 @@ def _prior_close_comment(db, action):
 OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
 
 
+def owner_pr(item):
+    return item["kind"] == "pullRequest" and (item.get("author") or {}).get("login", "").casefold() == "tisfeng"
+
+
 def _check_owner_notice(db, item, action):
     """Lightweight dedup: prevent repeating @tisfeng on the same day or same discussion version."""
     text = coord.without_intro(action.get("comment") or action.get("value") or "")
     if not OWNER_MENTION.search(text):
         return
+    if owner_pr(item) and not manual_trigger():
+        raise ValueError("Omit the owner mention on the owner's own PR")
     number = item["number"]
     current_day = today()
     current_ver = discussion_version(item)
@@ -2201,6 +2279,9 @@ def _show_item(db, number):
 
 def run(db, args):
     cmd = args.command
+    if realtime_scope(db) is not None:
+        if cmd.startswith("mail-") or (cmd == "sync" and not args.numbers):
+            raise ValueError("Global sync belongs to the nightly batch")
     if policy.trigger() == "daily" and cmd not in ("flow", "list", "search", "show", "mail-status", "mail-window"):
         raise ValueError("Report only")
     if cmd == "verification":
@@ -2299,6 +2380,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", help="Deprecated, ignored. Use EASYDICT_MAINTENANCE_TRIGGER.")
     cmds = parser.add_subparsers(dest="command", required=True)
+    quiet = cmds.add_parser("quiet", help="Use weekend UI hours (03:00–09:00 Shanghai) or restore the schedule")
+    quiet.add_argument("action", nargs="?", default="status", choices=("status", "today", "until", "on", "off"))
+    quiet.add_argument("through", nargs="?", metavar="YYYY-MM-DD", help="Last day for quiet until, inclusive")
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     verify = cmds.add_parser("verification", help="Capture or hand off local validation before submitting a PR")
@@ -2324,6 +2408,12 @@ def main():
     cmds.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
     args = parser.parse_args()
     os.umask(0o077)
+    if args.command == "quiet":
+        try:
+            print(json.dumps(quiet_command(args.action, args.through)))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
     ROOT.mkdir(parents=True, exist_ok=True)
     db_path = ROOT / "inbox.sqlite3"
     read_only = args.command in ("history", "search", "list", "show", "mail-status", "mail-window")

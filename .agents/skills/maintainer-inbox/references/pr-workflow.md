@@ -4,7 +4,7 @@
 
 ## 1. PR 准入（邀请制）
 
-当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在对普通 PR 分类前先运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
+当仓库 Actions 变量 `PR_INVITATIONS` 设为 `invite-only` 时，自动维护在对普通 PR 分类前先读取 process-event 的 admission，变化后按需运行 `flow` `{"op":"pr-admission","id":"本轮 id"}`：
 
 - **放行渠道**：写权限账号、`allow` 白名单用户 ID、开放 Issue 上仓库所有者直接添加的 `PR invited` 标签，或有写权限的维护者指令。邀请绑定 Issue 与数字用户 ID，有效 30 天。
 - **邀请指令**：在 Issue 评论中单独一行写 `/invite`（原帖作者）或 `/invite @login`（指定用户），前后可有说明。引用、代码块和行内代码中的示例不生效。每条评论只写一条指令。说明中再次提及 `/invite` 时请用反引号包住示例，普通文本或链接里重复出现该字符串会拒绝邀请。引用后请空一行，再写邀请，避免被 Markdown 解析为引用续行。Issue 的 `/revoke`、`/revoke @login` 和 PR 的 `/accept` 仍须独占整条评论。
@@ -93,10 +93,10 @@
 - 例如仅在截图期间改变本进程光标行为、不可用时沿用原逻辑、结束后恢复的调用可以接受。另行评估刷新开销和焦点影响。绕过用户授权、暴露隐私、破坏数据或留下系统级副作用的行为仍按安全与权限规则处理。新功能的产品批准要求不变。
 
 - 版本与范围写 `number/version/head/base/independent_review/risk/reason`、实际文件和关联贡献 `credits/members`。四段各写一句可核实理由，`need` 说明受益者与问题价值，`approach` 解释根因、边界和取舍，`alternative` 比较更简单方案，`implementation` 说明代码质量、失败与退出路径、维护成本，`verification` 概括实测和回归。Bug 必填 `before/after`。recheck 先看 compare 的四个版本；相同版本只复核新增反馈、线程和 CI，版本不同交给上方脚本，不直接重新分配整个任务。
-- `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。5 有充分直接证据且做法优秀，4 满足要求仅有可接受取舍，3 有明确改进项，2 方向或实现有实质缺陷，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，3 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
+- `scores` 用上述四段同名字段，依次权重 20%、30%、30%、20%。按 0.5 分递增，逐项结合证据说明扣分原因。5 证据充分且做法优秀，4.5 仅有轻微改进空间，4 满足要求且取舍可接受，3.5 基本合理但仍有必须解决的问题，3 有明显不足，2.5 需要较大调整，2 方向或实现有实质缺陷，1.5 仅有局部价值，1 需求不成立或关键行为失败。任一项 ≤2 复议方向，最低分大于 2 且低于 4 先改进，四项均 ≥4 且加权 ≥4 才能推进。分数不授权关闭或覆盖硬阻塞。
 - `blockers` 列出阻塞发现、优先级、路径、影响与修复建议，无则空数组。必验 `scenarios` 逐项记 input、expected、actual、status，全部 pass。`gaps` 只记录有依据且明确获准豁免的必要项。保留 CI、线程、证据链接。用 `decide` 写下一步、负责人、唤醒条件。只读试跑不写账、不评论、不占任务。
 - `flow status` 的 assessments 返回分数、分流和信号是否匹配，实际动作看 progress。公开评审按下方统一表格生成，不把评分当作合并授权。
-- 尚无有效批准、无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由，A 接受 / B 简化 / C 暂缓）。邀审会附产品问题。无人可邀时单独发布报告并 @tisfeng，不重复分配任务。
+- 尚无有效批准、无阻塞且通过独立验证与 CI 的 `complex-fix`、`feature` 当轮 finish manual、decide shown 并按上方邀审。新功能另填可公开的 `tradeoff`（受益用户、定位、默认行为、设置与维护代价、简化办法）、`recommendation`（推荐及理由）。外部 PR 邀审可附产品问题。无人可邀时单独发布报告，不重复分配任务。
 - 收到决定时先读完整上下文与后续意见。除下述执行指令外，仅非作者、有写权限真人的当前提交 APPROVED，或明确指向完整 head 的同帖同意评论可作自动凭证。记录 `approval` 的 url、head、updatedAt、quote 原文和 basis 判断依据。条件逐条核实，含糊、撤回、变更、未满足或仅同意方向不能算通过。直接手动授权走手动路径。不得自动清除人工限制。
 - **tisfeng 在 GitHub 正式批准当前 head** 即默认同意产品方案和实现，含空正文或仅写 LGTM。保留评审全文（空正文可省 quote），核实无未满足条件或后续反对后，`product` 和 `implementation` 默认均为 true。不再邀审、追问或等待产品决定。即使还在等 CI 或 Codex，也先记录决定，按新版本更新 evidence、decide 并撤销已解决的产品待办，保留其他阻塞。已开 GitHub 自动合并时跟踪实际结果，不重复发起合并。
 - **维护者明确交办合并**：即使 tisfeng 是作者，仍可在同帖用「同意，做最后检查，没问题就合并。」「检查通过后合并」「可以合并」等明确指令交办。先核实发言时的实际 head，若期间有作者修改，不得将旧评论绑定到新补丁。按 direction 登记 ownerGoal=merge、orderHead 和 orderBase（均为发言时的完整 SHA，旧记录核实后补录）。approval 附 orderHead（原 head）、head（当前）、url、updatedAt、quote（完整原文）、basis、conditionsMet=true、impact（条件与基线增量验证）。自动复用限已验证的纯同步，后续异议、修改、撤回、条件变化均重评。普通确认不授权，标签不授权。保留独立审查、全部必要验证和真实人工限制。核清旧误判后用 decide 更新，不要求维护者再次点合并。
@@ -115,14 +115,19 @@
 自动维护同步后、每次正式评审后和结束前检查 `flow status` 的 `progress.*.reviewOutcome`，同时处理已有人工等待的漏报。遵守禁言、人工接管、暂停、只读与同日提醒去重。仅本地初评不发布。当前 head、base、讨论或 CI 有变化先增量复核。用 easydict-bot 在 PR 发布并回读，不能仅记 private。写入受阻时保留待办和重试条件，结果未知先对账。
 
 - `publish_and_check_merge`：说明通过、实际风险和仍待核实的条件。历史人工等待逐条核查来源，若仅因误认为本轮一律禁止合并，核实无其他阻塞后更新 decide，解除该项误记，按第 5 节当轮推进。不得自动撤销真实人工限制。
-- `publish_and_request_owner`：写明取舍、推荐及待决定的问题，由模板 @tisfeng。可随首次邀审发布，邀审不可用或需先结束 CI 跟进时单发报告。收到有效批准后更新公开结论。
+- `publish_and_request_owner`：写明取舍、推荐及待决定的问题，仅外部 PR 由模板 @tisfeng。维护者自己的 PR 仍等待有效授权。可随首次邀审发布，邀审不可用或需先结束 CI 跟进时单发报告。收到有效批准后更新公开结论。
 - `publish_status`：说明未通过或待验证项、责任人和下一步。状态变化时补充新结论，同一 head 同一结论复用。已证明的纯同步沿用通过报告，不重复发表格或催促。检查失败、线程未解决或其他门禁阻塞时说明具体原因及恢复条件，保留跟进，不得宣称已经合并。
 - `recheck`：报告与独立评审不符，先核实并纠正记录，禁止提前发布通过结论。
 
-1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要}`，只输出 Markdown。分数和权重沿用评审记录，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
+1. 在可信技能目录用 `python3 -B scripts/review_report.py` 从 stdin 读取 `{"evidence":完整评审记录,"public":公开摘要,"author":作者登录名}`，只输出 Markdown。分数和权重沿用评审记录，加权结果最多显示两位小数，省略末尾零，禁止手填综合分。公开摘要单独撰写，不复制内部日志、路径、凭据或未核实的推测。
 2. `public` 传四项短评 need、approach、implementation、verification，非空 checks 数组及 conclusion（结论、下一步，复审时说明旧问题解决情况）。每项检查写 name、status、detail。pass ✅ 通过、fail ❌ 失败、risk ⚠️ 需决策、pending ⏳ 必验待办、optional ⚪ 非阻塞缺口。只列实际相关项，超过五项自动折叠。维度无证据用 null，显示 —，不得当作通过。低分或阻塞必填 fix，说明位置、影响和建议。
-3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail，再传 recommendation 说明推荐选项和理由。技术通过仍显示待维护者批准，已有决定时改为说明处理结果。
-4. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已有报告时用普通评论流程补充变化的结论，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
+3. 新功能补 product，按「用户价值」「产品定位」「交互复杂度」「维护成本」四个键各传 status、detail。待决摘要统一写推荐意见，不再罗列 A/B/C。维护者自己的 PR 用自然语言写建议和理由，结合正文和后续意见评估已有决定，省略选项和批准请求，报告、邀审、复审及提醒均不 @ 本人。作者身份不授予合并权限。
+   - 技术结论与当前状态分开写。仅缺授权时技术评审可通过。明确存在会改变方案的产品分歧时，在 product.dispute 写明分歧、影响及建议，等待产品决策。可接受的代价只在相关行说明。收到有效决定后移除 dispute，有新异议先复核批准有效性。
+4. 新功能或复杂修复仅在技术通过、必验与 CI 通过、无开放阻塞且尚缺有效批准时，提供 `public.decision`。摘要放在最前，详细评分、验证与产品评估折叠。产品分歧优先写清争议。已有批准或可自动合并时简述结果和下一步。需要修改时先写 fix，待验证时先用 conclusion 说明缺项。
+   - `overview` 一两句讲用户原来遇到什么、现在怎么用。接着用 `checked` 概括检查结果、实测和重要缺口，分数与技术结论由模板生成。
+   - `points` 只列影响决断的事项，每项用 `name`、`impact`、`recommendation` 写选择、具体影响与建议。已明确的取舍说明影响即可，无额外事项传空数组，不凑数。非阻塞建议单列到可选的 `suggestion`。
+   - `advice` 三选一，`merge` 建议合并、`adjust` 建议调整后合并、`defer` 建议暂缓合并。`reason` 说明理由及其他选择的代价。后两者和产品分歧必须有对应事项。推荐不构成授权。
+5. 核对预览与当前 head/base、原始验证、公开权限。常规 PR 的 `preview` 传 op=comment、purpose、number、version 和 report（仅 public 对象，替代 value）。首次邀审给 `flow invite` 同传 report 和简短 question，维护者提及由脚本生成。优先在邀审中附表，已有报告时用普通评论流程补充变化的结论，提醒、补邀及普通状态通知不重复附表。更新旧评论需明确授权，保留原链接与 Bot 标记，再次确认。
 
 ## 5. 自动合并
 

@@ -47,6 +47,7 @@ class Header:
     has_breaking_footer: bool = False
     subject: str = field(default="", compare=False)
     section_count: int = field(default=0, compare=False)
+    issues: tuple[str, ...] = ()
 
 
 def normalize_message(text: str) -> str:
@@ -122,6 +123,20 @@ def validate_body(body: list[str], name: str, labels: tuple[str, ...], short: bo
                 raise ValidationError(f"{name}: unexpected label on a continuation line: {line[:30]!r}")
 
 
+def split_issue_suffix(subject: str, name: str) -> tuple[str, tuple[str, ...]]:
+    """Reserve numeric hash references for the suffix, leaving names like C# intact."""
+    suffix = re.search(r"(?: #[1-9][0-9]*){1,2}$", subject)
+    title = subject[:suffix.start()] if suffix else subject
+    issues = tuple(suffix.group().split()) if suffix else ()
+    # Mixed hexadecimal colors are unambiguous. Pure digits remain reserved for Issues.
+    plain = re.sub(r"(?<!\w)#(?![0-9]+\b)(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b", "color", title, flags=re.I)
+    if not title or title[-1].isspace() or re.search(r"[#＃]\d|(?<!\S)#(?:$|\s*[-+]?\d)", plain):
+        raise ValidationError(f"{name}: expected a subject followed by at most two Issue numbers like ' #12 #34'")
+    if len(set(issues)) != len(issues):
+        raise ValidationError(f"{name}: duplicate Issue number")
+    return title, issues
+
+
 def validate_block(block: str, name: str, labels: tuple[str, ...], short: bool) -> Header:
     paragraphs = [p for p in re.split(r"\n[ \t]*\n+", block) if p]
     if not paragraphs:
@@ -132,7 +147,7 @@ def validate_block(block: str, name: str, labels: tuple[str, ...], short: bool) 
     m = HEADER_RE.fullmatch(subject_line)
     if m is None or m.group("type") not in ALLOWED_TYPES:
         raise ValidationError(f"{name}: subject must use allowed Angular 'type(scope): subject' syntax")
-    subject = m.group("subject")
+    subject, issues = split_issue_suffix(m.group("subject"), name)
     if subject.endswith((".", "。", "!", "！", "?", "？", ";", "；")):
         raise ValidationError(f"{name}: subject must not end with sentence punctuation")
 
@@ -148,7 +163,8 @@ def validate_block(block: str, name: str, labels: tuple[str, ...], short: bool) 
 
     body = content[:-1] if has_breaking_footer else content
     validate_body(body, name, labels, short)
-    return Header(m.group("type"), m.group("scope"), m.group("breaking") == "!", has_breaking_footer, subject, len(body))
+    return Header(m.group("type"), m.group("scope"), m.group("breaking") == "!",
+                  has_breaking_footer, subject, len(body), issues)
 
 
 def validate_message(message: str, mode: str, *, short: bool = False) -> None:
@@ -183,7 +199,7 @@ def validate_message(message: str, mode: str, *, short: bool = False) -> None:
     eng_hdr = validate_block(eng_body, "English block", ENGLISH_LABELS, short)
 
     if local_hdr != eng_hdr:
-        raise ValidationError("language blocks must use matching type, scope, breaking marker, and BREAKING CHANGE footer")
+        raise ValidationError("language blocks must match in type, scope, breaking marker, BREAKING CHANGE footer and Issue numbers in order")
     if local_hdr.section_count != eng_hdr.section_count:
         raise ValidationError("language blocks must have matching section counts")
     if local_hdr.subject == eng_hdr.subject:

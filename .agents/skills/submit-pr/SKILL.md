@@ -18,6 +18,7 @@ PR 正文默认使用自带[固定模板](assets/pull_request_template.md)；若
 - 参考 `plan` 的 `quality_warnings` 自行归纳精简，保留重要风险和未解决失败，不机械截断。
 - 未测项仅披露与本次改动直接相关、可能影响合并判断的验证缺口。
 - 更新时按完整差异重新归纳，保留维护者编辑、勾选状态与媒体，不自动迁移旧模板。
+- 创建和更新均复用有效媒体链接。上传本地附件前核对 [`upload_target`](references/workflow.md#附件上传仓库与恢复)。上游可写时使用 gh，公开上游只读时仅可使用已核实属于当前账号的可写公开 head fork。上传中断时保留回执，重新预览后复用。
 
 ## 模式与授权
 
@@ -44,6 +45,7 @@ PR 正文默认使用自带[固定模板](assets/pull_request_template.md)；若
      按相同参数加 `--expected-plan-sha256 <plan_sha256>` 运行 `apply`，指纹变化时停止并重新预览。
    - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护。\
      有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止）。\
+     获准补图或换图时优先按[附件流程](references/workflow.md#验证附件交付)在预览和执行中同传 `--allow-media-change --attach ./after.png`，复用已有 URL。\
      再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。\
      仅已有开放 PR 可在 base 领先或合并冲突时快进推送或只改描述。\
      按目标仓库实时分支引用判断 base 漂移（PR 的 `baseRefOid` 仅作元数据），按唯一 merge-base 核对完整差异，按旧远程 head 核对增量，报告 base 是否已包含在本地 HEAD 及 GitHub 合并状态。\

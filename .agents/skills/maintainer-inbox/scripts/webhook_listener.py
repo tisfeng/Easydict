@@ -16,18 +16,22 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import branch_sync
-from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
-                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
+import inbox
+import nightly
+import maintenance_time
+from inbox import ROOT, get_item, post_link, init_db, kv_get, kv_put, ui_busy, verification_candidates
 from webhook_relay import EVENTS, SECURITY
-from maintenance_time import mode, shanghai_day
+from maintenance_time import mode
 
 WAKE_RESERVATION = 1800
+CLAIM_GRACE = 180
 QUEUE_TIMEOUT = 60
+HANDOFF_TIMEOUT = QUEUE_TIMEOUT + 2 * 10 + 5  # daemon version/start, then queue
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
-    "branch_sync.py",
-    "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
-    "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
+    "branch_sync.py", "comment_bot.py", "coordination.py", "inbox.py",
+    "issue_quality.py", "maintenance_time.py", "nightly.py", "policy.py",
+    "webhook_listener.py", "webhook_relay.py",
 )
 
 
@@ -38,7 +42,7 @@ def listener_version(directory):
 
 PREFIX = "📥 Easydict · "
 WAKE_PREFIXES = (PREFIX, "收到 Easydict 自动维护事件。")
-ENTRY = "按可信本地 dev 的 maintainer-inbox/SKILL.md「Webhook 入口」执行。"
+ENTRY = "本地 dev · maintainer-inbox「Webhook 入口」"
 TOPICS = {"plugin": "插件", "tts": "语音朗读", "input": "输入翻译", "settings": "设置",
           "query": "查询", "selection": "划词", "screenshot": "截图翻译", "wordbook": "生词本",
           "openai": "OpenAI", "custom-openai": "自定义 OpenAI", "ollama": "Ollama", "mdict": "MDICT",
@@ -62,20 +66,33 @@ def event_summary(db, pending):
         parts.append("安全告警（私下处理）")
     if pending.get("scan"):
         parts.append("dev 更新")
-    numbers = pending["numbers"]
-    for number in numbers[:3]:
+    posts = []
+    for number in pending["numbers"]:
         item = get_item(db, number) or {}
-        kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"), "")
+        events = set(pending.get("events", {}).get(str(number), []))
+        ci_only = events == {"check_suite"}
+        if ci_only and item.get("kind") == "issue":
+            continue
+        posts.append((ci_only, number, item))
+    for _, number, item in sorted(posts)[:3]:
+        events = pending.get("events", {}).get(str(number), [])
+        is_pr = any(e.startswith("pull_request") or e == "check_suite" for e in events)
+        kind = {"pullRequest": "PR", "issue": "Issue"}.get(item.get("kind"))
+        if not kind:
+            kind = "PR" if is_pr else "Issue" if "issues" in events else ""
         # Emit only local vocabulary. Never concatenate author-controlled text into a wake.
         scope = (item.get("title") or "").partition("(")[2].partition("):")[0].lower()
         topic = TOPICS.get(scope)
-        labels = pending.get("labels", {}).get(str(number), [])
+        labels = sorted(pending.get("labels", {}).get(str(number), []), key=lambda s: s == "CI 完成")
         label = "、".join(labels[:2]) or "动态"
-        parts.append(f"{kind} #{number} {label}".strip() + (f" · {topic}" if topic else ""))
-    if len(numbers) > 3:
-        parts.append(f"另有 {len(numbers) - 3} 个帖子")
+        label = "、".join(part.removeprefix(kind + " ") for part in label.split("、"))
+        parts.append(f"{post_link(number, kind)} {label}" + (f" · {topic}" if topic else ""))
+    if len(posts) > 3:
+        parts.append(f"另有 {len(posts) - 3} 个帖子")
+    if not parts:
+        parts.append("核对 CI 关联")
     heading = f"{len(pending['ids'])} 条事件\n" if len(pending["ids"]) > 1 else ""
-    return heading + "\n".join(parts)
+    return (heading + "\n".join(parts)).replace("\n", "  \n")
 
 
 def request(config, action, payload=None):
@@ -149,102 +166,6 @@ def _parse_iso_ts(value):
         return None
 
 
-def overdue_active_task(db, now, threshold=3600):
-    for n in active_tasks(db):
-        task = current_task(db, n)
-        timestamps = [ts for ts in (_parse_iso_ts(task.get("at")), _parse_iso_ts(task.get("lastActiveAt"))) if ts is not None]
-        if not timestamps or now - max(timestamps) >= threshold:
-            return True
-    return False
-
-
-def mail_pending_due(db, now):
-    pending = kv_get(db, "mailPending")
-    if not pending:
-        return False
-    if isinstance(pending, dict):
-        return now >= pending.get("retryAfter", pending.get("nextCheck", 0))
-    return True
-
-
-def follow_due(db, now, fallback=1800):
-    for key, raw in db.execute("SELECT key, value FROM kv WHERE key GLOB 'follow:*'"):
-        try:
-            number = int(key.split(":", 1)[1])
-        except ValueError:
-            continue
-        item = get_item(db, number)
-        if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
-            continue
-        record = json.loads(raw)
-        if record.get("stage") == "merge" and branch_sync.sync_progress(db, item) == "verify_sync":
-            continue  # The next independent patrol checks the new base before merging.
-        next_check = record.get("nextCheck")
-        if next_check is not None:
-            if next_check <= now:
-                return True
-            continue
-        at = record.get("at")
-        if not at:
-            continue
-        try:
-            ts = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            continue
-        if ts + fallback <= now:
-            return True
-    return False
-
-
-def gmail_due(db, now):
-    for raw, in db.execute(
-            "SELECT value FROM kv WHERE key GLOB 'mailReview:*' OR "
-            "(key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))"):
-        record = json.loads(raw)
-        next_check = record.get("nextCheck")
-        if next_check is None or next_check > now:
-            continue
-        number = record.get("number")
-        if number is not None:
-            try:
-                item = get_item(db, int(number))
-            except (TypeError, ValueError):
-                continue
-            if mail_blocked(db, item):
-                continue
-            if record.get("status") == "new" and item.get("state") != "OPEN":
-                continue
-        return True
-    return False
-
-
-def due(db, now):
-    if (kv_get(db, "securityRetry") or float("inf")) <= now:
-        return "安全告警复查"
-    if kv_get(db, "prInvitationPending"):
-        return "协作邀请待处理"
-    if kv_get(db, "staticRefill"):
-        return "静态审查补位"
-    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) == "normal" and not ui_busy(db) and any(verification_candidates(db)):
-        return "界面实测待办"
-    for check, reason in ((overdue_active_task, "在途任务超时复查"), (mail_pending_due, "邮件重试"),
-                          (branch_check_due, "分支状态复查"), (follow_due, "跟进到期"),
-                          (gmail_due, "邮件补漏")):
-        if check(db, now):
-            return reason
-    row = db.execute("""
-        SELECT key FROM kv WHERE
-           (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
-            AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
-        OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
-        OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
-            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        LIMIT 1""", (now, now, now)).fetchone()
-    if row:
-        return {"codex": "评审复查", "notice": "通知到期", "branch": "分支复查"}[row[0].split(":")[0]]
-
-
 def enabled(config):
     if config.get("enabled", True) is not True:
         return False
@@ -282,11 +203,11 @@ def patrol_active(db, now=None, ttl=PATROL_TTL):
 
 
 def daily_full_due(db, now):
-    """Trigger at most one daily full scan per Shanghai day in normal mode."""
+    """Trigger at most one daily full scan per Shanghai day from 03:00, including late recovery."""
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) != "normal":
+    if local.hour < 3:
         return False
-    if kv_get(db, "lastFullDay") == shanghai_day(now):
+    if nightly.covered(db, now):
         return False
     if patrol_active(db, now):
         return False
@@ -302,7 +223,7 @@ def handle_branches(db, config, event):
         return False
 
 
-async def queued_wakes(cli, thread):
+async def queue_snapshot(cli, thread):
     """Query the same local Codex queue as the CLI without resuming the conversation."""
     async with asyncio.timeout(5):
         proc = await asyncio.create_subprocess_exec(cli, "app-server", stdin=subprocess.PIPE,
@@ -328,7 +249,12 @@ async def queued_wakes(cli, thread):
                                  for part in item["input"]) for item in page["data"])
                 cursor = page.get("nextCursor")
                 if not cursor or count > 1:
-                    return count
+                    if count:
+                        return count, 0
+                    # A separate app-server can report a live Desktop turn as interrupted.
+                    # Use the persisted start time, never its inferred runtime status.
+                    turns = await call("thread/turns/list", dict(threadId=thread, limit=1, itemsView="notLoaded"))
+                    return 0, (turns["data"][0].get("startedAt") or 0) if turns["data"] else 0
         finally:
             proc.stdin.close()
             if proc.returncode is None:
@@ -339,19 +265,97 @@ async def queued_wakes(cli, thread):
             await asyncio.wait_for(proc.communicate(), timeout=1)
 
 
-def expand_batch(pending, rows):
-    ready = batch(rows)
-    if set(pending["ids"]) < set(ready["ids"]):
-        expanded = dict(pending, **ready)
-        if set(ready["pushes"]) - set(pending.get("pushes", [])):
-            expanded["received"] = time.time()
-        return expanded
-    return pending
+def ensure_daemon(cli):
+    for command in ("version", "start"):
+        result = subprocess.run([cli, "app-server", "daemon", command],
+                                capture_output=True, timeout=10,
+                                env={k: v for k, v in os.environ.items() if not k.startswith("EASYDICT_MAINTENANCE")})
+        if result.returncode == 0:
+            return json.loads(result.stdout)["socketPath"]
+    raise OSError("Codex daemon unavailable")
+
+
+async def resume_queued(socket, thread):
+    """Resume only a maintenance wake at the front of the bound queue, without appending."""
+    import websockets
+
+    async with asyncio.timeout(10), websockets.unix_connect(socket, close_timeout=1) as ws:
+        async def call(method, **params):
+            await ws.send(json.dumps(dict(id=method, method=method, params=params)))
+            while True:
+                reply = json.loads(await ws.recv())
+                if reply.get("id") == method:
+                    return reply["result"]
+
+        await call("initialize", clientInfo=dict(name="inbox", version="1"),
+                   capabilities=dict(experimentalApi=True))
+        page = await call("thread/queue/list", threadId=thread, limit=1)
+        if not page["data"]:
+            return "dequeued"
+        if not any(part.get("text", "").startswith(WAKE_PREFIXES) for part in page["data"][0]["input"]):
+            return "waiting"
+        await call("thread/resume", threadId=thread, excludeTurns=True)
+        return "resumed"
+
+
+def check_delivery(config):
+    # Check the existing submission independently of the 30-minute redelivery deadline.
+    with locked() as db:
+        now = time.time()
+        status = kv_get(db, "dispatchStatus") or {}
+        if (status.get("state") not in ("submitted", "queued", "resumeFailed", "sending")
+                or now < status.get("resumeAfter", status.get("at", now) + 90)
+                or patrol_active(db, now) or not enabled(config)
+                or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai")))):
+            return
+        thread = authorized_event_thread(config)
+        if not thread:
+            return
+    try:
+        result = asyncio.run(resume_queued(ensure_daemon(config["cli"]), thread))
+    except Exception as exc:
+        # RPC errors can include user content. Keep only the exception type.
+        print("queue resume failed", type(exc).__name__, flush=True)
+        result = "failed"
+    with locked() as db:
+        if kv_get(db, "dispatchStatus") != status or not enabled(config):
+            return
+        state = {"failed": "resumeFailed", "dequeued": "claiming"}.get(result, "queued")
+        # A broken resume RPC must never postpone the independent CLI queue check.
+        updated = dict(status, state=state, resume=result, resumeAfter=now + 90)
+        if state == "claiming":
+            updated["probeAfter"] = now + CLAIM_GRACE
+            event = kv_get(db, "webhook")
+            if event and not event.get("completed") and event.get("wake") == status.get("wake") and event.get("wake"):
+                kv_put(db, "webhook", dict(event, after=min(event["after"], updated["probeAfter"])))
+        kv_put(db, "dispatchStatus", updated)
+
+
+def defer_claim(db, previous, last_start, now):
+    if not last_start or now >= last_start + CLAIM_GRACE or previous.get("state") == "started":
+        return False
+    kv_put(db, "dispatchStatus", dict(state="claiming", at=now, probeAfter=last_start + CLAIM_GRACE,
+                                     since=previous.get("since", previous.get("at", now))))
+    return True
 
 
 def reserve_wake(event, now):
-    return dict(event, wake=event.get("wake") or uuid4().hex,
+    return dict(event, wake=event.get("wake") or uuid4().hex[:16],
                 attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
+
+
+def ui_resume(db, now):
+    if (not nightly.covered(db, now) or mode(datetime.fromtimestamp(now, maintenance_time.SHANGHAI)) != "normal"
+            or now < kv_get(db, "uiProbeAfter", 0) or ui_busy(db)):
+        return None
+    kv_put(db, "uiProbeAfter", now + 300)
+    ready, _ = inbox.ui_queue(db, now, continuation=True)
+    if not ready:
+        return None
+    number = ready[0]
+    kind = "issues" if get_item(db, number)["kind"] == "issue" else "pull_request"
+    event = batch([dict(id=str(uuid4()), event=kind, numbers=[number])])
+    return dict(event, local=True, uiOnly=True, claimed=[number], batched=True, after=now, received=now)
 
 
 def dispatch(config):
@@ -368,16 +372,34 @@ def dispatch(config):
             return False
         args = ""
         now = time.time()
+        nightly.snapshot_usage(db, now)
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
             return None
         pending = kv_get(db, "webhook")
         if pending and pending.get("completed"):
             return None
-        recovery = kv_get(db, "recovery")
-        resume = recovery and now >= recovery.get("retry", 0)
+        if daily_full and pending and pending.get("local") and now >= pending["after"]:
+            # Fold a retry into the full scan. The queue still owns every delivery.
+            kv_put(db, "webhook", None)
+            pending = None
+        if not pending and not daily_full and (ready := nightly.priority_rows(db)):
+            pending = batch(ready)
+            pending.update(local=True, claimed=pending["numbers"][:], batched=True, after=now, received=now)
+            kv_put(db, "webhook", pending)
+        if not pending and not daily_full:
+            pending = ui_resume(db, now)
+            if pending:
+                kv_put(db, "webhook", pending)
+        if pending and pending.get("uiOnly") and (
+                mode() != "normal" or nightly.priority_rows(db)
+                or (now >= pending["after"] and (ui_busy(db) or not maintenance_time.desktop_idle()
+                                                or pending["numbers"][0] not in verification_candidates(db)))):
+            kv_put(db, "webhook", None)
+            return None
+        reserved = kv_get(db, "webhook")
         if pending and pending.get("batched") and now >= pending["after"]:
-            if not pending.get("security") and handle_branches(db, config, pending):
+            if not pending.get("uiOnly") and not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
                 print("branch events handled locally", pending["numbers"], flush=True)
                 return None
@@ -385,62 +407,83 @@ def dispatch(config):
                 return False
         elif pending:
             return None
-        elif resume:
-            summary = "离线恢复"
-        elif daily_full and kv_get(db, "webhookVerified"):
-            summary, args = "每日完整扫描", " full=true"
-        elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
-            return None
-        # One initial patrol indexes historical commands on upgrade.
+        elif daily_full:
+            summary, args = "凌晨汇总 · %d 条待处理" % len(kv_get(db, "nightQueue", {})), " full=true"
         else:
-            summary = "首次索引协作邀请" if kv_get(db, "prInvitationPending") is None else due(db, now)
-            if not summary:
-                return None
+            return None
         now = time.time()
         previous = kv_get(db, "dispatchStatus") or {}
         if now < previous.get("probeAfter", 0):
             return None
-        try:
-            count = asyncio.run(queued_wakes(config["cli"], thread))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
-            return False
+    try:
+        count, last_start = asyncio.run(queue_snapshot(config["cli"], thread))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        with locked() as db:
+            if kv_get(db, "dispatchStatus", {}) == previous:
+                kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
+        return False
+    with locked() as db:
+        now = time.time()
+        if (not enabled(config) or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai")))
+                or patrol_active(db) or kv_get(db, "webhook") != reserved or kv_get(db, "dispatchStatus", {}) != previous
+                or (not pending and not daily_full_due(db, now))):
+            return None
+        if pending and pending.get("uiOnly") and (mode() != "normal" or not maintenance_time.desktop_idle() or ui_busy(db)):
+            return None
         if count:
-            since = previous.get("since", previous.get("at", now)) if previous.get("state") in ("queued", "submitted") else now
-            kv_put(db, "dispatchStatus", dict(state="queued", count=count, since=since,
-                                              at=now, probeAfter=now + 60))
+            failed = previous.get("state") == "resumeFailed"
+            since = previous.get("since", previous.get("at", now)) if failed or previous.get("state") in ("queued", "submitted") else now
+            kv_put(db, "dispatchStatus", dict(state="resumeFailed" if failed else "queued",
+                                              count=count, since=since, at=now, probeAfter=now + 60,
+                                              wake=previous.get("wake"),
+                                              resumeAfter=previous.get("resumeAfter", now + 60)))
+            return None
+        if defer_claim(db, previous, last_start, now):
             return None
         if pending:
             pending = reserve_wake(pending, now)
             kv_put(db, "webhook", pending)
-            summary = event_summary(db, pending)
+            if pending.get("uiOnly"):
+                number = pending["numbers"][0]
+                kind = "PR" if "pull_request" in pending["events"][str(number)] else "Issue"
+                summary = "继续界面验证 · " + post_link(number, kind)
+            else:
+                summary = event_summary(db, pending)
             args = " wake=" + pending["wake"]
         elif daily_full:
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         kv_put(db, "dispatchStatus", dict(state="sending", at=now,
+                                         wake=pending.get("wake") if pending else None,
                                          failures=previous.get("failures", 0)))
-        if resume:
-            if pending:
-                summary = "离线恢复 · " + summary
-            kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
-            if daily_full:
-                kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
-        message = PREFIX + summary + "\n" + ENTRY + args
-        kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
+        nightly.baseline(db, thread)
+        message = PREFIX + summary + "  \n" + ENTRY + args
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     try:
+        try:
+            ensure_daemon(config["cli"])
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+            print("daemon unavailable, preserving local queue", flush=True)
         result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
                                 env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
         success = result.returncode == 0
+        resume_failed = b"could not resume" in result.stderr.lower()
     except (OSError, subprocess.TimeoutExpired):
         success = False
     with locked() as db:
         status = kv_get(db, "dispatchStatus") or {}
+        if success:
+            nightly.count(db, "uiWakes" if pending and pending.get("uiOnly") else "realWakes" if pending else "nightWakes")
+            reasons = ("night",) if not pending else ("ui",) if pending.get("uiOnly") else (
+                ("security",) if pending.get("security") else sorted({kind for kinds in pending["events"].values() for kind in kinds}))
+            for reason in reasons:
+                nightly.count(db, "cause:" + reason)
         if status.get("at") == now:
             status.update(state="submitted" if success else "failed",
                           failures=0 if success else status["failures"] + 1)
+            if success and resume_failed:
+                status.update(state="resumeFailed", resumeAfter=time.time() + 60)
             kv_put(db, "dispatchStatus", status)
-    print("queue submitted" if success else "queue failed", flush=True)
+    print("queue failed" if not success else "queued, resume failed" if resume_failed else "queue submitted", flush=True)
     return success
 
 
@@ -455,8 +498,9 @@ def note_arrivals(db, rows):
     event = batch(rows)
     current = kv_get(db, "patrol")
     claimed = set(current.get("deliveries", []))
-    arrivals = {key: row["numbers"] for key, row in zip(event["ids"], rows)
-                if key not in claimed and row["event"] not in SECURITY | {"ping", "check_suite", "push"}}
+    arrivals = dict(current.get("arrivals", {}))
+    arrivals.update({key: row["numbers"] for key, row in zip(event["ids"], rows)
+                if key not in claimed and row["event"] not in SECURITY | {"ping", "check_suite", "push"}})
     if arrivals != current.get("arrivals", {}):
         kv_put(db, "patrol", dict(current, arrivals=arrivals))
 
@@ -473,7 +517,6 @@ def record_connection(db, now, boot, response):
         kv_put(db, "interruptedPatrol", current)
         kv_put(db, "patrol", None)
     if interrupted or (reboot and not current):
-        kv_put(db, "wakeAfter", 0)
         kv_put(db, "dailyFullRetry", 0)
         if event and not event.get("completed") and event.get("received", now) < boot:
             kv_put(db, "webhook", dict(event, after=now))
@@ -496,14 +539,23 @@ def tick(config, boot):
     with locked() as db:
         pending = kv_get(db, "webhook")
     if pending and pending.get("completed"):
-        acknowledge(config, pending["ids"])
+        if not pending.get("local"):
+            acknowledge(config, pending["ids"])
         with locked() as db:
             if kv_get(db, "webhook") == pending:
+                if pending.get("local"):
+                    nightly.finish(db, pending["ids"], pending["claimed"] + [0], pending.get("securityErrors"))
                 if pending.get("wake"):
                     kv_put(db, "webhookVerified", dict(ids=pending["ids"], at=int(time.time())))
                 kv_put(db, "webhook", None)
         print("ack", len(pending["ids"]), flush=True)
         return
+    with locked() as db:
+        receipt = kv_get(db, "relayAck")
+    if receipt:
+        acknowledge(config, receipt)
+        with locked() as db:
+            kv_put(db, "relayAck", None)
     response = request(config, "pull", {"schedule": 2})
     if isinstance(response, dict):
         rows = response["ready"]
@@ -519,34 +571,53 @@ def tick(config, boot):
             time.sleep(5)
     else:
         rows = response  # older relay during rollback
-    if rows:
-        with locked() as db:
-            if enabled(config):
-                note_arrivals(db, rows)
-                if (pending and pending.get("batched") and not patrol_active(db)
-                        and kv_get(db, "webhook") == pending):
-                    # Only expand an unclaimed page. Never drop deliveries or move the retry deadline.
-                    expanded = expand_batch(pending, rows)
-                    if expanded != pending:
-                        kv_put(db, "webhook", expanded)
-    if pending and (pending.get("batched") or time.time() < pending["after"]):
-        time.sleep(5)
-        return
-    if not rows:
-        return
-    event = batch(rows)
-    print("received", len(rows), event["numbers"], flush=True)
-    if not event["numbers"] and not event["scan"] and not event["security"]:
-        acknowledge(config, event["ids"])
-        print("ping acknowledged", flush=True)
-        return
-    event.update(batched=True, received=time.time(), after=time.time() if isinstance(response, dict) else time.time() + 120)
-    with locked() as db:
-        if enabled(config) and not patrol_active(db) and kv_get(db, "webhook") == pending:
-            kv_put(db, "webhook", event)
+    if pending and not pending.get("local"):
+        # Legacy receipts still belong to the relay until their original wake completes.
+        rows = [row for row in rows if row["id"] not in pending["ids"]]
+        if not rows:
+            time.sleep(5)
             return
-    # Ready rows are returned immediately until acknowledged. Do not spin during a patrol.
-    time.sleep(5)
+    if rows:
+        now = time.time()
+        with locked() as db:
+            if not enabled(config):
+                return
+            batch(rows)
+            nightly.receive(db, rows, now)
+        route_pending(config)
+
+
+def routing_versions(db, numbers):
+    return {n: db.execute("SELECT synced_at,version,json_extract(item_json,'$.commits') "
+                          "FROM items WHERE number=?", (n,)).fetchone() for n in numbers}
+
+
+def route_pending(config):
+    if not enabled(config):
+        return
+    now = time.time()
+    with locked() as db:
+        rows = [r for r in kv_get(db, "routePending", {}).values() if r.get("retry", 0) <= now]
+        if not rows:
+            return
+        security_rows = [r for r in rows if r["event"] in SECURITY]
+        rows = (security_rows or rows)[:100]
+        event = batch(rows)
+        before = routing_versions(db, event["numbers"])
+    items, failed = nightly.route_items(event["numbers"])
+    try:
+        security = nightly.urgent({r["event"] for r in rows})
+    except (inbox.ApiError, OSError, subprocess.TimeoutExpired):
+        security = True  # Unknown severity needs private reconciliation.
+    with locked() as db:
+        if enabled(config):
+            # A concurrent sync may have newer labels or CI than our unlocked request.
+            for n, version in routing_versions(db, items).items():
+                if version != before[n]:
+                    del items[n]
+                    failed.add(n)
+            accepted = nightly.enqueue(db, rows, items, security, time.time(), failed)
+            note_arrivals(db, [row for row in rows if row["id"] in accepted])
 
 
 def main():
@@ -564,8 +635,10 @@ def main():
             try:
                 config = json.loads((ROOT / "relay.json").read_text())
                 try:
+                    route_pending(config)
                     tick(config, boot)
                 finally:
+                    check_delivery(config)
                     queued = dispatch(config)
                 if not confirmed and queued is not False and enabled(config):
                     lock.seek(0)
