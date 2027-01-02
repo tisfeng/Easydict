@@ -30,6 +30,8 @@ final class QueryTitleBar: NSView {
         configurePin()
         quickAction.style = .link
         quickAction.clickBlock = { [weak self] _ in self?.showQuickActions() }
+        screenshotOCR.style = .link
+        screenshotOCR.clickBlock = { _ in QueryWindowManager.shared.capture(.preview) }
         for name in [Notification.Name.linkButtonUpdated, .languagePreferenceChanged] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
@@ -85,6 +87,10 @@ final class QueryTitleBar: NSView {
             NSLocalizedString("query.open_in_eudic", comment: ""),
             shortcut: config.eudicDictShortcutString
         )
+        screenshotOCR.toolTip = tooltip(
+            NSLocalizedString("menubar.screenshot_ocr", comment: ""),
+            shortcut: config.screenshotOCRShortcutString
+        )
         quickAction.toolTip = NSLocalizedString("query.quick_action", comment: "")
         refreshPin()
     }
@@ -92,6 +98,7 @@ final class QueryTitleBar: NSView {
     // MARK: Private
 
     private let quickAction = QueryButton(frame: .zero)
+    private let screenshotOCR = QueryButton(frame: .zero)
     private let google = OpenLinkButton(frame: .zero)
     private let dictionary = OpenLinkButton(frame: .zero)
     private let eudic = OpenLinkButton(frame: .zero)
@@ -144,6 +151,7 @@ final class QueryTitleBar: NSView {
         if config.showGoogleQuickLink { shortcuts.append(google) }
         if config.showAppleDictionaryQuickLink { shortcuts.append(dictionary) }
         if config.showEudicQuickLink { shortcuts.append(eudic) }
+        if config.showScreenshotOCRQuickLink { shortcuts.append(screenshotOCR) }
         shortcuts.forEach { addSubview($0) }
         google.link = OpenLinkButton.google
         dictionary.link = OpenLinkButton.dictionary
@@ -158,6 +166,8 @@ final class QueryTitleBar: NSView {
         google.image = NSImage(named: "google_icon")?.queryImage(size: size)
         dictionary.image = NSImage(named: ServiceType.appleDictionary.rawValue)?.queryImage(size: size)
         eudic.image = NSImage(named: "Eudic")?.queryImage(size: size)
+        screenshotOCR.image = NSImage.querySymbol(.cameraMeteringMultispot)?
+            .imageWithTintColor(iconTint).queryImage(size: size)
         quickAction.image = NSImage.querySymbol(.switch2)?.imageWithTintColor(iconTint).queryImage(size: size)
         refreshPin()
     }

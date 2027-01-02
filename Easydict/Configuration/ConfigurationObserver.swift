@@ -63,6 +63,10 @@ final class ConfigurationObserver {
             NotificationCenter.default.post(name: .linkButtonUpdated, object: nil)
             Self.log("showSettingQuickLink", value)
         }
+        observe(.showScreenshotOCRQuickLink) { value in
+            NotificationCenter.default.post(name: .linkButtonUpdated, object: nil)
+            Self.log("show_screenshot_ocr_link", value)
+        }
 
         observe(.hideMenuBarIcon) { Self.log("hide_menu_bar_icon", $0) }
         observe(.fixedWindowPosition) { Self.log("show_fixed_window_position", $0.rawValue) }
@@ -93,6 +97,7 @@ final class ConfigurationObserver {
                 .appleDictionaryShortcut,
                 .googleShortcut,
                 .eudicShortcut,
+                .screenshotOCRShortcut,
             ],
             options: []
         )
