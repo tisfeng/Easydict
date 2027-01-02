@@ -1,4 +1,5 @@
 """Durable local routing. Only the listener writes incoming deliveries."""
+import json
 import re
 import subprocess
 from uuid import UUID, uuid5
@@ -156,27 +157,43 @@ def delta(previous, item):
             if previous.get(key) != item.get(key)]
 
 
-def repeated_event(db, row, items, now):
-    """Only suppress a routed snapshot already confirmed for this exact event type."""
+DEDUP_TTL = 600
+
+
+def event_fingerprint(row, items):
+    """Return (kind, hash) for repeatable event types, or (None, None)."""
     sync = row["event"] == "pull_request" and row.get("action") == "synchronize"
     discussion = row["event"] in ("issue_comment", "pull_request_review", "pull_request_review_comment",
                                    "pull_request_review_thread") and row.get("action") in (
                                        "created", "edited", "submitted", "resolved", "unresolved")
     if not (sync or discussion) or len(row["numbers"]) != 1:
+        return None, None
+    item = items.get(row["numbers"][0])
+    if not item or item["state"] != "OPEN" or (sync and item["kind"] != "pullRequest"):
+        return None, None
+    if discussion:
+        return "discussion", core.digest([row["event"], row["action"], item])
+    return "sync", core.digest(item)
+
+
+def repeated_event(db, row, items, now):
+    """Only suppress a routed snapshot already confirmed for this exact event type."""
+    kind, digest = event_fingerprint(row, items)
+    if not kind:
         return False
     n = row["numbers"][0]
-    item = items.get(n)
-    if not item or item["state"] != "OPEN" or (sync and item["kind"] != "pullRequest"):
-        return False
-    if discussion:
-        row["discussionHash"] = core.digest([row["event"], row["action"], item])
-        receipt = kv_get(db, f"handledDiscussion:{n}", {})
-        return (receipt.get("hash") == row["discussionHash"] and 0 <= now - receipt["at"] < 600
-                and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), item))
-    row["syncHash"] = core.digest(item)
-    receipt = kv_get(db, f"handledSync:{n}", {})
-    return (receipt.get("hash") == row["syncHash"] and 0 <= now - receipt["at"] < 600
-            and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), item))
+    prefix = "handledDiscussion" if kind == "discussion" else "handledSync"
+    receipt = kv_get(db, f"{prefix}:{n}", {})
+    return (receipt.get("hash") == digest and 0 <= now - receipt["at"] < DEDUP_TTL
+            and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), items[n]))
+
+
+def prune_receipts(db, now):
+    stale = [key for key, raw in db.execute(
+        "SELECT key,value FROM kv WHERE key GLOB 'handledSync:*' OR key GLOB 'handledDiscussion:*'")
+        if now - json.loads(raw).get("at", 0) >= DEDUP_TTL]
+    if stale:
+        db.executemany("DELETE FROM kv WHERE key=?", [(key,) for key in stale])
 
 
 def enqueue(db, rows, items, security, now, failed=()):
@@ -199,13 +216,19 @@ def enqueue(db, rows, items, security, now, failed=()):
     if (reserved.get("local") and not reserved.get("completed") and not kv_get(db, "patrol")
             and set(reserved["numbers"]).intersection(items).difference(fast) and not reserved.get("uiOnly")):
         kv_put(db, "webhook", None)
+    prune_receipts(db, now)
     accepted = set()
     for row in rows:
         if row["id"] in queue or row["event"] == "ping":
             continue
         row = dict(row)
-        if repeated_event(db, row, items, now):
-            count(db, "repeatDiscussion" if row.get("discussionHash") else "repeatSync")
+        kind, digest = event_fingerprint(row, items)
+        if kind == "discussion":
+            row["discussionHash"] = digest
+        elif kind == "sync":
+            row["syncHash"] = digest
+        if kind and repeated_event(db, row, items, now):
+            count(db, "repeatDiscussion" if kind == "discussion" else "repeatSync")
             continue
         numbers = row["numbers"]
         if row["event"] == "check_suite":
@@ -320,7 +343,6 @@ def activity(db, *, tokens=False):
     stats = kv_get(db, "activity:" + day, {})
     local = sum(stats.get(k, 0) for k in ("unchangedCI", "repeatSync", "repeatDiscussion"))
     routed = local + stats.get("priority", 0) + stats.get("deferred", 0)
-    local += stats.get("localCompleted", 0)
     if routed:
         stats.update(routed=routed, localOnly=local, localPercent=round(local * 100 / routed, 1))
     if tokens:

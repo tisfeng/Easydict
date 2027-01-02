@@ -1,5 +1,6 @@
 """Persistent maintenance operations. Called under the inbox file lock."""
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 import json
 import os
 import re
@@ -34,9 +35,20 @@ import mail_evidence
 import closed_pr_labels
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
-def is_task_name(branch):
+
+@lru_cache(maxsize=1)
+def _task_name_checker():
     script = Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"
-    return runpy.run_path(str(script))["is_task_name"](branch)
+    return runpy.run_path(str(script))["is_task_name"]
+
+
+def is_task_name(branch):
+    return _task_name_checker()(branch)
+
+
+def _merge_issues():
+    import merge_issues
+    return merge_issues
 
 PRIORITY = core.PRIORITY
 PATROL_TTL = 7200
@@ -77,11 +89,11 @@ def incremental(start):
     return numbers
 
 
-def collect_scan(db, targets):
+def scan(db):
     # Do not advance the cursor before all pages and snapshots are committed.
     end = int(time.time())
     numbers = incremental(kv_get(db, "gitThrough", end - 86400))
-    numbers.update(targets)
+    numbers.update((kv_get(db, "patrol") or {}).get("numbers", []))
     # Include review/CI changes on existing PRs even without a notification.
     branches = []
     open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", branches)
@@ -92,21 +104,7 @@ def collect_scan(db, targets):
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
                    if {"needs triage", "needs review", "needs maintainer", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
-    return end, open_prs, branches, sorted(numbers)
-
-
-def scan(db, prepared=None):
-    prepared = prepared or {}
-    targets = (kv_get(db, "patrol") or {}).get("numbers", [])
-    end, open_prs, branches, numbers = prepared.get("scan") or collect_scan(db, targets)
-    fetched = prepared.get("fetched")
-    extra = set(targets).difference(numbers)
-    if extra:
-        found, missing = core.fetch_many(sorted(extra))
-        fetched[0].update(found)
-        fetched[1].update(missing)
-        numbers = sorted(set(numbers) | extra)
-    result = core.sync_numbers(db, numbers, all_holds=True, fetched=fetched)
+    result = core.sync_numbers(db, sorted(numbers), all_holds=True)
     result.update(branch_report(db, branches))
     if (current := kv_get(db, "patrol")) and current.get("full"):
         kv_put(db, "patrolBranches", dict(id=current["id"], rows=branches,
@@ -139,7 +137,7 @@ def scan(db, prepared=None):
             result["openReviewThreads"][str(n)] = dict(open=len(pending), authorReplied=replied)
     kv_put(db, "gitThrough", end)
     if kv_get(db, "patrol"):
-        result["closedPRHistory"] = closed_pr_labels.discover(db, shanghai_day(end), prepared.get("closed"))
+        result["closedPRHistory"] = closed_pr_labels.discover(db, shanghai_day(end))
     return result
 
 
@@ -228,88 +226,69 @@ def patrol_status(db, now=None):
     )
 
 
-def patrol(db, req, *, processing=False, prepared=None):
-    """Serialize whole patrols across CLI calls with TTL auto-expiry and explicit reset."""
-    now = time.time()
-    if req["op"] == "reset":
-        previous = kv_get(db, "patrol")
-        kv_put(db, "patrol", None)
-        return dict(reset=previous["id"] if previous else None, schedule=patrol_status(db, now))
-    current = _active_patrol(db, now)
-    if req["op"] == "touch":
-        if not current or (req.get("id") and current["id"] != req.get("id")):
-            raise ValueError("Patrol ownership changed")
-        current["lastActiveAt"] = now_iso()
+def _patrol_begin(db, req, now, current, *, processing=False):
+    automatic = policy.trigger() in ("webhook", "auto")
+    daily_due = (not nightly.covered(db, now)) if automatic else (kv_get(db, "lastFullDay") != shanghai_day(now))
+    if automatic and "wake" not in req and req.get("full"):
+        if not daily_due or datetime.fromtimestamp(now, maintenance_time.SHANGHAI).hour < 3:
+            return dict(skipped="covered")
+    if current:
+        return dict(busy=current, schedule=patrol_status(db, now))
+    current_mode = mode()
+    full = req.get("full") is True or req.get("dailyFull") is True or (daily_due and current_mode == "normal")
+    current = dict(mode=current_mode, id=uuid4().hex, at=now_iso(), started=int(now), full=full)
+    event = kv_get(db, "webhook")
+    if "wake" in req:
+        if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
+            return dict(skipped="staleWake")
+        needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
+        current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
+        if event.get("local"):
+            current.update(realtime=True, full=False, security=event["security"], uiOnly=bool(event.get("uiOnly")))
+            if current["uiOnly"]:
+                # A wake is not a verification attempt. Throttle only automatic re-delivery.
+                cooldown = {n: at for n, at in kv_get(db, "uiResumeAfter", {}).items() if at > now}
+                cooldown[str(current["numbers"][0])] = now + 1800
+                kv_put(db, "uiResumeAfter", cooldown)
+    elif automatic and full:
+        queue = kv_get(db, "nightQueue", {})
+        current.update(nightIds=list(queue), numbers=sorted({n for row in queue.values() for n in row["numbers"] if n}))
+    kv_put(db, "dispatchStatus", dict(state="started", at=now))
+    resume = kv_get(db, "recovery") or {}
+    if (automatic and current["full"] and os.getenv("EASYDICT_MAINTENANCE") == "1"
+            and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
+            and (resume or (daily_due and current["full"]))):
+        recovery.prepare(db, current, incremental)
+    related = (current.get("deliveries") and (event.get("security") or
+               any(t.get("pr") in current["numbers"] for t in security_alerts.active_tasks(db).values())))
+    if related and current.get("realtime"):
+        current["security"] = True
+    if not current["full"] and (related
+            or current.get("recovery") or (not current.get("realtime") and (kv_get(db, "securityRetry") or float("inf")) <= now)):
+        current["securityErrors"] = security_alerts.sync(db)["errors"]
+    if current.get("realtime"):
         kv_put(db, "patrol", current)
-        return current
-    if req["op"] == "begin":
-        daily_due = kv_get(db, "lastFullDay") != shanghai_day(now)
-        automatic = policy.trigger() in ("webhook", "auto")
-        if automatic:
-            daily_due = not nightly.covered(db, now)
-        if automatic and "wake" not in req and req.get("full"):
-            if not daily_due or datetime.fromtimestamp(now, maintenance_time.SHANGHAI).hour < 3:
-                return dict(skipped="covered")
-        if req.get("scheduled") is True:
-            if "wake" in req:
-                raise ValueError("Scheduled patrol cannot claim an event")
-            if not daily_due:
-                return dict(skipped="covered", schedule=patrol_status(db, now))
-        if current:
-            return dict(busy=current, schedule=patrol_status(db, now))
-        current_mode = mode()
-        full = (req.get("full") is True or req.get("dailyFull") is True
-                or req.get("scheduled") is True or (daily_due and current_mode == "normal"))
-        current = dict(mode=current_mode, id=uuid4().hex, at=now_iso(), started=int(now), full=full)
-        event = kv_get(db, "webhook")
-        if "wake" in req:
-            if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
-                return dict(skipped="staleWake")
-            needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
-            current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
-            if event.get("local"):
-                current.update(realtime=True, full=False, security=event["security"], uiOnly=bool(event.get("uiOnly")))
-                if current["uiOnly"]:
-                    # A wake is not a verification attempt. Throttle only automatic re-delivery.
-                    cooldown = {n: at for n, at in kv_get(db, "uiResumeAfter", {}).items() if at > now}
-                    cooldown[str(current["numbers"][0])] = now + 1800
-                    kv_put(db, "uiResumeAfter", cooldown)
-        elif automatic and full:
-            queue = kv_get(db, "nightQueue", {})
-            current.update(nightIds=list(queue), numbers=sorted({n for row in queue.values() for n in row["numbers"] if n}))
-        kv_put(db, "dispatchStatus", dict(state="started", at=now))
-        resume = kv_get(db, "recovery") or {}
-        if (automatic and current["full"] and os.getenv("EASYDICT_MAINTENANCE") == "1"
-                and (not resume.get("error") or now >= resume.get("retry", 0) or resume.get("reserved"))
-                and (resume or (daily_due and current["full"]))):
-            recovery.prepare(db, current, incremental, (prepared or {}).get("audit"))
-        related = (current.get("deliveries") and (event.get("security") or
-                   any(t.get("pr") in current["numbers"] for t in security_alerts.active_tasks(db).values())))
-        if related and current.get("realtime"):
-            current["security"] = True
-        if not current["full"] and (related
-                or current.get("recovery") or (not current.get("realtime") and (kv_get(db, "securityRetry") or float("inf")) <= now)):
-            current["securityErrors"] = security_alerts.sync(db)["errors"]
-        if current.get("realtime"):
-            kv_put(db, "patrol", current)
-            return {k: v for k, v in current.items() if k != "deliveries"}
-        current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
-                                 if warning["deadline"] <= current["started"]
-                                 and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
-                                 and not core.protected(db, item)]
-        current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
-                               if clock.get("waiting") and clock.get("nextCheck", clock["deadline"]) <= current["started"]]
-        if not current["full"] and core.branch_check_due(db, current["started"]):
-            current.update(refresh_branches(db))
-        if not kv_get(db, "qualitySince"):
-            kv_put(db, "qualitySince", current["at"])
-        if os.getenv("EASYDICT_MAINTENANCE") == "1":
-            kv_put(db, "prDiscovery", prepared["policy"] if prepared else pr_admission.policy())
-        if not processing:
-            current["prInvitations"] = pr_admission.refresh_invitations(db)
-            current["issuePRs"] = list(issue_pr.pending(db))
-        kv_put(db, "patrol", current)
-        return {k: v for k, v in current.items() if k != "nightIds"}
+        return {k: v for k, v in current.items() if k != "deliveries"}
+    current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
+                             if warning["deadline"] <= current["started"]
+                             and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
+                             and not core.protected(db, item)]
+    current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
+                           if clock.get("waiting") and clock.get("nextCheck", clock["deadline"]) <= current["started"]]
+    if not current["full"] and core.branch_check_due(db, current["started"]):
+        current.update(refresh_branches(db))
+    if not kv_get(db, "qualitySince"):
+        kv_put(db, "qualitySince", current["at"])
+    if os.getenv("EASYDICT_MAINTENANCE") == "1":
+        kv_put(db, "prDiscovery", pr_admission.policy())
+    if not processing:
+        current["prInvitations"] = pr_admission.refresh_invitations(db)
+        current["issuePRs"] = list(issue_pr.pending(db))
+    kv_put(db, "patrol", current)
+    return {k: v for k, v in current.items() if k != "nightIds"}
+
+
+def _patrol_end(db, current, req, now):
     if req.get("force") is True:
         previous = kv_get(db, "patrol")
         kv_put(db, "patrol", None)
@@ -318,13 +297,14 @@ def patrol(db, req, *, processing=False, prepared=None):
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
     fast = current.get("realtime")
+    numbers = current.get("numbers", [])
+    handled_ok = core.handled_complete(req.get("handled"), numbers)
     pending = pr_admission.refresh_invitations(db)
-    blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in current["numbers"]]
-    unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
+    blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in numbers]
+    unsynced = sorted(set(numbers) - set(current.get("synced", [])))
     incomplete = bool(current.get("recovery") and (
-        (current.get("numbers") and req.get("handled") != current["numbers"])
-        or (current["full"] and not current.get("scanned"))))
-    if "nightIds" in current and (not current.get("scanned") or (current["numbers"] and req.get("handled") != current["numbers"])):
+        (numbers and not handled_ok) or (current["full"] and not current.get("scanned"))))
+    if "nightIds" in current and (not current.get("scanned") or (numbers and not handled_ok)):
         incomplete = True
     if (blocked or unsynced or incomplete) and req.get("completed") is True:
         req = dict(req, completed=False)
@@ -333,11 +313,10 @@ def patrol(db, req, *, processing=False, prepared=None):
     retired = []
     if (not current.get("uiOnly") and req.get("completed") is True and policy.trigger() in ("auto", "webhook")
             and os.getenv("EASYDICT_MAINTENANCE") == "1"
-            and (not current.get("deliveries") or req.get("handled") == current["numbers"])):
+            and (not current.get("deliveries") or handled_ok)):
         if fast:
-            scope = current["numbers"]
-            assignments = issue_pr.retry_assignments(db, scope=scope)
-            retired = [result for n in scope if (item := core.get_item(db, n))
+            assignments = issue_pr.retry_assignments(db, scope=numbers)
+            retired = [result for n in numbers if (item := core.get_item(db, n))
                        and item["state"] in ("MERGED", "CLOSED") and (result := closed_pr_labels.on_close(db, n))]
         else:
             assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
@@ -362,20 +341,20 @@ def patrol(db, req, *, processing=False, prepared=None):
         if event and current["deliveries"] == event["ids"]:
             if current.get("uiOnly"):
                 kv_put(db, "webhook", None)
-            elif (req.get("completed") is True and req.get("handled") == current["numbers"]
+            elif (req.get("completed") is True and handled_ok
                     and (not current["full"] or current.get("scanned"))):
                 kv_put(db, "webhook", dict(event, completed=True, securityErrors=current.get("securityErrors")))
             else:
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     if fast:
-        if not current.get("uiOnly") and req.get("completed") is True and req.get("handled") == current["numbers"]:
+        if not current.get("uiOnly") and req.get("completed") is True and handled_ok:
             nightly.count(db, "realCompleted")
             if req.get("noChange") is True and not assignments and not retired:
                 nightly.count(db, "noChange")
         kv_put(db, "patrol", None)
         return dict(ended=current["id"], unsynced=unsynced, prInvitations=pending,
                     assignments=assignments, closedPRLabels=retired,
-                    status="ended" if req.get("completed") and req.get("handled") == current["numbers"] else "blocked")
+                    status="ended" if req.get("completed") and handled_ok else "blocked")
     now = time.time()
     local = datetime.fromtimestamp(now, maintenance_time.SHANGHAI)
     opening, _ = maintenance_time.window(local)
@@ -389,6 +368,25 @@ def patrol(db, req, *, processing=False, prepared=None):
                 assignments=assignments, closedPRLabels=retired,
                 issuePRs=list(issue_pr.pending(db)),
                 unsynced=unsynced, status="blocked" if blocked or unsynced or incomplete else "ended", **audit(db))
+
+
+def patrol(db, req, *, processing=False):
+    """Serialize whole patrols across CLI calls with TTL auto-expiry and explicit reset."""
+    now = time.time()
+    if req["op"] == "reset":
+        previous = kv_get(db, "patrol")
+        kv_put(db, "patrol", None)
+        return dict(reset=previous["id"] if previous else None, schedule=patrol_status(db, now))
+    current = _active_patrol(db, now)
+    if req["op"] == "touch":
+        if not current or (req.get("id") and current["id"] != req.get("id")):
+            raise ValueError("Patrol ownership changed")
+        current["lastActiveAt"] = now_iso()
+        kv_put(db, "patrol", current)
+        return current
+    if req["op"] == "begin":
+        return _patrol_begin(db, req, now, current, processing=processing)
+    return _patrol_end(db, current, req, now)
 
 
 def verification_action(pending):
@@ -458,7 +456,7 @@ def outcomes(db, day):
     return dict(inventory=inventory, triaged=sorted(triaged), uiVerified=sorted(verified), merged=sorted(merged))
 
 
-def daily_brief(db, *, compact=False):
+def daily_brief(db, *, compact=False, with_markdown=True):
     day = core.today()
     if kv_get(db, "report") == day:
         return dict(date=day, reported=day)
@@ -470,12 +468,13 @@ def daily_brief(db, *, compact=False):
     a["completedTasks"] = len(completed)
     a["measuredTasks"] = len(measured)
     a["meanTaskTokens"] = sum(measured) // len(measured) if measured else None
+    if not with_markdown:
+        return report
     lines = [f"### 维护明细 · {report['date']}", "",
              f"- 入队消息包含实时 {a.get('realWakes', 0)} 次、凌晨汇总 {a.get('nightWakes', 0)} 次、"
              f"实测续办 {a.get('uiWakes', 0)} 次。Agent 领取 {a.get('agentStarted', 0)} 次，"
              f"完成 {a.get('agentCompleted', 0)} 次，未完成 {a.get('agentIncomplete', 0)} 次。",
-             f"- 待处理 {a['queued']} 条，最久 {a['oldestHours']} 小时。复用快照 {a.get('snapshotReused', 0)} 次，"
-             f"重新查询 {a.get('snapshotExpired', 0)} 次。本地收尾 {a.get('localBatches', 0)} 批。",
+             f"- 待处理 {a['queued']} 条，最久 {a['oldestHours']} 小时。",
              f"- 本地消化 CI {a.get('unchangedCI', 0)} 条，重复同步 {a.get('repeatSync', 0)} 条，"
              f"重复讨论 {a.get('repeatDiscussion', 0)} 条，重复投递 {a.get('replayed', 0)} 条。无变化收尾 {a.get('noChange', 0)} 次。",
              f"- 对话 Token 增量 {tokens['total']:,}，采样 {tokens['measured']} 个对话，缺失 {tokens['missing']} 个。"]
@@ -1841,7 +1840,6 @@ def check_credits(db, evidence, message):
 
 
 def merge_gate(db, item, message, integration=None):
-    import merge_issues
     if core.ui_blocked(db, item):
         raise ValueError("Pending UI verification")
     core.guard(db, item, {})
@@ -1899,7 +1897,7 @@ def merge_gate(db, item, message, integration=None):
         raise ValueError("Current assessment and maintainer approval required")
     if not manual_trigger() and review_report.latest_outcome(live) != "pass":
         raise ValueError("Publish and verify the bot review on the current head before automatic merge")
-    return merge_issues.before(db, n, (integration or {}).get("tip", ev["base"]), ev["head"],
+    return _merge_issues().before(db, n, (integration or {}).get("tip", ev["base"]), ev["head"],
                                credits=credits, message=message, integration=integration)
 
 
@@ -2017,83 +2015,26 @@ def next_batch(db, req, scanned=None):
     return dict(mode=mode(), **owner, **plan)
 
 
-def collect_event(db, event, reuse=None):
-    """Read-only network phase. The caller checks the ledger revision before applying."""
-    if event is None:
-        targets = {n for row in kv_get(db, "nightQueue", {}).values() for n in row["numbers"] if n}
-        observed = recovery.collect(db, int(time.time()))
-        targets.update(observed[1].get("numbers", []))
-        inputs = collect_scan(db, targets)
-        return dict(scan=inputs, audit=observed, security=security_alerts.collect(db),
-                    closed=closed_pr_labels.collect(db, shanghai_day(inputs[0])),
-                    policy=pr_admission.policy(), fetched=core.fetch_many(inputs[3]))
-    reuse = reuse or {}
-    fetched = core.fetch_many([n for n in event["numbers"] if n not in reuse])
-    fetched[0].update(reuse)
-    cached = kv_get(db, "prDiscovery")
-    if not cached or any(i["kind"] == "pullRequest" or pr_admission.has_invitation_label(i)
-                         or any(pr_admission.comment_command(c) or "/invite" in (c.get("body") or "") for c in i["comments"])
-                         for i in fetched[0].values()):
-        cached = pr_admission.policy()
-    return dict(fetched=fetched, policy=cached)
-
-
-def complete_scan(db, prepared=None):
-    result = scan(db, prepared)
-    result["security"] = security_alerts.sync(db, (prepared or {}).get("security"))
+def complete_scan(db):
+    result = scan(db)
+    result["security"] = security_alerts.sync(db)
     if current := kv_get(db, "patrol"):
         kv_put(db, "patrol", dict(current, scanned=True, securityErrors=result["security"]["errors"]))
     return result
 
 
-def take_plan(db, req):
-    saved = kv_get(db, "localPlan")
-    if not saved or saved["wake"] != req.get("wake") or _active_patrol(db):
-        return
-    event = kv_get(db, "webhook") or {}
-    if req.get("full"):
-        if nightly.covered(db, time.time()) or saved["day"] != shanghai_day():
-            return
-    elif (event.get("wake") != saved["wake"] or event.get("completed")
-          or event.get("ids") != saved["deliveries"]):
-        return
-    kv_put(db, "localPlan", None)
-    if (not 0 <= time.time() - saved["at"] <= 300 or saved["day"] != shanghai_day()
-            or saved["revision"] != ledger_revision(db)):
-        nightly.count(db, "snapshotExpired")
-        return
-    inputs = saved["inputs"]
-    items, missing = inputs["fetched"]
-    inputs["fetched"] = {i["number"]: i for i in items}, set(missing)
-    nightly.count(db, "snapshotReused")
-    return inputs
-
-
-def ledger_revision(db):
-    # Exclude transport counters, but invalidate on handoffs, human overrides and new deliveries.
-    return core.digest([db.execute("SELECT number,version,synced_at,inflight_token,decision_state,wake,pending_manual,"
-                                   "json_extract(item_json,'$.commits') FROM items ORDER BY number").fetchall(),
-                        db.execute("SELECT token,status FROM actions WHERE status!='done' ORDER BY token").fetchall(),
-                        db.execute("SELECT max(id) FROM decisions").fetchone(),
-                        db.execute("SELECT key,value FROM kv WHERE key NOT IN ('localPlan','dispatchStatus','relayHealth',"
-                                   "'webhook','dailyFullRetry','usageAfter','settling','relayAck','recentDeliveries') "
-                                   "AND key NOT GLOB 'activity:*' AND key NOT GLOB 'threadUsage:*' AND key NOT GLOB 'usage:*' ORDER BY key").fetchall()])
-
-
-def process_event(db, req, *, prepared=None):
+def process_event(db, req):
     if ("wake" in req) == (req.get("full") is True):
         raise ValueError("Supply a wake or full=true")
-    if prepared is None:
-        prepared = take_plan(db, req)
     claim = patrol(db, dict(op="begin", **({"wake": req["wake"]} if "wake" in req else {"full": True})),
-                   processing=True, prepared=prepared)
+                   processing=True)
     if "id" not in claim:
         return dict(status="busy" if "busy" in claim else "skipped", reason=claim.get("skipped"))
     numbers = claim.get("numbers", [])
     result = dict(id=claim["id"], numbers=numbers, full=claim["full"],
                   realtime=claim.get("realtime", False), uiOnly=claim.get("uiOnly", False))
     if claim["full"]:
-        scan_result = complete_scan(db, prepared)
+        scan_result = complete_scan(db)
         if unknown := scan_result["branches"].get("unknown"):
             result["unknownBranches"] = unknown
         result.update({k: v for k, v in claim.items() if k in ("recovery", "qualityDue", "codexDue")})
@@ -2101,9 +2042,9 @@ def process_event(db, req, *, prepared=None):
                                                   "backlogBatch", "reviewReady", "openReviewThreads") if scan_result.get(k)})
     else:
         if numbers and not claim.get("uiOnly"):
-            kv_put(db, "prDiscovery", prepared["policy"] if prepared else pr_admission.policy())
+            kv_put(db, "prDiscovery", pr_admission.policy())
         before = {n: core.get_item(db, n) for n in numbers}
-        scan_result = core.sync_numbers(db, numbers, fetched=(prepared or {}).get("fetched")) if numbers else {}
+        scan_result = core.sync_numbers(db, numbers) if numbers else {}
         result["changes"] = {n: nightly.delta(before[n], core.get_item(db, n)) for n in numbers}
     result["sync"] = {k: scan_result[k] for k in ("changed", "gone", "releasePending", "missingMergeSnapshot",
                       "prInvitations", "closedPRHistory") if scan_result.get(k)}
@@ -2154,9 +2095,12 @@ def run(db, req):
             fields = req["sections"]
             if not isinstance(fields, list) or not fields or not all(isinstance(k, str) for k in fields):
                 raise ValueError("Expected digest field names")
-            data = daily_brief(db)
+            data = daily_brief(db, with_markdown="markdown" in fields)
             if data.get("reported") == data["date"]:
                 return dict(date=data["date"], reported=data["date"])
+            unknown = [k for k in fields if k not in data]
+            if unknown:
+                raise ValueError("Unknown digest section: " + ", ".join(unknown))
             return {k: data[k] for k in fields}
         return daily_brief(db, compact=req.get("compact") is True) if req.get("brief") is True else digest(db)
     if op in ("branches", "scan", "handoff", "update-branch", "conflict-plan", "preview-conflict",
@@ -2203,17 +2147,15 @@ def run(db, req):
     if op == "mail-check":
         return check_notifications(db, n, req)
     if op == "merge-before":
-        import merge_issues
         if req.get("method", "local") != ("local" if req.get("local") is not None else "squash"):
             raise ValueError("Supply local commit SHA or explicitly select method=squash")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before merging")
-        return merge_issues.before(db, n, req["base"], req["head"],
+        return _merge_issues().before(db, n, req["base"], req["head"],
                                    credits=contribution.prepare(db, req), local=req.get("local"),
                                    message=req.get("message"), withdrawals=req.get("withdrawals"), integration=req.get("integration"))
     if op == "merge-after":
-        import merge_issues
-        result = merge_issues.after(db, n, req.get("fixed"), req.get("replies"))
+        result = _merge_issues().after(db, n, req.get("fixed"), req.get("replies"))
         if result.get("verifiedAt") or result.get("status") == "closed-without-merge":
             result["closedPRLabels"] = closed_pr_labels.on_close(db, n)
         return result
@@ -2251,14 +2193,13 @@ def run(db, req):
             core.guard(db, item, {})
         return dict(version=core.discussion_version(item), **core.direction_context(db, item))
     if op in ("prepare-credits", "check-credits"):
-        import merge_issues
         core.guard(db, item, {}, operation="credits")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before verifying")
         credits = (contribution.prepare(db, req) if op == "prepare-credits"
                    else check_credits(db, req, req.get("message")))
         if credits and item["kind"] == "pullRequest" and item["state"] == "OPEN":
-            merge_issues.remember_credits(db, n, item["headRefOid"], credits, preparing=True)
+            _merge_issues().remember_credits(db, n, item["headRefOid"], credits, preparing=True)
         if op == "prepare-credits":
             return dict(number=n, members=req.get("members", {}), credits=credits)
         return dict(number=n, checked=len(credits))

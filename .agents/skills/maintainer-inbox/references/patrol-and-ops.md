@@ -7,9 +7,7 @@
 
 ## 静默时段
 
-自动任务遵守上海时间静默规则，`manual` 触发全天为 `normal` 模式。
-
-在技能目录运行 `python3 -B scripts/inbox.py quiet today`，今天保留凌晨窗口。连续休假用 `quiet until YYYY-MM-DD`，从现在起至指定日期结束（含当天），次日零点自动恢复。用 `quiet on` 全天关闭自动 UI，`quiet off` 提前恢复原日程，`quiet status` 查询。临时静默期间每天仅允许在 `[03:00, 09:00)` 自动验证 UI，每日后台扫描仍按原日程触发。
+自动任务遵守上海时间静默规则，`manual` 触发全天为 `normal` 模式。命令行开关见[临时静默](../SKILL.md#临时静默)；`quiet today` 与 `quiet until YYYY-MM-DD` 在指定日期内全天禁止自动 UI（含 03:00–09:00），次日恢复；每日后台扫描不受影响。
 
 最后一次设置覆盖此前设置，跨工作树、重启有效。输出中 `override` 是手动设置，`through` 是最后静默日期，`schedule` 是原日程，`mode` 是自动任务实际模式。读取失败或内容异常时显示 `invalid` 并保持静默，检查后重新设置。
 
@@ -126,11 +124,9 @@
 
 从导出的技能目录执行 `python3 -B scripts/health.py --deployment <本地仓库根目录>`。对照 `devTree` 核对晚报树 ID、绑定和运行状态，按[部署核验](../SKILL.md#修改技能后的自动部署)检查监听器。异常或检查失败记入报告，提示维护者，不自行部署或恢复巡查。
 
-本地消化率按路由成功的事件子项计算，重复投递另计。无变化收尾只计显式确认。任务 Token 按绑定至完成的对话增量统计，缺失不按零计算，不与各角色采样相加。本地报告记录 `digest.activity` 的实时与汇总唤醒次数、延后事件、重复 CI、重任务、积压和最久等待。超过 24 小时提示检查。`tokens.byRole` 按事件、静态审查、开发、UI 和安全任务汇总本地对话当日首次登记后的 Token 增量。同一对话按首次角色计一次，缺失计入 `missing`。复用对话可能混入人工操作，登记前、跨日及最后采样后的用量可能遗漏。`previousDays` 提供过去六天已有的采样，结合今天满七天后对照积压评估是否需要预算，不据此自动限额或推算套餐扣费。
+本地报告记录 `digest.activity` 的唤醒次数、延后事件、本地过滤、积压、最久等待（超过 24 小时提示检查）及 `tokens.byRole`（缺失计入 `missing`，不与任务增量相加，不据此自动限额或推算套餐扣费）。`previousDays` 提供近 6 天已有采样，满 7 天后对照积压评估预算。
 
-监听器先将事件写入本地 `routePending`，按帖子独立分类，失败后从一分钟起退避重试，最长一小时。每天完整扫描成功后，在窗口内每五分钟检查桌面是否空闲，仅对仍需实测的帖子发起 UI 续办，与常规分配共用优先级和等待轮转。领取只让同帖自动续办冷却 30 分钟，未启动、临时中断可在窗口内重试。显式延期遵守登记的时间，完成后移出队列。
-
-每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。先用 `flow` 的 `{"op":"digest","brief":true,"compact":true}`，复用 markdown 和待决项，分别统计入队、实际领取、完成和本地消化，确认异常或缺项才按需读取完整 digest、分项 status、 `list --queue`、`list --daily`、`list --all`、任务和操作记录和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
+每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。先用 `flow` 的 `{"op":"digest","brief":true,"compact":true}`，复用 markdown 和待决项，确认异常或缺项才按需读取 `sections`、完整 digest、分项 status、`list --queue`、`list --daily`、`list --all`、任务和操作记录和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
 
 ### 聊天晚报
 

@@ -43,8 +43,10 @@ class TriggerPolicyTests(unittest.TestCase):
             with patch.object(maintenance_time, "shanghai_day", return_value="2027-01-01"):
                 maintenance_time.quiet_command("today")
             self.assertEqual(maintenance_time.task_mode(friday), "normal")
+            self.assertEqual(maintenance_time.mode(friday.replace(hour=4)), "quiet")
             os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
             self.assertEqual(maintenance_time.task_mode(friday), "quiet")
+            self.assertEqual(maintenance_time.task_mode(friday.replace(hour=4)), "quiet")
             self.assertEqual(maintenance_time.scheduled_mode(friday), "quiet")
             self.assertEqual(maintenance_time.quiet_status(friday + timedelta(hours=10))["override"], "off")
             saturday = friday + timedelta(hours=13)
@@ -62,7 +64,7 @@ class TriggerPolicyTests(unittest.TestCase):
             self.assertEqual(maintenance_time.mode(friday), "quiet")
             self.assertEqual(maintenance_time.mode(friday.replace(hour=20)), "quiet")
 
-    def test_night_window_includes_holidays(self):
+    def test_quiet_until_blocks_all_day_and_defers_first_full_window(self):
         monday = datetime(2027, 1, 4, tzinfo=maintenance_time.SHANGHAI)
         with tempfile.TemporaryDirectory() as home, patch.object(
             maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
@@ -72,11 +74,19 @@ class TriggerPolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     maintenance_time.quiet_command("until", invalid)
             for day in range(3):
-                for hour, minute, expected in ((2, 59, "quiet"), (3, 0, "normal"),
-                                               (8, 59, "normal"), (9, 0, "quiet"), (18, 59, "quiet")):
+                for hour, minute in ((2, 59), (3, 0), (8, 59), (9, 0), (18, 59)):
                     local = monday + timedelta(days=day, hours=hour, minutes=minute)
-                    self.assertEqual(maintenance_time.mode(local.astimezone(timezone.utc)), expected)
-            self.assertEqual(maintenance_time.mode(monday + timedelta(days=3, hours=9)), "quiet")
+                    self.assertEqual(maintenance_time.mode(local.astimezone(timezone.utc)), "quiet")
+            thursday = monday + timedelta(days=3)
+            self.assertEqual(maintenance_time.mode(thursday.replace(hour=3)), "normal")
+            self.assertEqual(maintenance_time.mode(thursday.replace(hour=9)), "quiet")
+            set_ts = monday.replace(hour=10).timestamp()
+            os.utime(maintenance_time.QUIET_FILE, (set_ts, set_ts))
+            start, end = maintenance_time.first_full_window("2027-01-04T10:00:00+08:00")
+            self.assertEqual((start.date().isoformat(), start.hour, end.hour), ("2027-01-07", 3, 9))
+            # Items queued before quiet was enabled keep their historical window.
+            old_start, old_end = maintenance_time.first_full_window("2027-01-01T10:00:00+08:00")
+            self.assertEqual((old_start.date().isoformat(), old_start.hour, old_end.hour), ("2027-01-02", 3, 9))
 
     def test_unset_trigger_defaults_to_manual_and_quiet_hours_apply_to_auto(self):
         self.assertEqual(maintenance_time.trigger(), "manual")

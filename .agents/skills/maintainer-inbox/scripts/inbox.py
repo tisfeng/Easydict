@@ -515,6 +515,13 @@ def kv_get(db, key, default=None):
     row = db.execute("SELECT value FROM kv WHERE key=?", (str(key),)).fetchone()
     return json.loads(row[0]) if row else default
 
+def handled_complete(handled, expected):
+    """Require every expected number once, ignoring order and rejecting non-integers or duplicates."""
+    if not isinstance(handled, list) or not all(type(n) is int for n in handled):
+        return False
+    return len(handled) == len(expected) and set(handled) == set(expected)
+
+
 def realtime_scope(db):
     if policy.trigger() in ("webhook", "auto"):
         patrol = kv_get(db, "patrol") or {}
@@ -1293,10 +1300,6 @@ def _collect_changed_open_numbers(db, kind, branch_rows=None):
 
 def refresh_items(db, numbers, changed, gone, *, require_existing=False):
     found, missing = fetch_many(numbers)
-    store_fetched(db, found, missing, changed, gone, require_existing=require_existing)
-
-
-def store_fetched(db, found, missing, changed, gone, *, require_existing=False):
     for n, item in found.items():
         if _upsert_item(db, item, fetched=True):
             changed.append(n)
@@ -1344,16 +1347,10 @@ def sync_result(db, changed, gone, targets=None, *, all_holds=False):
                 prInvitations=pr_admission.refresh_invitations(db))
 
 
-def sync_numbers(db, numbers, *, all_holds=False, fetched=None):
+def sync_numbers(db, numbers, *, all_holds=False):
     numbers = list(numbers)
     changed, gone = [], []
-    if fetched is None:
-        refresh_items(db, numbers, changed, gone)
-    else:
-        found, missing = fetched
-        if set(found) | set(missing) != set(numbers) or set(found).intersection(missing):
-            raise ValueError("Incomplete snapshot")
-        store_fetched(db, found, missing, changed, gone)
+    refresh_items(db, numbers, changed, gone)
     return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
 
 

@@ -444,7 +444,7 @@ def assess(db, req):
 
 def discovery(db, p, scope):
     return dict(policy=p, pending=queue(db, p, scope),
-                uncertain={n if scope is not None else str(n): row["token"] for n, row in core.numbered(db, "prPending", scope)},
+                uncertain={str(n): row["token"] for n, row in core.numbered(db, "prPending", scope)},
                 assess=[r for r in pending_report(db, scope) if not r.get("summary")])
 
 

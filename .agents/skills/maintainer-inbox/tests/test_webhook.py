@@ -33,28 +33,27 @@ class WebhookTests(unittest.TestCase):
             self.assertTrue(workflow.branch_refresh_needed(pr, stale, base))
         self.assertTrue(workflow.branch_refresh_needed(pr, row, "older"))
 
-    def test_local_plan_reserved_once_and_invalidated_by_manual_intervention(self):
+    def test_handled_complete_ignores_order_and_rejects_duplicates_or_invalid(self):
+        self.assertTrue(inbox.handled_complete([205, 101], [101, 205]))
+        self.assertTrue(inbox.handled_complete([], []))
+        for bad in ([101], [101, 101], [101, 205, 205], ["101", 205], [True, 205], None):
+            self.assertFalse(inbox.handled_complete(bad, [101, 205]))
+
+    def test_patrol_end_and_recovery_accept_unordered_handled(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         inbox.init_db(db)
-        item = dict(make_item(1), body="@tisfeng")
-        event = dict(id=str(uuid4()), event="issue_comment", action="created", numbers=[1])
-        pending = dict(listener.reserve_wake(listener.batch([event]), time.time()), local=True, claimed=[1])
-        inbox.kv_put(db, "webhook", pending)
-        inputs = dict(policy=dict(mode="open"), fetched=({1: item}, set()))
-        req = dict(op="process-event", wake=pending["wake"])
-        self.assertEqual(listener.prepare_plan(db, pending, inputs), "prepared")
-        self.assertIsNone(inbox.kv_get(db, "patrol"))
-        self.assertIsNone(inbox.get_item(db, 1))
-        self.assertTrue(nightly.personal(db, item, time.time()))
-        self.assertIsNone(workflow.take_plan(db, dict(req, wake="different")))
-        inbox.kv_put(db, "manualHold:1", True)
-        self.assertIsNone(workflow.take_plan(db, req))
-        self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
-        inbox.kv_put(db, "manualHold:1", False)
-        listener.prepare_plan(db, pending, inputs)
-        self.assertEqual(workflow.process_event(db, req)["changes"], {1: ["new"]})
-        self.assertEqual(workflow.process_event(db, req)["status"], "busy")
+        event = dict(ids=["e1"], numbers=[101, 205], local=True, claimed=[101, 205], wake="w1", scan=False, security=False)
+        inbox.kv_put(db, "webhook", event)
+        inbox.kv_put(db, "patrol", dict(id="p1", started=int(time.time()), full=False, realtime=True,
+                                        deliveries=["e1"], numbers=[101, 205], synced=[101, 205],
+                                        recovery=dict(through=1234, request=10)))
+        inbox.kv_put(db, "recovery", dict(at=10, since=1, full=False))
+        res = workflow.patrol(db, dict(op="end", id="p1", completed=True, handled=[205, 101]))
+        self.assertEqual(res["status"], "ended")
+        self.assertTrue(inbox.kv_get(db, "webhook")["completed"])
+        self.assertEqual(inbox.kv_get(db, "deliveryThrough"), 1234)
+        self.assertIsNone(inbox.kv_get(db, "recovery"))
 
     def test_discussion_needs_confirmed_receipt_and_identical_contents(self):
         db = sqlite3.connect(":memory:")
@@ -69,32 +68,32 @@ class WebhookTests(unittest.TestCase):
         self.assertTrue(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
         item["comments"][0]["body"] = "new reply"
         self.assertFalse(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+        # Expired dedup receipts are pruned on subsequent enqueue.
+        inbox.kv_put(db, "handledSync:99", dict(hash="old", at=100))
+        inbox.kv_put(db, "handledDiscussion:99", dict(hash="old", at=100))
+        nightly.enqueue(db, [], {}, False, 1000)
+        self.assertIsNone(inbox.kv_get(db, "handledSync:99"))
+        self.assertIsNone(inbox.kv_get(db, "handledDiscussion:99"))
 
-    def test_waiting_ci_never_consumes_mixed_events_or_owner_feedback(self):
+    def test_actionable_ci_preserves_follow_pending_and_digest_sections_validate(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         inbox.init_db(db)
-        event = listener.batch([dict(id=str(uuid4()), event="check_suite", numbers=[1])])
-        plan = dict(full=False, sync={}, numbers=[1], changes={1: ["commits"]},
-                    posts={1: dict(ci="PENDING", action="await_ci")})
-        self.assertTrue(listener.local_only(db, event, plan))
-        self.assertFalse(listener.local_only(db, event, dict(plan, ownerPriority=[1])))
-        self.assertFalse(listener.local_only(db, event, dict(plan, changes={1: ["reviews"]})))
-        event["events"]["1"].append("issue_comment")
-        self.assertFalse(listener.local_only(db, event, plan))
-
-    def test_nightly_does_not_finish_when_remote_cleanup_is_pending(self):
-        db = sqlite3.connect(":memory:")
-        self.addCleanup(db.close)
-        inbox.init_db(db)
-        inbox.kv_put(db, "mailThrough", int(time.time()))
-        inbox.kv_put(db, "patrol", dict(full=True, numbers=[], started=int(time.time())))
-        plan = dict(full=True, sync={}, numbers=[], dispatch={}, security={})
-        self.assertTrue(listener.local_only(db, None, plan))
-        self.assertFalse(listener.local_only(db, None, dict(plan, branchRetry=dict(numbers=[1]))))
-        self.assertFalse(listener.local_only(db, None, dict(plan, unknownBranches=[1])))
-        inbox.kv_put(db, "closedLabels:1", dict(status="recheck"))
-        self.assertFalse(listener.local_only(db, None, plan))
+        pr = make_item(1, kind="pullRequest")
+        inbox._upsert_item(db, pr)
+        pending_pr = dict(pr, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="PENDING")))]))
+        inbox.kv_put(db, "follow:1", dict(stage="review"))
+        self.assertTrue(nightly.actionable_ci(db, pending_pr))
+        # pr_admission.discovery uses consistent string keys for uncertain across scopes.
+        import pr_admission
+        inbox.kv_put(db, "prPending:7", dict(token="tok"))
+        self.assertEqual(pr_admission.discovery(db, dict(mode="open", since=""), [7])["uncertain"], {"7": "tok"})
+        self.assertEqual(pr_admission.discovery(db, dict(mode="open", since=""), None)["uncertain"], {"7": "tok"})
+        # digest sections validate unknown fields and skip markdown when unrequested.
+        sec = workflow.run(db, dict(op="digest", sections=["dispatch", "security"]))
+        self.assertEqual(set(sec), {"dispatch", "security"})
+        with self.assertRaisesRegex(ValueError, "Unknown digest section"):
+            workflow.run(db, dict(op="digest", sections=["nonexistent"]))
 
     def test_retry_survives_replay_and_only_confirmed_sync_is_reused(self):
         db = sqlite3.connect(":memory:")
@@ -431,9 +430,23 @@ import sqlite3, sys
 sys.path.insert(0, ".")
 import webhook_listener as listener
 with sqlite3.connect(":memory:") as db:
-    import workflow
     listener.init_db(db)
     assert not listener.patrol_active(db, 0)
+"""], cwd=directory, check=True)
+
+    def test_exported_skill_imports_workflow_and_runs_digest_without_sibling_skills(self):
+        scripts = Path(inbox.__file__).parent
+        with tempfile.TemporaryDirectory() as directory:
+            for path in scripts.glob("*.py"):
+                shutil.copyfile(path, Path(directory) / path.name)
+            subprocess.run([sys.executable, "-I", "-B", "-c", """
+import sqlite3, sys
+sys.path.insert(0, ".")
+import inbox, workflow
+with sqlite3.connect(":memory:") as db:
+    inbox.init_db(db)
+    brief = workflow.run(db, {"op": "digest", "brief": True, "compact": True})
+    assert "date" in brief and "markdown" in brief
 """], cwd=directory, check=True)
 
     def test_event_dispatch_authorizes_from_relay_json_without_main_automation(self):

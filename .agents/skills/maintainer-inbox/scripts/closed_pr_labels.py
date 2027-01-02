@@ -47,20 +47,14 @@ def history(db):
         cursor = page["pageInfo"]["endCursor"]
 
 
-def collect(db, day):
+def discover(db, day):
     """Backfill absent snapshots independently of the main event cursor."""
     if core.kv_get(db, "closedLabelDay") == day:
         return dict(status="covered")
     try:
-        return history(db)
+        report = history(db)
     except CHECK_ERRORS as exc:
         return dict(status="recheck", error=type(exc).__name__)
-
-
-def discover(db, day, observed=None):
-    report = observed or collect(db, day)
-    if "status" in report:
-        return report
     for row in report["plans"]:
         if row["status"] == "ready":
             core.kv_put(db, f"closedLabels:{row['number']}", dict(status="recheck"))

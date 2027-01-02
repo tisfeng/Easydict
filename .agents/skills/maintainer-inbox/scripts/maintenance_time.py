@@ -55,7 +55,8 @@ def quiet_status(now=None):
         except ValueError:
             override = "invalid"
     schedule = scheduled_mode(now)
-    return dict(override=override, schedule=schedule, mode="quiet" if override in ("on", "invalid") else schedule,
+    return dict(override=override, schedule=schedule,
+                mode="quiet" if override in ("on", "today", "until", "invalid") else schedule,
                 through=value if override in ("today", "until") else None)
 
 
@@ -103,7 +104,19 @@ def desktop_idle():
 def first_full_window(since):
     queued = datetime.fromisoformat(since).astimezone(SHANGHAI)
     start, end = window(queued)
-    return window(queued + timedelta(days=1)) if queued > start else (start, end)
+    if queued > start:
+        start, end = window(queued + timedelta(days=1))
+    status = quiet_status(start)
+    if status["override"] in ("today", "until") and status["through"]:
+        try:
+            set_day = shanghai_day(QUIET_FILE.stat().st_mtime)
+        except OSError:
+            set_day = None
+        if set_day and start.date().isoformat() >= set_day:
+            resume = datetime.strptime(status["through"], "%Y-%m-%d").replace(tzinfo=SHANGHAI) + timedelta(days=1)
+            if resume > start:
+                start, end = window(resume)
+    return start, end
 
 
 def trigger():

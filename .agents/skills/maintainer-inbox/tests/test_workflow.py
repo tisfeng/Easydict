@@ -119,12 +119,13 @@ class MaintenanceWorkflow(unittest.TestCase):
         def plan(stamp):
             return flow.ui_followup(item, pending, True, flow.datetime.fromisoformat(stamp + "+08:00"))
 
-        self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
-        self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
-        self.assertIn("overdueSince", plan("2026-12-26T09:00"))
-        pending["progressAt"] = "2026-12-26T03:01:00+08:00"
-        self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
-        self.assertIn("overdueSince", plan("2026-12-27T09:00"))
+        with patch.object(flow.maintenance_time, "QUIET_FILE", flow.Path("/nonexistent/ui-quiet")):
+            self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
+            self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
+            self.assertIn("overdueSince", plan("2026-12-26T09:00"))
+            pending["progressAt"] = "2026-12-26T03:01:00+08:00"
+            self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
+            self.assertIn("overdueSince", plan("2026-12-27T09:00"))
 
     def test_released_deferral_allows_a_full_window_before_reporting_delay(self):
         for kind in ("issue", "pullRequest"):
@@ -1046,7 +1047,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
             flow.scan(self.db)
-            sync.assert_called_once_with(self.db, [1], all_holds=True, fetched=None)
+            sync.assert_called_once_with(self.db, [1], all_holds=True)
         with self.assertRaises(ValueError):
             self.invoke("gate")
         self.invoke("reserve")
