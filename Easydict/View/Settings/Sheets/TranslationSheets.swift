@@ -255,7 +255,7 @@ struct SpeechSettingsSheet: View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("setting.speech.voice")
+                        Text(TTSServiceType.offline.localizedStringResource)
                         Text(verbatim: previewText)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)

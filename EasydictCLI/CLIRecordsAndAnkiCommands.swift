@@ -103,8 +103,9 @@ struct SpeakCommand: ParsableCommand {
         commandName: "speak",
         abstract: "Speak text aloud using Easydict's text-to-speech (TTS) engine.",
         discussion: """
-        Without -s, use the app's speech preferences. With -s mili-tts, language detection and
-        speech stay on your Mac. Apple speech handles unsupported languages and British English.
+        Without -s, use the app's speech preferences. Mili TTS (-s mili-tts) reads Mandarin,
+        US English and mixed text offline. Language detection stays on your Mac.
+        Apple speech handles unsupported languages and British English.
 
         EXAMPLES:
           edict speak "Hello, world!"

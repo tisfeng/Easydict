@@ -85,7 +85,7 @@ extension TTSServiceType: CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .offline:
-            "setting.speech.offline.header"
+            "setting.tts_service.options.mili"
         case .youdao:
             "setting.tts_service.options.youdao"
         case .bing:

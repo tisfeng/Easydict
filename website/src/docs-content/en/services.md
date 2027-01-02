@@ -28,7 +28,7 @@ The Services settings use these access types:
 | MDict | No key | Queries user-imported MDX/MDD dictionaries directly. |
 | Youdao | No key | Online dictionary and speech. You can select it just for individual English words. |
 
-Choose a default and fallback under Settings → Translation → Speech. The built-in mili-tts model is for speech only. You don’t need to add it to a query window.
+Choose a default and fallback under Settings → Translation → Speech. The built-in Mili TTS service reads Mandarin, US English and mixed text offline. You don’t need to add it to a query window.
 
 ## AI translation
 

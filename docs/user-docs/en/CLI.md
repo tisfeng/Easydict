@@ -171,7 +171,7 @@ easydict selected-text
 
 Speaks text aloud using Easydict's TTS configuration. Press `Ctrl+C` to stop playback.
 
-Omit `-s` to use the app’s English word, default, and fallback preferences. With `-s mili-tts`, language detection and speech synthesis stay on your Mac. Apple handles British English and unsupported languages. `--voice` and `--rate` override app settings for this request only.
+Omit `-s` to use the app’s English word, default, and fallback preferences. With Mili TTS (`-s mili-tts`), language detection and speech synthesis stay on your Mac. Apple handles British English and unsupported languages. `--voice` and `--rate` override app settings for this request only.
 
 | Option | Description |
 | --- | --- |

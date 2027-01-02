@@ -49,7 +49,7 @@ Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dict
 - 🚀 Automatic language detection and 52 translation languages
 - 🖱️ Translate selected text by hovering over the lookup icon or pressing a shortcut
 - 📸 Translate a screenshot or copy the recognized text straight to the clipboard
-- 🔊 [Text to speech](./docs/user-docs/en/GUIDE.md#speech): hear Mandarin, US English, or a mix of both offline with the built-in mili-tts model
+- 🔊 [Text to speech](./docs/user-docs/en/GUIDE.md#speech): hear Mandarin, US English, or a mix of both offline with the built-in Mili TTS model
 - 🌐 Choose from over 20 services, including system dictionaries, online translation, and local AI models
 
 **If you like this app, please consider giving it a [Star](https://github.com/tisfeng/Easydict) ⭐️, thanks! (^-^)**
