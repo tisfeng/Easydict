@@ -134,9 +134,9 @@ function scheduleContentHeight() {
 function notifyContentHeight() {
   var body = document.body;
   var element = document.documentElement;
+  // Root scrollHeight includes the previous viewport even after wider text reflows.
   var scrollHeight = Math.max(
     body ? body.scrollHeight : 0,
-    element ? element.scrollHeight : 0,
     body ? body.offsetHeight : 0,
     element ? element.offsetHeight : 0
   );

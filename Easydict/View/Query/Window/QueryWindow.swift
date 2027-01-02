@@ -23,6 +23,8 @@ final class QueryWindow: NSPanel, NSWindowDelegate {
         super.init(contentRect: frame, styleMask: style, backing: .buffered, defer: true)
         controller.baseQueryWindow = self
         contentViewController = controller
+        setFrame(frame, display: false)
+        applyColumnMinimum()
         isReleasedWhenClosed = false
         isFloatingPanel = type != .main
         hidesOnDeactivate = false
@@ -86,6 +88,27 @@ final class QueryWindow: NSPanel, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) {
         QueryWindowMetrics.shared.save(self)
+    }
+
+    /// Restore the saved outer frame before placement, growing from its top left if necessary.
+    func applyColumnMinimum() {
+        guard controller.table.sideBySide else { return }
+        let saved = frame
+        let minimum = CGSize(width: QueryWindowMetrics.shared.minimum.width * 2 + 10, height: 240)
+        maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        minSize = minimum
+        guard saved.width < minimum.width || saved.height < minimum.height else { return }
+        let height = max(saved.height, minimum.height)
+        var expanded = CGRect(
+            x: saved.minX,
+            y: saved.maxY - height,
+            width: max(saved.width, minimum.width),
+            height: height
+        )
+        if let screen = screen ?? QueryWindowGeometry.screen(for: saved) {
+            expanded = QueryWindowGeometry.fitting(expanded, in: screen.visibleFrame)
+        }
+        setFrame(expanded, display: false)
     }
 
     func scheduleDocumentDiscard() {

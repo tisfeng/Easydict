@@ -8,6 +8,8 @@
 
 import AppKit
 
+// MARK: - QueryTable
+
 /// Owns the table's row mapping, visible controls and measurements for one window.
 final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: Lifecycle
@@ -51,9 +53,12 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
 
     // MARK: Internal
 
+    private(set) var sideBySide = false
     let input: QueryInputView
     let language: LanguageBarView
     var onResize: ((ResultGrowth) -> ())?
+
+    private(set) var measuredWidth: CGFloat = 0
 
     var measuredHeight: CGFloat {
         entries.reduce(0) { $0 + height(of: $1) + table.intercellSpacing.height }
@@ -66,11 +71,18 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
 
     func reload(_ rows: [ResultRowState], model: QueryModel) {
         let config = AppConfiguration.shared
+        let useColumns = config.usesSideBySideLayout(windowType: windowType)
+        if sideBySide && !useColumns {
+            input.removeFromSuperview()
+            language.removeFromSuperview()
+        }
+        sideBySide = useColumns
+        updateBackground()
         entries = []
-        if config.showInputTextField(key: .inputFieldCellVisible, windowType: windowType) {
+        if !sideBySide, config.showInputTextField(key: .inputFieldCellVisible, windowType: windowType) {
             entries.append(.input)
         }
-        if config.showInputTextField(key: .selectLanguageCellVisible, windowType: windowType) {
+        if !sideBySide, config.showInputTextField(key: .selectLanguageCellVisible, windowType: windowType) {
             entries.append(.language)
         }
         entries += rows.map(Entry.result)
@@ -88,6 +100,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func remeasure() {
+        measuredWidth = contentSize.width
         table.sizeLastColumnToFit()
         let hidden = window?.isVisible != true
         for case let .result(row) in entries {
@@ -193,7 +206,11 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
             return inputHeight.isFinite ? max(inputHeight, minimum) : minimum
         case .language: return 35
         case let .result(row):
-            return row.isExpanded ? max(row.height, ResultCardView.headerHeight) : ResultCardView.headerHeight
+            let height = row.isExpanded ? max(row.height, ResultCardView.headerHeight) : ResultCardView.headerHeight
+            if sideBySide, entries.count == 1 {
+                return max(height, bounds.height - contentInsets.bottom - table.intercellSpacing.height)
+            }
+            return height
         }
     }
 
@@ -202,12 +219,107 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
         let view = cards[key] ?? ResultCardView(frame: .zero)
         cards[key] = view
         view.frame.size.width = cellWidth
-        view.display(row)
+        view.display(row, serviceBarBelow: sideBySide)
         return view
     }
 
     private func updateBackground() {
         backgroundColor = queryColors.window
-        table.backgroundColor = backgroundColor
+        drawsBackground = !sideBySide
+        table.backgroundColor = sideBySide ? .clear : backgroundColor
+    }
+}
+
+// MARK: - QueryColumns
+
+/// The same controls move from table rows into the fixed left column and language bar.
+final class QueryColumns: NSView {
+    // MARK: Lifecycle
+
+    init(table: QueryTable) {
+        self.table = table
+        super.init(frame: table.frame)
+        autoresizesSubviews = false
+        field.wantsLayer = true
+        field.layer?.cornerRadius = 8
+        addSubview(table)
+        arrange()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrollerChanged), name: NSScroller.preferredScrollerStyleDidChangeNotification,
+            object: nil
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    // MARK: Internal
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        field.layer?.backgroundColor = queryColors.result.cgColor
+    }
+
+    override func layout() {
+        super.layout()
+        if table.sideBySide {
+            let gutter = table.scrollerStyle == .legacy
+                ? NSScroller
+                .scrollerWidth(for: table.verticalScroller?.controlSize ?? .small, scrollerStyle: .legacy) : 0
+            let width = max(0, (bounds.width - 30 - gutter) / 2)
+            let height = max(0, bounds.height - 55.5)
+            table.language.frame = NSRect(x: 10, y: bounds.height - 38.5, width: width * 2 + 10, height: 35)
+            table.input.frame = NSRect(x: 10, y: 10, width: width, height: height)
+            field.frame = NSRect(x: width + 20, y: 10, width: width, height: height)
+            table.frame = NSRect(x: width + 10, y: 0, width: width + 20 + gutter, height: height + 13.5)
+            table.layoutSubtreeIfNeeded()
+            updateMask()
+        } else {
+            table.frame = bounds
+        }
+        if abs(table.measuredWidth - table.contentSize.width) >= 0.5 {
+            table.remeasure()
+        } else if table.sideBySide {
+            table.updateHeights()
+        }
+    }
+
+    func arrange() {
+        if table.sideBySide {
+            addSubview(table.input)
+            addSubview(table.language)
+            addSubview(field, positioned: .below, relativeTo: table)
+            field.layer?.backgroundColor = queryColors.result.cgColor
+        } else {
+            field.removeFromSuperview()
+            table.layer?.mask = nil
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    // MARK: Private
+
+    private let table: QueryTable
+    private let field = NSView(frame: .zero)
+
+    @objc
+    private func scrollerChanged() {
+        needsLayout = true
+    }
+
+    private func updateMask() {
+        let rect = table.convert(field.frame, from: self)
+        let path = CGMutablePath()
+        path.addRoundedRect(in: rect, cornerWidth: 8, cornerHeight: 8)
+        if let scroller = table.verticalScroller {
+            let strip = scroller.frame
+            let x = max(rect.maxX, strip.minX)
+            path.addRect(CGRect(x: x, y: strip.minY, width: max(0, strip.maxX - x), height: strip.height))
+        }
+        let mask = CAShapeLayer()
+        mask.frame = table.bounds
+        mask.path = path
+        table.layer?.mask = mask
     }
 }

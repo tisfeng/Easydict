@@ -74,4 +74,9 @@ extension AppConfiguration {
     func showInputTextField(key: WindowConfigurationKey, windowType: QueryWindowType) -> Bool {
         Defaults[windowConfigurationKey(key, windowType: windowType, defaultValue: true)]
     }
+
+    /// Whether the query window shows the input and the results side by side.
+    func usesSideBySideLayout(windowType: QueryWindowType) -> Bool {
+        Defaults[windowConfigurationKey(.sideBySideLayout, windowType: windowType, defaultValue: false)]
+    }
 }

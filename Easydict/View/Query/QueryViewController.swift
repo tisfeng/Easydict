@@ -47,7 +47,9 @@ final class QueryViewController: NSViewController {
         }
     }
 
-    override func loadView() { view = table }
+    override func loadView() {
+        view = QueryColumns(table: table)
+    }
 
     override func viewWillAppear() {
         super.viewWillAppear()
@@ -204,7 +206,12 @@ final class QueryViewController: NSViewController {
     }
 
     private func reload() {
+        let wasSideBySide = table.sideBySide
         table.reload(session.results.rows, model: model)
+        if wasSideBySide != table.sideBySide, isViewLoaded, let columns = view as? QueryColumns {
+            columns.arrange()
+            layout.apply(animated: false)
+        }
         updateInput(.none)
     }
 

@@ -39,8 +39,7 @@ final class QueryWindowLayout {
     }
 
     func windowDidResize() {
-        guard !applying, abs(table.contentSize.width - lastWidth) >= 0.5 else { return }
-        lastWidth = table.contentSize.width
+        guard !applying, abs(table.contentSize.width - table.measuredWidth) >= 0.5 else { return }
         table.remeasure()
     }
 
@@ -64,6 +63,15 @@ final class QueryWindowLayout {
         guard let window, !applying else { return }
         applying = true
         dirty = false
+        if table.sideBySide {
+            pendingGrowth = .none
+            window.applyColumnMinimum()
+            window.contentView?.layoutSubtreeIfNeeded()
+            table.updateHeights()
+            applying = false
+            restoreFocusIfNeeded(window)
+            return
+        }
         let growth = pendingGrowth
         pendingGrowth = .none
         table.layoutSubtreeIfNeeded()
@@ -80,7 +88,6 @@ final class QueryWindowLayout {
         limit(window, from: min(old.height, frame.height), to: max(old.height, frame.height))
         let animate = animated && window.isVisible && !window.inLiveResize
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        lastWidth = table.contentSize.width
         if window.resultGrowthAnchor != nil {
             window.resultGrowthAnchor = QueryWindowGeometry.topLeft(frame)
         }
@@ -95,7 +102,7 @@ final class QueryWindowLayout {
         } completionHandler: { [weak self, weak window] in
             Task { @MainActor [weak self, weak window] in
                 guard let self, let window else { return }
-                limit(window, from: frame.height, to: frame.height)
+                if !table.sideBySide { limit(window, from: frame.height, to: frame.height) }
                 table.updateHeights()
                 applying = false
                 restoreFocusIfNeeded(window)
@@ -110,7 +117,6 @@ final class QueryWindowLayout {
     private let table: QueryTable
     private let titleHeight: CGFloat = 28
     private let metrics = QueryWindowMetrics.shared
-    private var lastWidth: CGFloat = 0
     private var applying = false
     private var scheduled = false
     private var dirty = false

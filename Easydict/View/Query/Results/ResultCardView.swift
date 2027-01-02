@@ -47,7 +47,14 @@ final class ResultCardView: NSView {
         updateBackground()
     }
 
-    func display(_ state: ResultRowState) {
+    override func layout() {
+        super.layout()
+        if serviceBarBelow { header.frame.origin.y = max(0, bounds.height - Self.headerHeight) }
+    }
+
+    func display(_ state: ResultRowState, serviceBarBelow: Bool = false) {
+        self.serviceBarBelow = serviceBarBelow
+        needsLayout = true
         if state !== row { content.detachPage() }
         row = state
         state.synchronize()
@@ -57,6 +64,7 @@ final class ResultCardView: NSView {
 
     // MARK: Private
 
+    private var serviceBarBelow = false
     private let header = ResultHeaderView(frame: .zero)
     private let content = ResultContentView(frame: .zero)
     private let toolbar = ResultToolbarView(frame: .zero)
@@ -76,12 +84,12 @@ final class ResultCardView: NSView {
         let presentation = ResultPresentation(row)
         let width = bounds.width
         let height = content.display(presentation, for: row, width: width)
-        content.frame = NSRect(x: 0, y: Self.headerHeight, width: width, height: height)
+        content.frame = NSRect(x: 0, y: serviceBarBelow ? 0 : Self.headerHeight, width: width, height: height)
         toolbar.isHidden = row.awaitingDictionary
         toolbar.display(presentation, for: row)
         toolbar.frame = NSRect(x: 0, y: content.frame.maxY, width: width, height: ResultToolbarView.height)
         // Keep the previous height while reloading a discarded document.
-        if !row.awaitingDictionary { row.height = toolbar.frame.maxY }
+        if !row.awaitingDictionary { row.height = toolbar.frame.maxY + (serviceBarBelow ? Self.headerHeight : 0) }
     }
 
     private func updateBackground() {
