@@ -112,6 +112,15 @@ public class AppleTranslation {
         return response.targetText
     }
 
+    /// Detaches the hidden translation hosting view or closes the fallback window.
+    @MainActor
+    public func teardown() {
+        translationController.view.removeFromSuperview()
+        translationWindow?.close()
+        translationWindow = nil
+        attachedWindow = nil
+    }
+
     // MARK: Private
 
     private let manager = TranslationManager()

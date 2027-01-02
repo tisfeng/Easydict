@@ -34343,61 +34343,61 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ersetzt Text im Kompatibilitätsmodus. Das funktioniert in manchen Apps zuverlässiger."
+            "value" : "Beim manuellen Ersetzen kann der Kompatibilitätsmodus in manchen Apps zuverlässiger sein."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When enabled, text replacement will use compatibility mode, which works better in certain applications."
+            "value" : "Use compatibility mode for manual replacements to improve reliability in some apps."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando está habilitado, el reemplazo de texto usará el modo de compatibilidad, que funciona mejor en ciertas aplicaciones."
+            "value" : "El modo de compatibilidad puede mejorar la fiabilidad del reemplazo manual en algunas apps."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilise le mode de compatibilité pour remplacer le texte. Cette méthode est plus fiable dans certaines apps."
+            "value" : "Le mode de compatibilité peut améliorer la fiabilité du remplacement manuel dans certaines apps."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa la modalità compatibilità per sostituire il testo. In alcune app questo metodo è più affidabile."
+            "value" : "La modalità compatibilità può rendere più affidabile la sostituzione manuale in alcune app."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有効にすると、テキスト置換が互換モードを使用し、一部のアプリでより適切に動作します。"
+            "value" : "手動置換に互換モードを使用します。一部のアプリで置換の成功率が向上します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "텍스트를 대치할 때 호환 모드를 사용합니다. 일부 앱에서는 이 방식이 더 안정적입니다."
+            "value" : "수동으로 바꿀 때 호환 모드를 사용하면 일부 앱에서 더 안정적으로 작동합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa o modo de compatibilidade para substituir texto. Esse método funciona melhor em alguns apps."
+            "value" : "O modo de compatibilidade pode tornar a substituição manual mais confiável em alguns apps."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Текст заменяется в режиме совместимости. В некоторых приложениях этот способ работает надёжнее."
+            "value" : "В некоторых приложениях режим совместимости повышает надёжность замены вручную."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ak je povolené, nahrádzanie textu bude používať režim kompatibility, ktorý funguje lepšie v niektorých aplikáciách."
+            "value" : "Režim kompatibility môže v niektorých aplikáciách zvýšiť spoľahlivosť ručného nahrádzania."
           }
         },
         "th" : {
@@ -34409,25 +34409,25 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Etkinleştirildiğinde metin değiştirme, bazı uygulamalarda daha iyi çalışan uyumluluk modunu kullanır."
+            "value" : "Uyumluluk modu bazı uygulamalarda elle değiştirme işlemini daha güvenilir hâle getirebilir."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فعال ہونے پر متن بدلنے کے لیے مطابقت کا موڈ استعمال ہو گا، جو بعض ایپس میں بہتر کام کرتا ہے۔"
+            "value" : "مطابقت کا موڈ کچھ ایپس میں متن کی دستی تبدیلی کو زیادہ قابلِ اعتماد بنا سکتا ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用后，文本替换将使用兼容模式，在部分应用中更可靠。"
+            "value" : "手动替换文本时使用兼容模式，在部分应用中更可靠。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "啟用後，文字取代將使用相容模式，在部分應用程式中更可靠。"
+            "value" : "手動取代文字時使用相容模式，在部分 App 中更可靠。"
           }
         }
       }
@@ -36787,61 +36787,61 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwendet im Browser bevorzugt die AppleScript-API, um ausgewählten Text genauer und zuverlässiger abzurufen und zu ersetzen."
+            "value" : "In Browsern AppleScript zum Auslesen und manuellen Ersetzen von Text bevorzugen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In browsers, prioritize AppleScript API for text selection and replacement. Enabling this option improves accuracy and success rate."
+            "value" : "Prefer AppleScript for reading selected text and manually replacing it in browsers."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En navegadores, priorizar la API de AppleScript para la selección y reemplazo de texto. Habilitar esta opción mejora la precisión y la tasa de éxito."
+            "value" : "Dar prioridad a AppleScript para leer el texto seleccionado y reemplazarlo manualmente en navegadores."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dans les navigateurs, utilise en priorité l’API AppleScript pour récupérer et remplacer le texte sélectionné avec plus de précision et de fiabilité."
+            "value" : "Privilégier AppleScript pour lire le texte sélectionné et le remplacer manuellement dans les navigateurs."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nei browser dà priorità all’API AppleScript per acquisire e sostituire il testo selezionato in modo più preciso e affidabile."
+            "value" : "Nei browser, dai priorità ad AppleScript per leggere il testo selezionato e sostituirlo manualmente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ブラウザでは、テキストの選択と置換に AppleScript API を優先します。このオプションを有効にすると精度と成功率が向上します。"
+            "value" : "ブラウザで選択したテキストの取得と手動置換に AppleScript を優先します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "브라우저에서 텍스트를 가져오거나 대치할 때 AppleScript API를 우선 사용하여 정확도와 성공률을 높입니다."
+            "value" : "브라우저에서 선택한 텍스트를 가져오거나 수동으로 바꿀 때 AppleScript를 우선 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nos navegadores, prioriza a API AppleScript para capturar e substituir o texto selecionado com mais precisão e confiabilidade."
+            "value" : "Nos navegadores, priorize o AppleScript para ler o texto selecionado e substituí-lo manualmente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В браузерах сначала используется API AppleScript. Это повышает точность и надёжность получения и замены выделенного текста."
+            "value" : "В браузерах отдавать предпочтение AppleScript для чтения выделенного текста и его замены вручную."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "V prehliadačoch uprednostniť používanie AppleScript API pre výber a nahradenie textu. Povolenie tejto možnosti zlepšuje presnosť a úspešnosť."
+            "value" : "V prehliadačoch uprednostniť AppleScript pri čítaní vybraného textu a jeho ručnom nahrádzaní."
           }
         },
         "th" : {
@@ -36853,25 +36853,25 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tarayıcılarda seçili metni alırken ve değiştirirken AppleScript API’sine öncelik verir. Böylece seçili metin daha doğru ve güvenilir bir şekilde alınır."
+            "value" : "Tarayıcılarda seçili metni okumak ve elle değiştirmek için AppleScript’e öncelik verin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "براؤزرز میں متن منتخب کرنے اور بدلنے کے لیے AppleScript API کو ترجیح دیں۔ اس اختیار سے درستگی اور کامیابی کی شرح بہتر ہوتی ہے۔"
+            "value" : "براؤزر میں منتخب متن پڑھنے اور اسے دستی طور پر تبدیل کرنے کے لیے AppleScript کو ترجیح دیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在浏览器中，优先使用 AppleScript API 进行取词和文本替换。开启该选项，可提升取词的准确性和成功率。"
+            "value" : "在浏览器中取词或手动替换文本时，优先使用 AppleScript。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在瀏覽器中，優先使用 AppleScript API 進行取詞和文本替換。開啟該選項，可提升取詞的準確性和成功率。"
+            "value" : "在瀏覽器中取詞或手動取代文字時，優先使用 AppleScript。"
           }
         }
       }
@@ -37060,6 +37060,273 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在選單列顯示截圖 OCR、剪貼簿 OCR 和 OCR 視窗。"
+          }
+        }
+      }
+    },
+    "setting.advance.translate_and_replace.description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwendet das unter „Dienste“ konfigurierte Modell samt Endpunkt und Zugangsdaten. Die Diensteinstellungen der einzelnen Fenster haben keinen Einfluss auf diese Aktion. Bei einem Fehler wird kein anderer Dienst verwendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the model, endpoint, and credentials configured in Services. Window service switches do not affect this action. If the selected service fails, no other service is used."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa el modelo, el endpoint y las credenciales configurados en Servicios. Los interruptores de servicio de las ventanas no afectan a esta acción. Si el servicio seleccionado falla, no se usa otro servicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilise le modèle, le point de terminaison et les identifiants définis dans Services. L’activation des services dans chaque fenêtre n’a aucun effet sur cette action. En cas d’échec, aucun autre service n’est utilisé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa il modello, l’endpoint e le credenziali configurati in Servizi. L’attivazione dei servizi nelle singole finestre non influisce su questa azione. In caso di errore non viene usato un altro servizio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サービス」で設定したモデル、エンドポイント、認証情報を使用します。各ウインドウのサービスのオン・オフは影響しません。選択したサービスが失敗しても、別のサービスには切り替えません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스에서 설정한 모델, 엔드포인트 및 인증 정보를 사용합니다. 창별 서비스 활성화 여부는 이 동작에 영향을 주지 않습니다. 선택한 서비스가 실패해도 다른 서비스로 전환하지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa o modelo, o endpoint e as credenciais configurados em Serviços. Ativar ou desativar serviços em cada janela não afeta esta ação. Se o serviço selecionado falhar, nenhum outro será usado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используются модель, адрес API и учётные данные из раздела «Сервисы». Включение и отключение сервисов в отдельных окнах на это действие не влияет. При ошибке выбранного сервиса переключения на другой не произойдёт."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používa model, endpoint a prihlasovacie údaje nastavené v časti Služby. Prepínače služieb v oknách túto akciu neovplyvňujú. Ak vybraná služba zlyhá, iná služba sa nepoužije."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet bölümünde yapılandırılan modeli, uç noktayı ve kimlik bilgilerini kullanır. Pencerelerde hizmetleri açıp kapatmak bu işlemi etkilemez. Seçilen hizmet başarısız olursa başka bir hizmet kullanılmaz."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سروسز میں ترتیب دیا گیا ماڈل، اینڈ پوائنٹ اور اسناد استعمال کرتا ہے۔ ونڈو میں سروس کے سوئچ اس عمل پر اثر نہیں ڈالتے۔ منتخب سروس ناکام ہو تو کوئی دوسری سروس استعمال نہیں ہوتی۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复用「服务」中配置的模型、接口地址和凭证，不受各窗口服务开关影响。所选服务失败时不会改用其他服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沿用「服務」中設定的模型、介面位址和憑證，不受各視窗服務開關影響。所選服務失敗時不會改用其他服務。"
+          }
+        }
+      }
+    },
+    "setting.advance.translate_and_replace.service" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dienst für „Übersetzen und ersetzen“"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate and Replace Service"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio para traducir y reemplazar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service pour « Traduire et remplacer »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servizio per “Traduci e sostituisci”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳して置換するサービス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "번역 후 대치에 사용할 서비스"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serviço para traduzir e substituir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис для команды «Перевести и заменить»"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Služba pre preklad a nahradenie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevir ve Değiştir hizmeti"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ترجمہ کر کے بدلنے کی سروس"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译并替换服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯並替換服務"
+          }
+        }
+      }
+    },
+    "setting.advance.translate_and_replace.service_unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgewählter Dienst nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected service unavailable"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio seleccionado no disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service sélectionné indisponible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servizio selezionato non disponibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したサービスは利用できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 서비스를 사용할 수 없음"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serviço selecionado indisponível"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбранный сервис недоступен"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybraná služba nie je dostupná"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçilen hizmet kullanılamıyor"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منتخب سروس دستیاب نہیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选服务不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選服務無法使用"
           }
         }
       }
@@ -55300,6 +55567,183 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "劃詞翻譯開關"
+          }
+        }
+      }
+    },
+    "text_replacement.not_inserted" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text nicht ersetzt – Ergebnis"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text not replaced — Result"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto sin reemplazar — Resultado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texte non remplacé — Résultat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testo non sostituito — Risultato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストを置換できませんでした — 結果"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트가 대치되지 않음 — 결과"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto não substituído — Resultado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текст не заменён — Результат"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text nebol nahradený — Výsledok"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin değiştirilmedi — Sonuç"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متن تبدیل نہیں ہوا — نتیجہ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未替换原文 · 处理结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未替換原文 · 處理結果"
+          }
+        }
+      }
+    },
+    "text_replacement.translation.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übersetzen und Ersetzen fehlgeschlagen. Prüfe den ausgewählten Dienst unter Einstellungen → Textauswahl → Textauswahl und Ersetzung. Es wurde kein anderer Dienst verwendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate and Replace failed. Check the selected service in Settings → Selection → Selection & Replacement. No other service was used."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo traducir y reemplazar. Comprueba el servicio seleccionado en Ajustes → Selección → Selección y reemplazo. No se usó otro servicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la traduction et du remplacement. Vérifiez le service choisi dans Réglages → Sélection → Sélection et remplacement de texte. Aucun autre service n’a été utilisé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduzione e sostituzione non riuscite. Controlla il servizio selezionato in Impostazioni → Selezione → Selezione e sostituzione del testo. Non è stato usato un altro servizio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳して置換できませんでした。「設定 → 選択 → 選択とテキスト置換」で選択したサービスを確認してください。別のサービスは使用していません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "번역 후 대치에 실패했습니다. 설정 → 텍스트 선택 → 텍스트 선택 및 대치에서 선택한 서비스를 확인하세요. 다른 서비스는 사용하지 않았습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falha ao traduzir e substituir. Confira o serviço selecionado em Ajustes → Seleção → Seleção e substituição de texto. Nenhum outro serviço foi usado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось перевести и заменить текст. Проверьте выбранный сервис в разделе «Настройки → Выделение → Выделение и замена текста». Другой сервис не использовался."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preklad a nahradenie zlyhalo. Skontrolujte vybranú službu v Nastavenia → Výber → Výber a nahradenie textu. Iná služba sa nepoužila."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri ve değiştirme başarısız oldu. Ayarlar → Seçim → Seçme ve Değiştirme bölümünde seçilen hizmeti kontrol edin. Başka bir hizmet kullanılmadı."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ترجمہ کر کے بدلنے کا عمل ناکام ہوا۔ ترتیبات ← انتخاب ← انتخاب اور تبدیلی میں منتخب سروس چیک کریں۔ کوئی دوسری سروس استعمال نہیں ہوئی۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译并替换失败，请在「设置 → 划词 → 取词与文本替换」检查所选服务。未使用其他服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯並替換失敗，請在「設定 → 劃詞 → 取詞與文字替換」檢查所選服務。未使用其他服務。"
           }
         }
       }

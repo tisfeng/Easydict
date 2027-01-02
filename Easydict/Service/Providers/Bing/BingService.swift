@@ -175,6 +175,10 @@ class BingService: QueryService {
 
     // MARK: - Internal Methods (for extension)
 
+    override func truncatesTranslationInput(_ text: String, from _: TranslationLanguage) -> Bool {
+        text.count > 1000
+    }
+
     func maxTextLength(_ text: String, fromLanguage: TranslationLanguage) -> String {
         if text.count > 1000 {
             return String(text.prefix(1000))

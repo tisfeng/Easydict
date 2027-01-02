@@ -36,6 +36,10 @@ class AliService: QueryService {
         !TranslationLanguage.onlyChineseVariants([result.from, result.to])
     }
 
+    override public func truncatesTranslationInput(_ text: String, from _: TranslationLanguage) -> Bool {
+        text.count > 5000
+    }
+
     /// Translate text using the Aliyun API.
     override public func translate(
         _ text: String,
