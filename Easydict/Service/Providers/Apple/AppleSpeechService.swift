@@ -13,10 +13,13 @@ import AVFoundation
 enum AppleSpeechService {
     // MARK: Internal
 
-    static func utterance(for text: String, language: TranslationLanguage, rate: Float) -> AVSpeechUtterance {
+    static func utterance(
+        for text: String, language: TranslationLanguage, rate: Float, accent: String? = nil
+    )
+        -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
         let locale = AppleLanguageMapper.shared.supportedLanguages[language] ?? "en_US"
-        let tag = locale.replacingOccurrences(of: "_", with: "-")
+        let tag = language == .english && accent == "uk" ? "en-GB" : locale.replacingOccurrences(of: "_", with: "-")
         let identifiers = AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language == tag }
             .map(\.identifier)

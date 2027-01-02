@@ -34,7 +34,6 @@ enum OfflineRetention {
 }
 
 extension Defaults.Keys {
-    static let offlineSpeech = Key<Bool>("offlineSpeech", default: true)
     static let offlineVoice = Key<MiliVoice>("offlineVoice", default: .suqing)
 }
 
@@ -79,7 +78,6 @@ actor OfflineSpeech {
         expiry?.cancel()
         expiry = nil
         guard model != nil, active == 0 else { return }
-        guard Defaults[.offlineSpeech] else { return releaseIfIdle("disabled") }
         if seconds == OfflineRetention.immediate { return releaseIfIdle("immediate") }
         guard seconds > 0 else { return }
         let deadline = lastUse.advanced(by: .seconds(seconds))

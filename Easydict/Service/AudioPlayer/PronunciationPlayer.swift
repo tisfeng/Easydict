@@ -54,20 +54,27 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
 
     func play(_ phonetic: WordPhonetic, service: QueryService?) {
         // A phonetic button belongs to a particular dictionary, even when it needs to generate its URL.
-        let request = Pronunciation(text: phonetic.word, language: phonetic.language, accent: phonetic.accent)
-        start(request, audioURL: phonetic.speakURL, service: service, isPhonetic: true)
+        let preferred = AppConfiguration.shared.pronunciation == .uk ? "uk" : "us"
+        let request = Pronunciation(
+            text: phonetic.word, language: phonetic.language,
+            accent: phonetic.accent ?? (phonetic.language == .english ? preferred : nil)
+        )
+        start(request, dictionary: service, audioURL: phonetic.speakURL)
     }
 
     func play(
         _ text: String,
         language: TranslationLanguage,
         accent: String?,
-        audioURL: String? = nil,
-        service: QueryService?,
-        explicitService: Bool = false
+        explicitService: TTSServiceType? = nil,
+        lookup: ((ServiceType) -> QueryService?)? = nil
     ) {
-        let request = Pronunciation(text: text, language: language, accent: accent)
-        start(request, audioURL: audioURL, service: service, isPhonetic: false, explicitService: explicitService)
+        let preferred = AppConfiguration.shared.pronunciation == .uk ? "uk" : "us"
+        let request = Pronunciation(
+            text: text, language: language,
+            accent: language == .english ? (accent ?? preferred) : nil
+        )
+        start(request, explicitService: explicitService, lookup: lookup)
     }
 
     func preview(_ text: String) {
@@ -128,7 +135,7 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private static func resolve(
         _ request: Pronunciation, audioURL: String?,
-        service: QueryService, preferYoudao: Bool
+        service: QueryService
     ) async throws
         -> WordAudioCache.Audio {
         let source: String
@@ -146,7 +153,7 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         try Task.checkCancellation()
         return try await WordAudioCache.asset(
             source: source, for: request,
-            serviceType: service.serviceType(), preferYoudao: preferYoudao
+            serviceType: service.serviceType()
         )
     }
 
@@ -192,61 +199,60 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private func start(
         _ request: Pronunciation,
-        audioURL: String?,
-        service: QueryService?,
-        isPhonetic: Bool,
-        explicitService: Bool = false
+        dictionary: QueryService? = nil,
+        audioURL: String? = nil,
+        explicitService: TTSServiceType? = nil,
+        lookup: ((ServiceType) -> QueryService?)? = nil
     ) {
         guard !request.text.isEmpty else { return }
         stop()
         isPlaying = true
         audioSource = "pending"
-        let defaultType = AppConfiguration.shared.defaultTTSServiceType
-        let preferYoudao = AppConfiguration.shared.preferYoudaoTTSForEnglishWord
+        let order = TTSServiceType.playbackOrder(
+            for: request,
+            primary: Defaults[.defaultTTSServiceType],
+            fallback: Defaults[.fallbackTTSService],
+            englishWord: dictionary == nil ? Defaults[.englishWordTTSService] : nil,
+            explicit: explicitService
+        )
         task = Task { [weak self] in
             guard !Task.isCancelled else { return }
-            let local = !explicitService && Defaults[.offlineSpeech] &&
-                request.supportsOffline(preferBritish: AppConfiguration.shared.pronunciation == .uk)
-            let recorded = isPhonetic || audioURL?.isEmpty == false
-            if local, !recorded {
-                if await self?.playOffline(request) != false { return }
-                logInfo("[TTS] Falling back from mili-tts")
-            } else if !explicitService, !recorded, Defaults[.offlineSpeech], request.language == .english {
-                logInfo("[TTS] Skipped mili-tts | English accent: \(request.accent ?? "UK")")
-            }
-            guard !Task.isCancelled else { return }
-            let primary = service ?? QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue)
-            if let primary, primary.serviceType() != .apple || audioURL?.isEmpty == false {
-                self?.audioSource = primary.serviceType().rawValue
+            @MainActor
+            func playService(_ service: QueryService, audioURL: String? = nil) async -> Bool {
+                self?.audioSource = service.serviceType().rawValue
                 do {
-                    let asset = try await Self.resolve(
-                        request, audioURL: audioURL,
-                        service: primary, preferYoudao: preferYoudao && !isPhonetic
-                    )
+                    let asset = try await Self.resolve(request, audioURL: audioURL, service: service)
                     try Task.checkCancellation()
                     self?.play(asset, request: request)
-                    return
+                    return true
                 } catch {
-                    guard !Task.isCancelled else { return }
-                    logWarn(
-                        "[TTS] \(primary.serviceType().rawValue) unavailable, trying fallback | \((error as NSError).code)"
-                    )
-                }
-
-                if local, recorded, await self?.playOffline(request) != false { return }
-                if primary.serviceType() != defaultType, defaultType != .apple,
-                   let fallback = QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue),
-                   let asset = try? await Self.resolve(
-                       request, audioURL: nil,
-                       service: fallback, preferYoudao: preferYoudao
-                   ) {
-                    guard !Task.isCancelled else { return }
-                    self?.play(asset, request: request)
-                    return
+                    guard !Task.isCancelled else { return true }
+                    let code = (error as NSError).code
+                    logWarn("[TTS] \(service.serviceType().rawValue) unavailable, trying fallback | \(code)")
+                    return false
                 }
             }
-            guard !Task.isCancelled else { return }
-            self?.speak(request)
+
+            if let dictionary, dictionary.serviceType() != .apple || audioURL?.isEmpty == false,
+               await playService(dictionary, audioURL: audioURL) { return }
+
+            for type in order {
+                guard !Task.isCancelled else { return }
+                switch type {
+                case .offline:
+                    if await self?.playOffline(request) != false { return }
+                    logInfo("[TTS] Falling back from mili-tts")
+                case .apple:
+                    self?.speak(request)
+                    return
+                default:
+                    let id = ServiceType(rawValue: type.rawValue)
+                    guard dictionary?.serviceType() != id,
+                          let service = lookup?(id) ?? QueryServiceFactory.shared.service(withTypeId: type.rawValue)
+                    else { continue }
+                    if await playService(service) { return }
+                }
+            }
         }
     }
 
@@ -254,7 +260,9 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         let speech = AVSpeechSynthesizer()
         speech.delegate = self
         synthesizer = speech
-        let utterance = AppleSpeechService.utterance(for: request.text, language: request.language, rate: request.rate)
+        let utterance = AppleSpeechService.utterance(
+            for: request.text, language: request.language, rate: request.rate, accent: request.accent
+        )
         audioSource = "Apple | \(utterance.voice?.language ?? "") | \(request.rateLabel)"
         speech.speak(utterance)
     }

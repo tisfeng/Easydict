@@ -73,17 +73,10 @@ extension Defaults.Keys {
         "EZConfiguration_kLanguageDetectOptimizeTypeKey",
         default: LanguageDetectOptimize.none
     )
-    static let defaultTTSServiceType = Key<TTSServiceType>(
-        "EZConfiguration_kDefaultTTSServiceTypeKey",
-        default: TTSServiceType.youdao
-    )
-    /// When enabled, English words are spoken via Youdao TTS regardless of the
-    /// configured default TTS service. Defaults to `true` to preserve the long
-    /// standing behavior of using Youdao's high quality dictionary recordings.
-    static let preferYoudaoTTSForEnglishWord = Key<Bool>(
-        "EZConfiguration_kPreferYoudaoTTSForEnglishWordKey",
-        default: true
-    )
+    static let defaultTTSServiceType = Key<TTSServiceType>("defaultTTSService", default: .offline)
+    static let fallbackTTSService = Key<TTSServiceType>("fallbackTTSService", default: .youdao)
+    static let englishWordTTSService = Key<TTSServiceType?>("englishWordTTSService")
+    static let migratedSpeechServices = Key<Bool>("migratedSpeechServices", default: false)
     static let showGoogleQuickLink = Key<Bool>("EZConfiguration_kShowGoogleLinkKey", default: true)
     static let showEudicQuickLink = Key<Bool>("EZConfiguration_kShowEudicLinkKey", default: false)
     static let showAppleDictionaryQuickLink = Key<Bool>(

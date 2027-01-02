@@ -120,7 +120,7 @@ struct SpeakCommand: ParsableCommand {
 
     @Option(name: [.short, .long], help: "Language BCP-47 code (default: auto-detected).") var lang: String?
 
-    @Option(name: [.short, .long], help: "TTS service ID (e.g. apple, youdao, google, bing, baidu).")
+    @Option(name: [.short, .long], help: "TTS service ID (offline, apple, youdao, google, bing, baidu).")
     var service: String?
 
     @Option(name: .long, help: "Optional pronunciation accent (for example: us, uk).") var accent: String?

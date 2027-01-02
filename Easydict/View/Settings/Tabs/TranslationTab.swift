@@ -44,7 +44,7 @@ struct TranslationTab: View {
                     LanguageDetectionSheet()
                 }
 
-                SheetChevronRow("setting.translation.speech.header", height: 560) {
+                SheetChevronRow("setting.translation.speech.header", height: 630) {
                     SpeechSettingsSheet()
                 }
 

@@ -217,29 +217,33 @@ extension LocalAPIService {
             throw LocalAPIError(code: .invalidInput, message: "Text to speak cannot be empty")
         }
 
-        let language: TranslationLanguage
-        if let raw = payload.language, !raw.isEmpty, raw.lowercased() != "auto" {
-            language = TranslationLanguage.language(fromCode: raw)
-        } else {
-            let detected = try await LanguageDetector().detectText(text)
-            language = detected.detectedLanguage
-        }
-
-        let service: QueryService?
+        let service: TTSServiceType?
         if let rawService = payload.serviceType?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawService.isEmpty {
-            guard let resolved = canonicalServiceTypeID(rawService),
-                  let resolvedService = QueryServiceFactory.shared.service(withTypeId: resolved),
-                  TTSServiceType(rawValue: resolvedService.serviceType().rawValue) != nil
-            else {
+            if rawService.lowercased() == "offline" {
+                service = .offline
+            } else if let resolved = canonicalServiceTypeID(rawService),
+                      let provider = QueryServiceFactory.shared.service(withTypeId: resolved),
+                      let type = TTSServiceType(rawValue: provider.serviceType().rawValue) {
+                service = type
+            } else {
                 throw LocalAPIError(
                     code: .unsupportedService,
                     message: "Unsupported TTS service: \(rawService)"
                 )
             }
-            service = resolvedService
         } else {
             service = nil
+        }
+
+        let language: TranslationLanguage
+        if let raw = payload.language, !raw.isEmpty, raw.lowercased() != "auto" {
+            language = TranslationLanguage.language(fromCode: raw)
+        } else if service == .offline {
+            language = AppleService.shared.detectTextSync(text)
+        } else {
+            let detected = try await LanguageDetector().detectText(text)
+            language = detected.detectedLanguage
         }
 
         if !payload.wait {
@@ -253,8 +257,7 @@ extension LocalAPIService {
                     text,
                     language: language,
                     accent: payload.accent,
-                    service: service,
-                    explicitService: service != nil
+                    explicitService: service
                 )
             }
             return CLIActionResult(ok: true, message: "Started playback")
@@ -302,8 +305,7 @@ extension LocalAPIService {
                         text,
                         language: language,
                         accent: payload.accent,
-                        service: service,
-                        explicitService: service != nil
+                        explicitService: service
                     )
                     if !player.isPlaying {
                         finish()

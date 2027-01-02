@@ -25,6 +25,30 @@ struct OfflineSpeechTests {
         #expect(!matches(.auto, nil))
     }
 
+    @Test("Word overrides take priority without changing sentence, accent or explicit service routing")
+    func playbackOrder() {
+        let word = Pronunciation(text: "apple", language: .english, accent: "us")
+        let british = Pronunciation(text: "apple", language: .english, accent: "uk")
+        let sentence = Pronunciation(text: "Good morning.", language: .english, accent: "us")
+        let french = Pronunciation(text: "Bonjour", language: .french, accent: nil)
+        func order(_ request: Pronunciation, wordService: TTSServiceType?, explicit: TTSServiceType? = nil)
+            -> [TTSServiceType] {
+            TTSServiceType.playbackOrder(
+                for: request, primary: .offline, fallback: .bing, englishWord: wordService, explicit: explicit
+            )
+        }
+        #expect(order(word, wordService: .youdao) == [.youdao, .offline, .bing, .apple])
+        #expect(order(word, wordService: nil) == [.offline, .bing, .apple])
+        #expect(order(british, wordService: .youdao) == [.youdao, .bing, .apple])
+        #expect(order(sentence, wordService: .youdao) == [.offline, .bing, .apple])
+        #expect(order(french, wordService: .youdao) == [.bing, .apple])
+        #expect(order(word, wordService: .youdao, explicit: .bing) == [.bing, .apple])
+        #expect(order(british, wordService: .youdao, explicit: .offline) == [.apple])
+        #expect(TTSServiceType.playbackOrder(
+            for: word, primary: .bing, fallback: .youdao, englishWord: .offline
+        ) == [.offline, .bing, .apple])
+    }
+
     @Test("Native rate changes the duration of the same bilingual sentence")
     func speechRate() async throws {
         func frames(_ rate: Float) async throws -> Int {

@@ -33973,7 +33973,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default TTS Service"
+            "value" : "Default Speech Service"
           }
         },
         "es" : {
@@ -34045,7 +34045,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "默认 TTS 服务"
+            "value" : "默认朗读服务"
           }
         },
         "zh-Hant" : {
@@ -36872,194 +36872,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在瀏覽器中，優先使用 AppleScript API 進行取詞和文本替換。開啟該選項，可提升取詞的準確性和成功率。"
-          }
-        }
-      }
-    },
-    "setting.advance.prefer_youdao_tts_for_english_word" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Youdao für die Aussprache englischer Wörter bevorzugen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prefer Youdao TTS for English Words"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preferir Youdao TTS para palabras en inglés"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Privilégier Youdao pour la prononciation des mots anglais"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preferisci Youdao per la pronuncia delle parole inglesi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "英単語には Youdao TTS を優先"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "영어 단어 발음에 Youdao 우선 사용"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Priorizar o Youdao para pronunciar palavras em inglês"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для английских слов предпочитать произношение Youdao"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uprednostniť Youdao TTS pre anglické slová"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ใช้ Youdao อ่านคำภาษาอังกฤษก่อน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İngilizce Telaffuz İçin Youdao’ya Öncelik Ver"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انگریزی الفاظ کے لیے Youdao TTS کو ترجیح دیں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "英语单词优先使用有道发音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "英語單字優先使用有道發音"
-          }
-        }
-      }
-    },
-    "setting.advance.prefer_youdao_tts_for_english_word.description" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andernfalls wird für englische Wörter die standardmäßige Sprachausgabe verwendet."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When off, English word pronunciation uses the default TTS service"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuando está desactivado, la pronunciación de palabras en inglés usa el servicio TTS predeterminado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si cette option est désactivée, les mots anglais sont lus par le service de synthèse vocale par défaut."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se l’opzione è disattivata, le parole inglesi vengono lette dal servizio di sintesi vocale predefinito."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフの場合、英単語の発音にはデフォルトの TTS サービスを使用します"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 옵션을 끄면 기본 음성 합성 서비스로 영어 단어를 읽습니다."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se desativado, o serviço padrão de síntese de voz pronuncia as palavras em inglês."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Если параметр выключен, английские слова озвучивает служба синтеза речи по умолчанию."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Po vypnutí sa na výslovnosť anglických slov použije predvolená TTS služba"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "เมื่อปิด จะใช้บริการอ่านออกเสียงเริ่มต้นเพื่อออกเสียงคำภาษาอังกฤษ"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kapalıyken İngilizce sözcüklerin telaffuzunda varsayılan seslendirme hizmeti kullanılır"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بند ہونے پر انگریزی الفاظ کا تلفظ متن پڑھنے کی طے شدہ سروس سے چلایا جائے گا"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭后，英语单词发音将使用默认 TTS 服务"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉後，英語單字發音將使用預設 TTS 服務"
           }
         }
       }
@@ -45060,91 +44872,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Englische Aussprache"
+            "value" : "Englischer Akzent"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "English Pronunciation"
+            "value" : "English Accent"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pronunciación en inglés"
+            "value" : "Acento del inglés"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prononciation de l’anglais"
+            "value" : "Accent anglais"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pronuncia inglese"
+            "value" : "Accento inglese"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "英語の発音"
+            "value" : "英語のアクセント"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "영어 발음"
+            "value" : "영어 억양"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pronúncia do inglês"
+            "value" : "Sotaque do inglês"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Английское произношение"
+            "value" : "Акцент английского языка"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anglická výslovnosť"
+            "value" : "Anglický prízvuk"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "การออกเสียงภาษาอังกฤษ"
+            "value" : "สำเนียงภาษาอังกฤษ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İngilizce Telaffuz"
+            "value" : "İngilizce aksanı"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "انگریزی تلفظ"
+            "value" : "انگریزی لہجہ"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "英语发音"
+            "value" : "英语口音"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "英文發音"
+            "value" : "英語口音"
           }
         }
       }
@@ -50792,96 +50604,378 @@
         }
       }
     },
-    "setting.speech.offline" : {
+    "setting.speech.english" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline-Stimmen bevorzugen"
+            "value" : "Englische Aussprache"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prefer Offline Voices"
+            "value" : "English Pronunciation"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferir voces sin conexión"
+            "value" : "Pronunciación en inglés"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privilégier les voix hors ligne"
+            "value" : "Prononciation anglaise"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferisci le voci offline"
+            "value" : "Pronuncia inglese"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフライン音声を優先"
+            "value" : "英語の発音"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오프라인 음성 우선 사용"
+            "value" : "영어 발음"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferir vozes offline"
+            "value" : "Pronúncia em inglês"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Предпочитать офлайн-озвучивание"
+            "value" : "Английское произношение"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uprednostniť offline hlasy"
+            "value" : "Anglická výslovnosť"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ใช้เสียงออฟไลน์ก่อน"
+            "value" : "การออกเสียงภาษาอังกฤษ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çevrimdışı seslere öncelik ver"
+            "value" : "İngilizce telaffuz"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "آف لائن آوازوں کو ترجیح دیں"
+            "value" : "انگریزی تلفظ"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "优先使用离线语音"
+            "value" : "英语发音"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "優先使用離線語音"
+            "value" : "英語發音"
+          }
+        }
+      }
+    },
+    "setting.speech.fallback" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ersatzdienst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fallback Speech Service"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio de voz alternativo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service vocal de secours"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servizio vocale alternativo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代替の読み上げサービス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대체 음성 서비스"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serviço de voz alternativo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запасной сервис озвучивания"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhradná hlasová služba"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บริการเสียงสำรอง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yedek seslendirme hizmeti"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متبادل صوتی سروس"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备用朗读服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "備用朗讀服務"
+          }
+        }
+      }
+    },
+    "setting.speech.fallback.description" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird verwendet, wenn die Offline-Stimme nicht verfügbar ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used when offline speech is unavailable."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa cuando la voz sin conexión no está disponible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisé si la voix hors ligne est indisponible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usato quando la voce offline non è disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインで読み上げられない場合に使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 음성을 사용할 수 없을 때 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usado quando a voz offline não está disponível."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используется, когда озвучивание офлайн недоступно."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použije sa, keď hlas offline nie je dostupný."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้เมื่อเสียงออฟไลน์ไม่พร้อมใช้งาน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı ses kullanılamadığında devreye girer."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آف لائن آواز دستیاب نہ ہونے پر استعمال ہوتی ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线语音不可用时，使用此服务朗读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離線語音無法使用時，改用此服務朗讀。"
+          }
+        }
+      }
+    },
+    "setting.speech.follow" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standarddienst verwenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Default Service"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar servicio predeterminado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service par défaut"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa servizio predefinito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトに従う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 서비스 사용"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar serviço padrão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как по умолчанию"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použiť predvolenú službu"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้บริการเริ่มต้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan hizmeti kullan"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڈیفالٹ سروس استعمال کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随默认服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟隨預設服務"
           }
         }
       }
@@ -50891,91 +50985,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (Basismodell ca. 5 MB) liest Mandarin, US-Englisch und gemischte Texte offline vor.\nFür britisches Englisch und andere Sprachen wird der Standarddienst verwendet."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (Basismodell ca. 5 MB) liest Mandarin, US-Englisch und gemischte Texte offline vor.\nFür britisches Englisch und andere Sprachen wird ein anderer Dienst verwendet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (core model ~5 MB) reads Mandarin, US English and mixed text offline.\nBritish English and other languages use the default speech service."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (core model ~5 MB) reads Mandarin, US English and mixed text offline.\nBritish English and other languages use another speech service."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de unos 5 MB) lee en mandarín, inglés de EE. UU. o ambos sin conexión.\nPara el inglés británico y otros idiomas se usa el servicio predeterminado."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de unos 5 MB) lee en mandarín, inglés de EE. UU. o ambos sin conexión.\nPara el inglés británico y otros idiomas se usa otro servicio de voz."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modèle de base d’environ 5 Mo) lit hors ligne le mandarin, l’anglais américain et les textes mixtes.\nL’anglais britannique et les autres langues utilisent le service par défaut."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modèle de base d’environ 5 Mo) lit hors ligne le mandarin, l’anglais américain et les textes mixtes.\nUn autre service est utilisé pour l’anglais britannique et les autres langues."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modello base di circa 5 MB) legge offline in mandarino, inglese americano o entrambe le lingue.\nPer l’inglese britannico e le altre lingue si usa il servizio predefinito."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modello base di circa 5 MB) legge offline in mandarino, inglese americano o entrambe le lingue.\nPer l’inglese britannico e le altre lingue viene usato un altro servizio."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内蔵の [mili-tts](https://github.com/kevinzhow/mili-tts)（基本モデル約5 MB）は標準中国語、米国英語、両言語の混在文をオフラインで読み上げます。\n英国英語やその他の言語にはデフォルトの読み上げサービスを使います。"
+            "value" : "内蔵の [mili-tts](https://github.com/kevinzhow/mili-tts)（基本モデル約5 MB）は標準中国語、米国英語、両言語の混在文をオフラインで読み上げます。\nイギリス英語や他の言語には別のサービスを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 기본 모델(약 5MB)은 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 오프라인으로 읽습니다.\n영국 영어와 기타 언어에는 기본 음성 서비스를 사용합니다."
+            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 기본 모델(약 5MB)은 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 오프라인으로 읽습니다.\n영국식 영어와 다른 언어는 다른 서비스로 읽습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de cerca de 5 MB) lê textos em mandarim, inglês americano ou ambos offline.\nPara inglês britânico e outros idiomas, é usado o serviço padrão."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de cerca de 5 MB) lê textos em mandarim, inglês americano ou ambos offline.\nPara inglês britânico e outros idiomas, outro serviço é usado."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (основная модель около 5 МБ) читает офлайн на китайском (путунхуа), американском английском и обоих языках сразу.\nДля британского английского и других языков используется служба по умолчанию."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (основная модель около 5 МБ) читает офлайн на китайском (путунхуа), американском английском и обоих языках сразу.\nДля британского английского и других языков используется другой сервис."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (základný model asi 5 MB) číta offline v mandarínčine, americkej angličtine aj v oboch jazykoch naraz.\nPre britskú angličtinu a iné jazyky sa použije predvolená služba."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (základný model asi 5 MB) číta offline v mandarínčine, americkej angličtine aj v oboch jazykoch naraz.\nPre britskú angličtinu a ďalšie jazyky sa použije iná služba."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (โมเดลหลักประมาณ 5 MB) อ่านภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษาได้แบบออฟไลน์\nภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการอ่านออกเสียงเริ่มต้น"
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (โมเดลหลักประมาณ 5 MB) อ่านภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษาได้แบบออฟไลน์\nภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการอื่น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (ana model yaklaşık 5 MB) Mandarin Çincesi, Amerikan İngilizcesi ve karma metinleri çevrimdışı okur.\nBritanya İngilizcesi ve diğer diller için varsayılan seslendirme hizmeti kullanılır."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (ana model yaklaşık 5 MB) Mandarin Çincesi, Amerikan İngilizcesi ve karma metinleri çevrimdışı okur.\nBritanya İngilizcesi ve diğer diller için başka bir hizmet kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) کا بنیادی ماڈل تقریباً 5 MB ہے۔ یہ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں کے ملے جلے متن کو آف لائن پڑھتا ہے۔\nبرطانوی انگریزی اور دیگر زبانوں کے لیے ڈیفالٹ سروس استعمال ہوتی ہے۔"
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) کا بنیادی ماڈل تقریباً 5 MB ہے۔ یہ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں کے ملے جلے متن کو آف لائن پڑھتا ہے۔\nبرطانوی انگریزی اور دیگر زبانوں کے لیے دوسری سروس استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型约 5 MB，支持离线朗读普通话、美式英语和中英混合文本。\n选择英式发音或朗读其他语言时，使用默认朗读服务。"
+            "value" : "内置 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型约 5 MB，支持离线朗读普通话、美式英语和中英混合文本。\n选择英式发音或朗读其他语言时，会自动切换到其他朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內建 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型約 5 MB，支援離線朗讀國語、美式英語和中英混合文字。\n選擇英式發音或朗讀其他語言時，使用預設朗讀服務。"
+            "value" : "內建 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型約 5 MB，支援離線朗讀國語、美式英語和中英混合文字。\n選擇英式發音或朗讀其他語言時，會自動切換到其他朗讀服務。"
           }
         }
       }
@@ -51544,96 +51638,190 @@
         }
       }
     },
-    "setting.speech.youdao_fallback" : {
+    "setting.speech.word" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Youdao als Ersatz für englische Wörter bevorzugen"
+            "value" : "Einzelne englische Wörter"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prefer Youdao as a fallback for English words"
+            "value" : "English Word Pronunciation"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferir Youdao como alternativa para palabras en inglés"
+            "value" : "Palabras en inglés"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privilégier Youdao en secours pour les mots anglais"
+            "value" : "Mots anglais"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferisci Youdao come alternativa per le parole inglesi"
+            "value" : "Parole inglesi"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフライン音声が使えない英単語は有道を優先"
+            "value" : "英単語の発音"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오프라인 음성을 사용할 수 없을 때 영어 단어는 Youdao 우선 사용"
+            "value" : "영어 단어 발음"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferir o Youdao como alternativa para palavras em inglês"
+            "value" : "Palavras em inglês"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если офлайн-голос недоступен, озвучивать английские слова через Youdao"
+            "value" : "Английские слова"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pri nedostupnosti offline hlasu uprednostniť Youdao pre anglické slová"
+            "value" : "Anglické slová"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เลือกใช้ Youdao สำหรับคำภาษาอังกฤษเมื่อเสียงออฟไลน์ไม่พร้อมใช้งาน"
+            "value" : "การออกเสียงคำภาษาอังกฤษ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çevrimdışı ses yoksa İngilizce sözcükler için Youdao’yu tercih et"
+            "value" : "İngilizce kelime telaffuzu"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "آف لائن آواز دستیاب نہ ہو تو انگریزی الفاظ کے لیے Youdao کو ترجیح دیں"
+            "value" : "انگریزی الفاظ کا تلفظ"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "离线语音不可用时，英语单词优先使用有道发音"
+            "value" : "英语单词发音"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "離線語音無法使用時，英語單字優先使用有道發音"
+            "value" : "英語單字發音"
+          }
+        }
+      }
+    },
+    "setting.speech.word.description" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für einzelne Wörter. Online-Dienste erhalten das Wort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only for single words. Online services receive the word."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo para palabras sueltas. Los servicios en línea reciben la palabra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uniquement pour les mots isolés. Les services en ligne reçoivent le mot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo per singole parole. I servizi online ricevono la parola."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "単語のみが対象です。オンラインサービスには単語が送信されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단어 하나를 읽을 때만 적용됩니다. 온라인 서비스에는 단어가 전송됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só para palavras isoladas. Serviços online recebem a palavra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только для отдельных слов. Онлайн-сервисам передаётся слово."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Len pre jednotlivé slová. Online služby dostanú dané slovo."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้กับคำเดี่ยวเท่านั้น หากเลือกบริการออนไลน์ ระบบจะส่งคำไปยังบริการนั้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca tek sözcükler için geçerlidir. Sözcük çevrimiçi hizmete gönderilir."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صرف ایک لفظ کے لیے۔ آن لائن سروس کو یہ لفظ بھیجا جاتا ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在单独朗读英语单词时优先使用。选择在线服务会将单词发送给该服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在單獨朗讀英語單字時優先使用。選擇線上服務會將單字傳送給該服務。"
           }
         }
       }

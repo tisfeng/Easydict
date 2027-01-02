@@ -139,8 +139,7 @@ final class ResultRowState {
         let language = service.serviceType() == .openAI ? result.to : AppleService.shared.detectTextSync(text)
         let config = AppConfiguration.shared
         let accent = language == .english ? (config.pronunciation == .uk ? "uk" : "us") : nil
-        let tts = QueryServiceFactory.shared.service(withTypeId: config.defaultTTSServiceType.rawValue)
-        player.play(text, language: language, accent: accent, service: tts)
+        player.play(text, language: language, accent: accent)
     }
 
     func pronounce(_ item: WordPhonetic, with player: PronunciationPlayer) {

@@ -177,7 +177,8 @@ struct DiagnosticSettings: Encodable {
         let autoPlayAudio = Defaults[.autoPlayAudio]
         let pronunciation = String(describing: Defaults[.pronunciation])
         let defaultTTSServiceType = Defaults[.defaultTTSServiceType].rawValue
-        let preferYoudaoTTSForEnglishWord = Defaults[.preferYoudaoTTSForEnglishWord]
+        let fallbackTTSService = Defaults[.fallbackTTSService].rawValue
+        let englishWordTTSService = Defaults[.englishWordTTSService]?.rawValue
     }
 
     struct Integrations: Encodable {

@@ -219,36 +219,43 @@ struct SpeechSettingsSheet: View {
                     }
                 }
 
-                Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
-                    SettingRowLabel(
-                        titleKey: offlineSpeech ? "setting.speech.youdao_fallback" :
-                            "setting.advance.prefer_youdao_tts_for_english_word",
-                        subtitleKey: offlineSpeech ? nil : "setting.advance.prefer_youdao_tts_for_english_word.description"
-                    )
-                }
-
-                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
-
-                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
-                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
-                        Text(option.localizedStringResource)
-                            .tag(option)
+                if defaultTTSServiceType == .offline {
+                    Picker(selection: $fallbackService) {
+                        ForEach(TTSServiceType.allCases.filter { $0 != .offline }, id: \.self) { option in
+                            Text(option.localizedStringResource).tag(option)
+                        }
+                    } label: {
+                        SettingRowLabel(
+                            titleKey: "setting.speech.fallback",
+                            subtitleKey: "setting.speech.fallback.description"
+                        )
                     }
                 }
             }
 
-            Section {
-                Toggle(isOn: $offlineSpeech) {
+            Section("setting.speech.english") {
+                Picker(selection: $wordService) {
+                    Text("setting.speech.follow").tag(TTSServiceType?.none)
+                    Divider()
+                    ForEach(TTSServiceType.allCases, id: \.self) { option in
+                        Text(option.localizedStringResource).tag(Optional(option))
+                    }
+                } label: {
                     SettingRowLabel(
-                        titleKey: "setting.speech.offline",
-                        subtitleKey: "setting.speech.offline.description"
+                        titleKey: "setting.speech.word",
+                        subtitleKey: "setting.speech.word.description"
                     )
                 }
-                .onChange(of: offlineSpeech) {
-                    preview.stop()
-                    Task { await OfflineSpeech.shared.updateLifetime() }
+                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
+                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
+                        Text(option.localizedStringResource).tag(option)
+                    }
                 }
-                if offlineSpeech {
+                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
+            }
+
+            if defaultTTSServiceType == .offline || wordService == .offline {
+                Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("setting.speech.voice")
@@ -279,9 +286,13 @@ struct SpeechSettingsSheet: View {
                         .help(previewAction)
                         .accessibilityLabel(previewAction)
                     }
+                } header: {
+                    Text("setting.speech.offline.header")
+                } footer: {
+                    Text("setting.speech.offline.description")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } header: {
-                Text("setting.speech.offline.header")
+                .onDisappear { preview.stop() }
             }
         }
         .formStyle(.grouped)
@@ -295,10 +306,10 @@ struct SpeechSettingsSheet: View {
     private let previewText = "欢迎使用 Easydict，让语言不再成为交流的障碍。"
 
     @Default(.speechRate) private var rate
-    @Default(.offlineSpeech) private var offlineSpeech
     @Default(.offlineVoice) private var voice
     @Default(.defaultTTSServiceType) private var defaultTTSServiceType
-    @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
+    @Default(.fallbackTTSService) private var fallbackService
+    @Default(.englishWordTTSService) private var wordService
     @Default(.autoPlayAudio) private var autoPlayAudio
     @Default(.pronunciation) private var pronunciation
 
