@@ -29,6 +29,9 @@ class HealthTests(unittest.TestCase):
             inbox.ROOT = Path(directory)
             try:
                 state = health.deployment()
+                root = Path(health.__file__).resolve().parents[4]
+                exported = health.deployment(root)
+                self.assertEqual(state["checkoutDiffersFromDev"], exported["checkoutDiffersFromDev"])
                 self.assertFalse(state["configured"])
                 self.assertFalse(state["enabled"])
                 self.assertFalse(state["eventBound"])
@@ -51,6 +54,8 @@ class HealthTests(unittest.TestCase):
                 enabled=True, thread=event_tid, dailyThread=daily_tid,
                 dailyAutomation=daily_id, automation=legacy_id,
             )))
+            (root / "listener").mkdir()
+            (root / "listener/old.py").write_text("local")
             legacy_dir = home / ".codex/automations" / legacy_id
             legacy_dir.mkdir(parents=True)
             (legacy_dir / "automation.toml").write_text(
@@ -72,6 +77,8 @@ class HealthTests(unittest.TestCase):
             try:
                 with patch.object(health.Path, "home", return_value=home):
                     state = health.deployment()
+                self.assertEqual(state["extraScripts"], ["old.py"])
+                self.assertEqual((root / "listener/old.py").read_text(), "local")
                 self.assertEqual(len(state["legacyScheduledActive"]), 1)
                 self.assertEqual(state["legacyScheduledActive"][0]["id"], legacy_id)
                 # Must not block deploy.check_tasks
@@ -83,10 +90,10 @@ class HealthTests(unittest.TestCase):
         with closing(sqlite3.connect(":memory:")) as db:
             inbox.init_db(db)
             now = 10000
-            inbox.kv_put(db, "wakeAfter", now + 1800)
+            inbox.kv_put(db, "dispatchStatus", dict(state="sending", at=now))
             self.assertTrue(deploy.busy(db, now + 60))
-            self.assertFalse(deploy.busy(db, now + 70))
-            inbox.kv_put(db, "wakeAfter", now + 600)
+            self.assertFalse(deploy.busy(db, now + 90))
+            inbox.kv_put(db, "dispatchStatus", dict(state="submitted", at=now))
             self.assertFalse(deploy.busy(db, now))
             inbox.kv_put(db, "webhook", dict(completed=True))
             self.assertTrue(deploy.busy(db, now))

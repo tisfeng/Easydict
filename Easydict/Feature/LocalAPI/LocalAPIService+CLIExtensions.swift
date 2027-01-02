@@ -220,29 +220,41 @@ extension LocalAPIService {
             throw LocalAPIError(code: .invalidInput, message: "Text to speak cannot be empty")
         }
 
-        let language: TranslationLanguage
-        if let raw = payload.language, !raw.isEmpty, raw.lowercased() != "auto" {
-            language = TranslationLanguage.language(fromCode: raw)
-        } else {
-            let detected = try await LanguageDetector().detectText(text)
-            language = detected.detectedLanguage
-        }
-
-        let service: QueryService?
+        let service: TTSServiceType?
         if let rawService = payload.serviceType?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawService.isEmpty {
-            guard let resolved = canonicalServiceTypeID(rawService),
-                  let resolvedService = QueryServiceFactory.shared.service(withTypeId: resolved),
-                  TTSServiceType(rawValue: resolvedService.serviceType().rawValue) != nil
-            else {
+            if rawService.lowercased() == CLISpeakPayload.miliService {
+                service = .offline
+            } else if let resolved = canonicalServiceTypeID(rawService),
+                      let provider = QueryServiceFactory.shared.service(withTypeId: resolved),
+                      let type = TTSServiceType(rawValue: provider.serviceType().rawValue) {
+                service = type
+            } else {
                 throw LocalAPIError(
                     code: .unsupportedService,
                     message: "Unsupported TTS service: \(rawService)"
                 )
             }
-            service = resolvedService
         } else {
             service = nil
+        }
+
+        if let rate = payload.rate, !CLISpeakPayload.rateRange.contains(rate) {
+            throw LocalAPIError(code: .invalidInput, message: "--rate must be between 0.6 and 1.6.")
+        }
+        let voice = payload.voice.flatMap { MiliVoice(rawValue: $0.lowercased()) }
+        if payload.voice != nil, service != .offline || voice == nil {
+            throw LocalAPIError(code: .invalidInput, message: "Use --voice suqing, linxi or luchuan with -s mili-tts.")
+        }
+
+        let language: TranslationLanguage
+        if let raw = payload.language, !raw.isEmpty, raw.lowercased() != "auto" {
+            language = TranslationLanguage.language(fromCode: raw)
+        } else if service == .offline || service == .apple {
+            language = AppleService.shared.detectTextSync(text)
+        } else {
+            let detected = try await LanguageDetector().detectText(text)
+            language = detected.detectedLanguage
         }
 
         if !payload.wait {
@@ -252,7 +264,14 @@ extension LocalAPIService {
                 player.stop()
                 Self.speakSessionID = UUID()
                 player.playingBlock = nil
-                player.play(text, language: language, accent: payload.accent, service: service)
+                player.play(
+                    text,
+                    language: language,
+                    accent: payload.accent,
+                    explicitService: service,
+                    rate: payload.rate,
+                    voice: voice
+                )
             }
             return CLIActionResult(ok: true, message: "Started playback")
         }
@@ -295,7 +314,14 @@ extension LocalAPIService {
                             finish()
                         }
                     }
-                    player.play(text, language: language, accent: payload.accent, service: service)
+                    player.play(
+                        text,
+                        language: language,
+                        accent: payload.accent,
+                        explicitService: service,
+                        rate: payload.rate,
+                        voice: voice
+                    )
                     if !player.isPlaying {
                         finish()
                     }

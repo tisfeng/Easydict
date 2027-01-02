@@ -306,7 +306,7 @@ final class LocalAPIService: @unchecked Sendable {
             }
         }
 
-        return orderedIDs.compactMap { id in
+        var services = orderedIDs.compactMap { id -> CLIServiceInfo? in
             guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: id) else {
                 return nil
             }
@@ -334,6 +334,17 @@ final class LocalAPIService: @unchecked Sendable {
                 supportsTTS: supportsTTS
             )
         }
+        // Offline speech is always available to speak, but is not a query service.
+        if ttsOnly, !ocrOnly {
+            let offline = TTSServiceType.offline
+            services.append(CLIServiceInfo(
+                id: CLISpeakPayload.miliService, serviceType: CLISpeakPayload.miliService, uuid: "",
+                name: String(localized: offline.localizedStringResource),
+                isStream: false, allowsMultipleInstances: false, enabled: true,
+                supportsOCR: false, supportsTTS: true
+            ))
+        }
+        return services
     }
 
     @MainActor

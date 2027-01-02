@@ -127,10 +127,17 @@ edict detect "Bonjour tout le monde"
 
 ### `speak`（别名 `tts`）— 语音朗读
 
-调用 Easydict 的朗读引擎播放语音，支持 `-i/--input`、`-l/--lang`、`-s/--service`（`apple`/`youdao`/`google`/`bing`/`baidu`）、`--accent`、`--clipboard`、`--selected`、`--no-wait`、`--json`。
+调用 Easydict 的朗读引擎播放语音，支持 `-i/--input`、`-l/--lang`、`-s/--service`（`mili-tts`/`apple`/`youdao`/`google`/`bing`/`baidu`）、`--accent`、`--clipboard`、`--selected`、`--no-wait`、`--json`。
+
+不指定服务时，沿用应用里的英语单词、默认和备用朗读设置。用 `-s mili-tts` 指定米粒 TTS 时，语言识别与合成都在本机完成，英式英语及其他不支持的语言交给 Apple 朗读。`--voice` 和 `--rate` 只影响本次朗读，省略时沿用应用设置。
+
+所有服务都支持 `--rate`（0.6–1.6）。`--voice` 仅配合 `-s mili-tts` 使用，可选 `suqing`（苏晴）、`linxi`（林溪）、`luchuan`（陆川）。用 `services --tts` 查看朗读服务。
 
 ```sh
 edict speak "Hello, world!"
+edict speak "你好，Easydict" -s mili-tts --voice suqing --rate 0.8
+edict tts "Good morning." -s mili-tts -l en --accent us --voice linxi
+edict services --tts
 edict speak "ephemeral" -l en -s youdao --accent us
 ```
 

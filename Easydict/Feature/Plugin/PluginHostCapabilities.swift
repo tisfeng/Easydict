@@ -359,7 +359,7 @@ final class PluginHostCapabilities: @unchecked Sendable {
         try await MainActor.run {
             try Task.checkCancellation()
             let player = Self.sharedPronunciationPlayer
-            player.play(payload.text, language: language, accent: nil, audioURL: nil, service: nil)
+            player.play(payload.text, language: language, accent: nil)
         }
         return PluginCapabilityResponse()
     }

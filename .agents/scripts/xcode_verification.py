@@ -20,6 +20,19 @@ IGNORED_PREFIXES = ("CODEX_", "BROWSER_USE_", "ATUIN_", "GIT_CONFIG_")
 LOCAL_CONFIG = "Easydict-debug.local.xcconfig"
 
 
+def source_tree(root: Path) -> str:
+    """Snapshot a trusted development checkout without touching the user's index."""
+    with tempfile.TemporaryDirectory() as directory:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / "index"))
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=root, env=env, text=True).strip()
+
+        git("read-tree", "HEAD")
+        git("add", "-A", "--", ".")
+        return git("write-tree")
+
+
 def signing_only(path: Path) -> bool:
     """Unsigned verify pins all three values on the command line."""
     return not path.is_symlink() and all(

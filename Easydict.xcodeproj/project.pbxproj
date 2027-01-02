@@ -102,6 +102,7 @@
 		033EA07E2CFC66380017F86C /* View+Builder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033EA07D2CFC66380017F86C /* View+Builder.swift */; };
 		033EAA9F2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033EAA9E2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift */; };
 		034080A22F6B1C75005C8508 /* AppleSpeechServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 034080A12F6B1C75005C8508 /* AppleSpeechServiceTests.swift */; };
+		ABC100000000000000000004 /* OfflineSpeechTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC100000000000000000003 /* OfflineSpeechTests.swift */; };
 		0340D3912C8EEEE3004C9910 /* Data+UTF8.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0340D3902C8EEEE3004C9910 /* Data+UTF8.swift */; };
 		0340D3942C8EEF58004C9910 /* Dictionary+Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0340D3932C8EEF58004C9910 /* Dictionary+Formatting.swift */; };
 		0340D3962C9184D3004C9910 /* AppleScriptTask+Browser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0340D3952C9184D3004C9910 /* AppleScriptTask+Browser.swift */; };
@@ -309,6 +310,7 @@
 		106E33C5363F0B7F8A9B48E7 /* TranslationLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81295DBFC18F1EE6DACB89B9 /* TranslationLanguage.swift */; };
 		10B547063F3440769BE45556 /* Defaults+Serialization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8678E222FD3940CC97CE8248 /* Defaults+Serialization.swift */; };
 		10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */; };
+		ABC100000000000000000002 /* OfflineSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC100000000000000000001 /* OfflineSpeech.swift */; };
 		1145A450726A467480BCCC2F /* ServiceTabViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51C46B8244449B28FC8F824 /* ServiceTabViewModel.swift */; };
 		11F98489481B416DA6201252 /* AnkiSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */; };
 		13A893BFBE2B4FD695223394 /* GitHubCopilotCatalogClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C335534370E4C3DB5E2B412 /* GitHubCopilotCatalogClient.swift */; };
@@ -799,6 +801,7 @@
 		033EA07D2CFC66380017F86C /* View+Builder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "View+Builder.swift"; sourceTree = "<group>"; };
 		033EAA9E2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceGetSelectedTextType.swift; sourceTree = "<group>"; };
 		034080A12F6B1C75005C8508 /* AppleSpeechServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechServiceTests.swift; sourceTree = "<group>"; };
+		ABC100000000000000000003 /* OfflineSpeechTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSpeechTests.swift; sourceTree = "<group>"; };
 		0340D38D2C8EEEA2004C9910 /* AppleScriptTask.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppleScriptTask.swift; sourceTree = "<group>"; };
 		0340D3902C8EEEE3004C9910 /* Data+UTF8.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Data+UTF8.swift"; sourceTree = "<group>"; };
 		0340D3932C8EEF58004C9910 /* Dictionary+Formatting.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Dictionary+Formatting.swift"; sourceTree = "<group>"; };
@@ -1283,6 +1286,7 @@
 		FD6E80EB531140E9AEBCAFB0 /* BingRequestTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingRequestTracker.swift; sourceTree = "<group>"; };
 		FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamService+OCRTranslation.swift"; sourceTree = "<group>"; };
 		FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PronunciationPlayer.swift; sourceTree = "<group>"; };
+		ABC100000000000000000001 /* OfflineSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSpeech.swift; sourceTree = "<group>"; };
 		FDE7459A8E746C1CDC587BDF /* QueryWindowGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowGeometry.swift; sourceTree = "<group>"; };
 		FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathManager.swift; sourceTree = "<group>"; };
 		E50100002026122800000001 /* PluginXPCProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginXPCProtocol.swift; sourceTree = "<group>"; };
@@ -1941,9 +1945,18 @@
 			path = OCRImages;
 			sourceTree = "<group>";
 		};
+		ABC100000000000000000009 /* AudioPlayer */ = {
+			isa = PBXGroup;
+			children = (
+				ABC100000000000000000003 /* OfflineSpeechTests.swift */,
+			);
+			path = AudioPlayer;
+			sourceTree = "<group>";
+		};
 		03C408F72EF5CAFB0025A1F0 /* Service */ = {
 			isa = PBXGroup;
 			children = (
+				ABC100000000000000000009 /* AudioPlayer */,
 				BC880A3E0216405A8A04A44E /* Core */,
 				41C7EB9120184ABB9C59BB59 /* Streaming */,
 				06A27C32D562485287D4636D /* Storage */,
@@ -2271,6 +2284,7 @@
 			isa = PBXGroup;
 			children = (
 				FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */,
+				ABC100000000000000000001 /* OfflineSpeech.swift */,
 				36616D79289E2DF29826C710 /* WordAudioCache.swift */,
 			);
 			path = AudioPlayer;
@@ -3406,6 +3420,7 @@
 				EAA54DF92B8C74F6001C2CC6 /* Lint */,
 				C99EEB152385796700FEE666 /* Frameworks */,
 				C99EEB162385796700FEE666 /* Resources */,
+				ABC10000000000000000000A /* Copy Mili Resources */,
 				C98CAE74239F45DA005F7DCA /* CopyFiles */,
 				C11026122200000000000043 /* Copy CLI Binary */,
 				E50100002026122800000043 /* Copy XPC Services */,
@@ -3655,6 +3670,31 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		ABC10000000000000000000A /* Copy Mili Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/Vendor/Mili/Models/linxi.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/luchuan.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/suqing.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/trunk.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/yomi.gguf",
+				"$(SRCROOT)/Vendor/Mili/Notices.txt",
+			);
+			name = "Copy Mili Resources";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/linxi.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/luchuan.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/suqing.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/trunk.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/yomi.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/Notices.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -eu\nmkdir -p \"$(dirname \"$SCRIPT_OUTPUT_FILE_0\")\"\nfor ((i=0; i<SCRIPT_INPUT_FILE_COUNT; i++)); do\n    input=\"SCRIPT_INPUT_FILE_$i\"\n    output=\"SCRIPT_OUTPUT_FILE_$i\"\n    cp \"${!input}\" \"${!output}\"\ndone\n";
+		};
 		03B04B582B2D4B8E00E30823 /* Format */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -3758,6 +3798,7 @@
 				030732D02F24862A0001382A /* OCRImageTests.swift in Sources */,
 				25F577AB1A174C9EA42AC598 /* OCRTextProcessorTests.swift in Sources */,
 				034080A22F6B1C75005C8508 /* AppleSpeechServiceTests.swift in Sources */,
+				ABC100000000000000000004 /* OfflineSpeechTests.swift in Sources */,
 				A13180022026091600000001 /* AppleDictionaryTests.swift in Sources */,
 				A13F30938343423C89FB9B4C /* ClaudeCodeCLIRunnerTests.swift in Sources */,
 				513C5A1DEDCB410184268D48 /* ClaudeCodeServiceTests.swift in Sources */,
@@ -3874,6 +3915,7 @@
 				01648B2FFC3E442FDC753108 /* QueryMenuTextView.swift in Sources */,
 				ED2FEC3EF6596D037DE6DD87 /* ResultTextLabel.swift in Sources */,
 				10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */,
+				ABC100000000000000000002 /* OfflineSpeech.swift in Sources */,
 				A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */,
 				19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */,
 				E99B31BFBDB696450AC2F12B /* OCRResult.swift in Sources */,
@@ -4282,6 +4324,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.EasydictSwiftTests;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
@@ -4308,6 +4351,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.EasydictSwiftTests;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -4504,7 +4548,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 2.31.0;
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/Mili/Native");
+				OTHER_LDFLAGS = ("$(inherited)", "-lMiliNative");
 				PRODUCT_BUNDLE_IDENTIFIER = "com.izual.Easydict-debug";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_MODULE_NAME = Easydict;
 				PRODUCT_NAME = "Easydict-debug";
 				RUNTIME_EXCEPTION_ALLOW_JIT = YES;
@@ -4549,7 +4596,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 2.31.0;
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/Mili/Native");
+				OTHER_LDFLAGS = ("$(inherited)", "-lMiliNative");
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.Easydict;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_MODULE_NAME = Easydict;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

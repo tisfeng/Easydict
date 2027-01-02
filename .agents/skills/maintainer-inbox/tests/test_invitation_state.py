@@ -1,5 +1,6 @@
 """Issue scheduling after a verified contributor invitation."""
 from datetime import datetime, timedelta, timezone
+import os
 import sqlite3
 import unittest
 
@@ -93,6 +94,14 @@ class InvitationStateTests(unittest.TestCase):
         self.labels("in progress")
         handoff.record(self.db, self.item, linked)
         inbox._upsert_item(self.db, dict(pr, state="CLOSED"))
+        previous = os.environ.get("EASYDICT_MAINTENANCE_TRIGGER")
+        self.addCleanup(os.environ.pop if previous is None else os.environ.__setitem__,
+                        "EASYDICT_MAINTENANCE_TRIGGER", previous)
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        inbox.kv_put(self.db, "patrol", dict(realtime=True, numbers=[11]))
+        self.assertEqual(pr_admission.refresh_invitations(self.db), [])
+        for key in ("prHandoffPending", "prInvitationPending"):
+            self.assertIn(2, inbox.kv_get(self.db, key))
         self.assertEqual(handoff.projection(self.db, self.item, self.now)["target"], "needs triage")
         inbox._upsert_item(self.db, dict(pr, state="MERGED"))
         self.assertEqual(handoff.projection(self.db, self.item, self.now)["merged"], [11])

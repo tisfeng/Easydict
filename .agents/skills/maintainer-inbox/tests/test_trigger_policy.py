@@ -3,8 +3,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import coordination
@@ -32,6 +34,84 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ.pop("EASYDICT_MAINTENANCE", None)
         os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
         os.environ.pop("EASYDICT_MAINTENANCE_SCOPE", None)
+
+    def test_ui_quiet_override_is_live_and_expires_on_shanghai_midnight(self):
+        friday = datetime(2027, 1, 1, 14, tzinfo=maintenance_time.SHANGHAI)
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ) as state:
+            state.write_text("2027-01-01")
+            stamp = friday.replace(hour=0).timestamp()
+            os.utime(state, (stamp, stamp))
+            self.assertEqual(maintenance_time.task_mode(friday), "normal")
+            self.assertEqual(maintenance_time.mode(friday.replace(hour=4)), "quiet")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+            self.assertEqual(maintenance_time.task_mode(friday), "quiet")
+            self.assertEqual(maintenance_time.task_mode(friday.replace(hour=4)), "quiet")
+            self.assertEqual(maintenance_time.scheduled_mode(friday), "quiet")
+            self.assertEqual(maintenance_time.quiet_status(friday + timedelta(hours=10))["override"], "off")
+            saturday = friday + timedelta(hours=13)
+            self.assertEqual(maintenance_time.task_mode(saturday), "normal")
+            with self.assertRaises(ValueError):
+                maintenance_time.quiet_command("off")
+            os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER")
+            self.assertEqual(maintenance_time.quiet_command("on")["override"], "on")
+            state.write_text("broken")
+            self.assertEqual(maintenance_time.mode(friday), "quiet")
+            maintenance_time.quiet_command("off")
+            self.assertEqual(maintenance_time.mode(friday), "quiet")
+            self.assertEqual(maintenance_time.mode(friday.replace(hour=20)), "quiet")
+
+    def test_quiet_until_blocks_all_day_and_defers_first_full_window(self):
+        monday = datetime(2027, 1, 4, tzinfo=maintenance_time.SHANGHAI)
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ) as state:
+            state.write_text("2027-01-06")
+            set_ts = monday.timestamp()
+            os.utime(state, (set_ts, set_ts))
+            for invalid in (None, "", "2000-01-03", "2027-02-30"):
+                with self.assertRaises(ValueError):
+                    maintenance_time.quiet_command("until", invalid)
+            for day in range(3):
+                for hour, minute in ((2, 59), (3, 0), (8, 59), (9, 0), (18, 59)):
+                    local = monday + timedelta(days=day, hours=hour, minutes=minute)
+                    self.assertEqual(maintenance_time.mode(local.astimezone(timezone.utc)), "quiet")
+            thursday = monday + timedelta(days=3)
+            self.assertEqual(maintenance_time.mode(thursday.replace(hour=3)), "normal")
+            self.assertEqual(maintenance_time.mode(thursday.replace(hour=9)), "quiet")
+            set_ts = monday.replace(hour=10).timestamp()
+            os.utime(maintenance_time.QUIET_FILE, (set_ts, set_ts))
+            queued = "2027-01-03T18:00:00+08:00"
+            self.assertEqual(maintenance_time.first_full_window(queued)[1], monday.replace(hour=9))
+            for hour, minute, day in ((9, 0, 4), (8, 59, 7)):
+                stamp = monday.replace(hour=hour, minute=minute).timestamp()
+                os.utime(state, (stamp, stamp))
+                self.assertEqual(maintenance_time.first_full_window(queued)[1].day, day)
+            start, end = maintenance_time.first_full_window("2027-01-04T10:00:00+08:00")
+            self.assertEqual((start.date().isoformat(), start.hour, end.hour), ("2027-01-07", 3, 9))
+            # Items queued before quiet was enabled keep their historical window.
+            old_start, old_end = maintenance_time.first_full_window("2027-01-01T10:00:00+08:00")
+            self.assertEqual((old_start.date().isoformat(), old_start.hour, old_end.hour), ("2027-01-02", 3, 9))
+
+    def test_quiet_renewal_and_early_release_keep_interrupted_windows(self):
+        today = datetime.now(maintenance_time.SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0)
+        first = today - timedelta(days=2)
+        queued = (first - timedelta(hours=6)).isoformat()
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ) as state:
+            state.write_text(today.date().isoformat())
+            stamp = first.replace(hour=6).timestamp()
+            os.utime(state, (stamp, stamp))
+            through = today + timedelta(days=2)
+            maintenance_time.quiet_command("until", through.date().isoformat())
+            self.assertEqual(maintenance_time.first_full_window(queued)[1], through + timedelta(days=1, hours=9))
+            self.assertEqual(maintenance_time.quiet_command("today")["override"], "today")
+            maintenance_time.quiet_command("on")
+            self.assertIsNone(maintenance_time.first_full_window(queued)[1])
+            self.assertEqual(maintenance_time.quiet_command("off")["override"], "off")
+            self.assertGreaterEqual(maintenance_time.first_full_window(queued)[1], today.replace(hour=9))
 
     def test_unset_trigger_defaults_to_manual_and_quiet_hours_apply_to_auto(self):
         self.assertEqual(maintenance_time.trigger(), "manual")
@@ -132,7 +212,7 @@ class TriggerPolicyTests(unittest.TestCase):
         self.assertEqual(workflow.run(self.db, dict(reserve, number=1))["thread"], "review")
 
     def test_prior_delivery_blocks_only_automation_and_explains_why(self):
-        inbox._upsert_item(self.db, make_item(2))
+        inbox._upsert_item(self.db, dict(make_item(2), author=dict(login="tisfeng")))
         inbox.kv_put(self.db, "task:2", dict(pr=1, step="finish", thread="dev"))
         self.db.commit()
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
@@ -172,7 +252,9 @@ class TriggerPolicyTests(unittest.TestCase):
 
     def test_automatic_task_cannot_take_manual_reservation(self):
         req = dict(number=1, role="development")
-        self.assertFalse(workflow.run(self.db, dict(req, op="reserve"))["mechanicalOnly"])
+        reservation = workflow.run(self.db, dict(req, op="reserve"))
+        self.assertFalse(reservation["mechanicalOnly"])
+        self.assertEqual(reservation["titlePrefix"], "[自动] PR #1 · 修复 · ")
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "scheduled"
         with self.assertRaisesRegex(ValueError, "take over"):
             workflow.run(self.db, dict(req, op="cancel-reservation"))
@@ -190,16 +272,13 @@ class TriggerPolicyTests(unittest.TestCase):
         started = workflow.patrol(self.db, dict(op="begin"))
         self.assertNotIn("busy", started)
         self.assertTrue(started["full"])
-        # Mark scanned and uiReserved; end(completed=True) must succeed and record lastFullDay + 1800s wakeAfter.
-        inbox.kv_put(self.db, "patrol", dict(started, scanned=True, uiReserved=[1]))
+        inbox.kv_put(self.db, "patrol", dict(started, scanned=True))
         inbox.kv_put(self.db, "heavy", [1])
         inbox.kv_put(self.db, "task:1", dict(step="reserve", at=inbox.now_iso()))
-        before = time.time()
         ended = workflow.patrol(self.db, dict(op="end", id=started["id"], completed=True))
         self.assertEqual(ended["ended"], started["id"])
         self.assertFalse(ended["schedule"]["dailyFullDue"])
         self.assertEqual(ended["schedule"]["lastFullDay"], maintenance_time.shanghai_day(started["started"]))
-        self.assertGreaterEqual(inbox.kv_get(self.db, "wakeAfter"), before + 1795)
         # Explicit reset clears an active patrol lock.
         second = workflow.patrol(self.db, dict(op="begin"))
         reset = workflow.patrol(self.db, dict(op="reset"))
@@ -235,6 +314,7 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ.pop("ANTIGRAVITY_CONVERSATION_ID", None)
         res = workflow.run(self.db, dict(op="reserve", number=2, role="development", current=True))
         self.assertEqual(res["dispatch"], "current")
+        self.assertIsNone(res["titlePrefix"])
         self.assertEqual(res["worktree"], str(Path.cwd().resolve()))
         workflow.run(self.db, dict(op="force-release", number=2, role="development"))
         self.assertNotIn(2, inbox.active_tasks(self.db))

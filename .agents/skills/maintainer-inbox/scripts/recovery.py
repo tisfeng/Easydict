@@ -89,7 +89,7 @@ def finish(db, current, req):
         return
     if current["full"] and not current.get("scanned"):
         return
-    if current.get("numbers") and (req.get("handled") != current["numbers"]
+    if current.get("numbers") and (not core.handled_complete(req.get("handled"), current["numbers"])
                                    or not set(current["numbers"]).issubset(current.get("synced", []))):
         return
     core.kv_put(db, "deliveryThrough", report["through"])
@@ -119,6 +119,19 @@ def status(db, now):
             alerts.append("patrolStale")
     if relay.get("oldest") and now - relay["oldest"] > 1800 and (not patrol or "patrolStale" in alerts):
         alerts.append("backlogStalled")
+    dispatch = dict(core.kv_get(db, "dispatchStatus") or {})
+    dispatch.pop("wake", None)
+    event = core.kv_get(db, "webhook") or {}
+    if dispatch.get("state") == "unavailable":
+        alerts.append("queueUnavailable")
+    if dispatch.get("state") == "resumeFailed":
+        alerts.append("resumeFailed")
+    if dispatch.get("count", 0) > 1 or event.get("attempts", 0) > 1:
+        alerts.append("repeatedWake")
+    if dispatch.get("failures", 0) >= 2:
+        alerts.append("dispatchFailed")
+    if dispatch.get("state") in ("queued", "sending", "submitted", "resumeFailed", "claiming") and now - dispatch.get("since", dispatch["at"]) >= 300:
+        alerts.append("wakeStalled")
     uncertain = []
     for key, raw in db.execute("SELECT key,value FROM kv WHERE key GLOB 'issueAssigned:*' OR key GLOB 'outreach:*'"):
         value = json.loads(raw)
@@ -128,5 +141,5 @@ def status(db, now):
                                                  "UNION SELECT number FROM items WHERE inflight_token IS NOT NULL"))
     if uncertain:
         alerts.append("verifyWrites")
-    return dict(alerts=alerts, uncertain=uncertain, relay=relay, pending=pending,
+    return dict(alerts=alerts, dispatch=dispatch, uncertain=uncertain, relay=relay, pending=pending,
                 last=core.kv_get(db, "lastRecovery"), disconnect=core.kv_get(db, "lastDisconnect"))

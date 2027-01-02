@@ -59,9 +59,13 @@
 先用 `status` 核对归属。默认 `launch` 通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
 仅在用户明确要求多实例时使用 `--allow-multiple`。同一工作区有多个旧实例时，`cleanup` 只恢复一次调试。
 
-同一台 Mac 同一用户下所有接入该队列的仓库与工作树（如 Easydict、Scoco）共用跨仓桌面级持久 FIFO（`~/Library/Application Support/Agent-UI/debug-queue.json`，票据记录 `app`、`root`、`session`、`since`）。默认身份为工作树和对话 ID（依次读取 `CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`）；两者均未设置或同对话并行多任务时，所有命令在子命令前传相同的 `--session <唯一任务ID>`。等待时释放命令锁，按原身份非阻塞定时重试 `acquire`，只有队首可操作（取得队首前禁止改共享偏好、启停实例、调用 `cua_repl` 或截屏）。退出等待前检查队首，已经轮到自己时用 `release`。不得绕过队列或借用其他任务身份。
+同一 Mac 用户下所有接入队列的仓库共用 `~/Library/Application Support/Agent-UI/debug-queue.json`。每项验证固定工作树和唯一任务 ID。并行任务在每条命令前指定同一 `--session <任务ID>` 或设置 `EASYDICT_UI_SESSION`。默认依次取维护任务 ID、Codex 或 Antigravity 对话 ID。同一对话内并行时必须显式区分任务。
 
-中断后 queue 核查对话、进程及原工作树 status。确认原任务已经结束才可在原树按原身份取消等待，或 cleanup、恢复设置后 release。归属不明时不得强夺。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
+- 准备好再申请。手动开发默认 `acquire --priority high`，维护者交办或自提的后台任务用 `--priority normal`，其他自动任务默认 `low`。维护任务加 `--number <编号>`。保留已占用的队首，同级先到先用，等待达到 10 分钟的任务不再被新任务插队。
+- 退出码 75 表示排队中，可继续独立检查，每 1–5 分钟按原身份重试，只有返回 0 才能接触桌面或共享状态。等待者取消用 `cancel`，队首完成清理后用 `release`。每次操作刷新活动时间，长操作间用 `heartbeat` 核对归属。队列仅在申请和释放时清理超过 15 分钟未续期的未领取等待票，重试可重新入队。
+- `queue` 显示身份、状态和空闲秒数。持有者超时不代表结束。中断后先核实原会话、工作树、PID、偏好和恢复记录，由原任务恢复环境并清理再释放。归属不明时保留并报告，不借用身份、不强删队列。
+
+确认原任务已结束时，在原工作树按原身份完成恢复、清理和释放。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
 `stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，无法据此保护未记录的实例。
 遇到其他工作树占用时，等原工作树清理后重试，包括推迟恢复的 `cleanup`。
 归属不明或启停、恢复失败时保留现场并报告，不用 `open` 绕过脚本。

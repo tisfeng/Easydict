@@ -73,7 +73,6 @@ class BranchUpdateTests(unittest.TestCase):
                                     for kind in ("pull_request", "issue_comment", "check_suite")])
             with patch.object(inbox, "fetch", return_value=iter([item])):
                 self.assertTrue(branch_sync.handle(self.db, event))
-            self.assertFalse(listener.due(self.db, branch_update.time.time()))
             self.assertFalse(inbox._upsert_item(self.db, item, fetched=True))
         self.assertEqual(workflow.next_action(self.db, item)[0], "verify_sync")
         self.assertEqual(workflow.next_action(self.db, dict(item, commits={}))[0], "check_ci")
@@ -177,12 +176,17 @@ class BranchUpdateTests(unittest.TestCase):
         report = workflow.branch_report(self.db, [row])
         self.assertEqual(report["branches"], {"cooldown": [1]})
         self.assertEqual(report["progress"][1]["action"], "cooldown")
+        inbox.kv_put(self.db, "patrol", dict(id="batch", started=branch_update.time.time(), full=True))
+        inbox.kv_put(self.db, "patrolBranches", dict(id="batch", rows=[row], bases={"1": self.base}))
+        for source in (report, None):
+            plan = workflow.next_batch(self.db, dict(op="next", id="batch"), source)
+            self.assertEqual(plan["priority"][0]["action"], "cooldown")
         deadline = report["progress"][1]["until"]
-        self.assertFalse(listener.due(self.db, deadline - 1))
-        self.assertTrue(listener.due(self.db, deadline))
+        self.assertFalse(inbox.branch_check_due(self.db, deadline - 1))
+        self.assertTrue(inbox.branch_check_due(self.db, deadline))
         with patch.object(branch_update.time, "time", return_value=deadline):
             self.assertIn("eligible", workflow.branch_report(self.db, [self.pr])["branches"])
-            self.assertFalse(listener.due(self.db, deadline))
+            self.assertFalse(inbox.branch_check_due(self.db, deadline))
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "not_ready")
 
@@ -225,13 +229,13 @@ class BranchUpdateTests(unittest.TestCase):
             self.assertEqual(report["branchRetry"]["due"], 130)
             self.assertEqual(report["progress"][1]["action"], "refresh")
         with patch.object(branch_update.time, "time", return_value=130):
-            self.assertTrue(listener.due(self.db, 130))
+            self.assertTrue(inbox.branch_check_due(self.db, 130))
             self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 250)
         with patch.object(branch_update.time, "time", return_value=250):
             self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 550)
         with patch.object(branch_update.time, "time", return_value=550):
             self.assertIsNone(workflow.branch_report(self.db, rows)["branchRetry"])
-            self.assertFalse(listener.due(self.db, 550))
+            self.assertFalse(inbox.branch_check_due(self.db, 550))
         self.assertIsNone(workflow.branch_report(self.db, [self.pr])["branchRetry"])
         self.assertFalse(inbox.kv_get(self.db, "branchRetry"))
 

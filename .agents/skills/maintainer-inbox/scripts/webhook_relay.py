@@ -26,6 +26,10 @@ def select(event, data):
         return []
     if event == "push":
         return [0] if data.get("ref") == "refs/heads/dev" else []
+    if event in {"issue_comment", "pull_request_review_comment"} and data.get("action") == "edited":
+        old = (data.get("changes") or {}).get("body", {}).get("from")
+        if isinstance(old, str) and old == data.get("comment", {}).get("body"):
+            return []
     if event == "check_suite":
         if data.get("action") != "completed":
             return []
@@ -69,6 +73,8 @@ def deliver(db, event, delivery, raw, signature, secret):
         db.execute("INSERT OR IGNORE INTO queue VALUES (?,?,?,?,0)",
                    (delivery, event, json.dumps(numbers), int(time.time())))
         action = "" if event in SECURITY else str(data.get("action", ""))[:40]
+        if event == "pull_request" and action == "closed" and data["pull_request"].get("merged") is True:
+            action = "merged"
         if (data.get("sender") or {}).get("login", "").lower() == "tisfeng":
             action = "owner:" + action
         db.execute("INSERT OR IGNORE INTO timing VALUES (?,?,?)",
@@ -93,6 +99,11 @@ def schedule(db, now, grouped=False):
             owner_events.add(key)
         numbers = json.loads(raw)
         rows.append(dict(id=key, event=event, numbers=numbers))
+        hint = (action or "").removeprefix("owner:")
+        if grouped and event not in SECURITY and hint in {
+                "opened", "closed", "merged", "reopened", "synchronize", "created", "edited",
+                "deleted", "submitted", "resolved", "unresolved", "completed", "ready_for_review"}:
+            rows[-1]["action"] = hint
         if event == "ping":
             continue
         for n in numbers:

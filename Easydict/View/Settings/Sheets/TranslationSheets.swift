@@ -8,6 +8,7 @@
 
 import Defaults
 import Foundation
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - TranslationShortcutsSheet
@@ -133,10 +134,9 @@ struct WindowDisplaySheet: View {
     @Default(.showQuickActionButton) private var showQuickActionButton
 }
 
-// MARK: - LanguageAndSpeechSheet
+// MARK: - LanguageDetectionSheet
 
-/// Settings for language detection and text-to-speech playback.
-struct LanguageAndSpeechSheet: View {
+struct LanguageDetectionSheet: View {
     // MARK: Internal
 
     var body: some View {
@@ -173,33 +173,6 @@ struct LanguageAndSpeechSheet: View {
             } header: {
                 Text("setting.general.query_language.header")
             }
-
-            Section {
-                Picker("setting.advance.default_tts_service", selection: $defaultTTSServiceType) {
-                    ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
-                        Text(option.localizedStringResource)
-                            .tag(option)
-                    }
-                }
-
-                Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
-                    SettingRowLabel(
-                        titleKey: "setting.advance.prefer_youdao_tts_for_english_word",
-                        subtitleKey: "setting.advance.prefer_youdao_tts_for_english_word.description"
-                    )
-                }
-
-                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
-
-                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
-                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
-                        Text(option.localizedStringResource)
-                            .tag(option)
-                    }
-                }
-            } header: {
-                Text("setting.translation.speech.header")
-            }
         }
         .formStyle(.grouped)
     }
@@ -209,11 +182,157 @@ struct LanguageAndSpeechSheet: View {
     @Default(.languageDetectOptimize) private var languageDetectOptimize
     @Default(.minClassicalChineseTextDetectLength) private var minClassicalChineseTextDetectLength
     @Default(.enableBetaFeature) private var enableBetaFeature
+}
 
+// MARK: - SpeechSettingsSheet
+
+struct SpeechSettingsSheet: View {
+    // MARK: Internal
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("setting.speech.rate") {
+                    Slider(value: $rate, in: 0.6 ... 1.6, step: 0.1)
+                        .frame(width: 190)
+                        .accessibilityLabel(Text("setting.speech.rate"))
+                        .accessibilityValue(Text(rateLabel))
+                    Text(rateLabel)
+                        .monospacedDigit()
+                        .frame(width: 44, alignment: .trailing)
+                    Button {
+                        Defaults.reset(.speechRate)
+                    } label: {
+                        Image(systemSymbol: .arrowCounterclockwise)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("setting.speech.rate.reset")
+                    .accessibilityLabel(Text("setting.speech.rate.reset"))
+                    .opacity(isDefaultRate ? 0 : 1)
+                    .disabled(isDefaultRate)
+                }
+
+                Picker("setting.advance.default_tts_service", selection: primaryService) {
+                    ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
+                        Text(option.localizedStringResource)
+                            .tag(option)
+                    }
+                }
+
+                Picker(selection: $fallbackService) {
+                    ForEach(TTSServiceType.allCases.filter { $0 != defaultTTSServiceType }, id: \.self) { option in
+                        Text(option.localizedStringResource).tag(option)
+                    }
+                } label: {
+                    SettingRowLabel(
+                        titleKey: "setting.speech.fallback",
+                        subtitleKey: "setting.speech.fallback.description"
+                    )
+                }
+            }
+
+            Section("setting.speech.english") {
+                Picker(selection: $wordService) {
+                    Text("setting.speech.follow").tag(TTSServiceType?.none)
+                    Divider()
+                    ForEach(TTSServiceType.allCases, id: \.self) { option in
+                        Text(option.localizedStringResource).tag(Optional(option))
+                    }
+                } label: {
+                    SettingRowLabel(
+                        titleKey: "setting.speech.word",
+                        subtitleKey: "setting.speech.word.description"
+                    )
+                }
+                Picker("setting.general.voice.english_pronunciation", selection: $pronunciation) {
+                    ForEach(EnglishPronunciation.allCases, id: \.rawValue) { option in
+                        Text(option.localizedStringResource).tag(option)
+                    }
+                }
+                Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
+            }
+
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(TTSServiceType.offline.localizedStringResource)
+                        Text(verbatim: previewText)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Picker("setting.speech.voice", selection: $voice) {
+                        ForEach(MiliVoice.allCases, id: \.self) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: voice) { preview?.stop() }
+                    Button {
+                        togglePreview()
+                    } label: {
+                        Image(systemSymbol: preview != nil ? .stopFill : .speakerWave2)
+                            .frame(width: 20)
+                    }
+                    .help(previewAction)
+                    .accessibilityLabel(previewAction)
+                }
+            } header: {
+                Text("setting.speech.offline.header")
+            } footer: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("setting.speech.offline.description")
+                    Text("setting.speech.offline.unsupported")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        .onDisappear { preview?.stop() }
+    }
+
+    // MARK: Private
+
+    @State private var preview: PronunciationPlayer?
+
+    private let previewText = "欢迎使用 Easydict，让语言不再成为交流的障碍。"
+
+    @Default(.speechRate) private var rate
+    @Default(.offlineVoice) private var voice
     @Default(.defaultTTSServiceType) private var defaultTTSServiceType
-    @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
+    @Default(.fallbackTTSService) private var fallbackService
+    @Default(.englishWordTTSService) private var wordService
     @Default(.autoPlayAudio) private var autoPlayAudio
     @Default(.pronunciation) private var pronunciation
+
+    private var primaryService: Binding<TTSServiceType> {
+        Binding(get: { defaultTTSServiceType }, set: { newValue in
+            if newValue == fallbackService { fallbackService = defaultTTSServiceType }
+            defaultTTSServiceType = newValue
+        })
+    }
+
+    private var previewAction: Text {
+        preview != nil ? Text("query.stop_play_audio") : Text("setting.speech.preview")
+    }
+
+    private var rateLabel: String { rate.formatted(.number.precision(.fractionLength(1))) + "×" }
+    private var isDefaultRate: Bool { abs(rate - 1) < 0.001 }
+
+    private func togglePreview() {
+        if let preview {
+            preview.stop()
+            return
+        }
+        let player = PronunciationPlayer()
+        player.playingBlock = { [binding = $preview] playing in
+            if !playing { binding.wrappedValue = nil }
+        }
+        preview = player
+        player.preview(previewText)
+    }
 }
 
 // MARK: - TranslationBehaviorSheet

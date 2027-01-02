@@ -1,5 +1,7 @@
 # Easydict 自动回复
 
+自动维护按帖合并进展。只有需要补充信息、实质结论改变、明确交付或必须告知的状态变化才公开回复。能原地更新评审表就复用，保留必要的关联通知、线程回复和发布说明。普通确认、等待、排队、CI 通过或重复事件不单独发言。
+
 说明用户能观察到的变化，区分本地修复、已推送、已合并和已发布。比如“我们在本地修复了关闭按钮遮住译文的问题。窄窗口下已验证，改动还没推送。”只写已核实的结果。
 
 所有自动评论仅从可信本地 `dev` 运行本技能入口，统一使用私有 GitHub App `easydict-bot`（配置保存在 `~/Library/Application Support/Easydict-Maintainer` 下的 `easydict-bot.id` 与权限 600 的 `easydict-bot.pem`，可用 `python3 -B scripts/check_bot.py` 校验权限）。普通主讨论首次实质回复由 `preview` 自动附带身份说明与人工介入方式，无需手动拼接或补录历史介绍。
@@ -52,5 +54,7 @@ Issue 示例
 1. 已有 PR 推送并确认远端 `head` 后、手动审查或巡查复审作者更新时，按 [取证流程](../../review-pr/references/evidence-workflow.md) 执行 `collect`，检查全部开放线程（含过时线程）。只读任务仅报告不写入。
 2. 主会话按 [线程规则](../../review-pr/references/thread-resolution.md) 结合最新远端代码与验证证据逐条判定：仅确认 `fixed` 或 `not_applicable` 且无未答追问时列入解决计划。保护禁令与未核清的在途操作始终保留待办。自动维护还需遵守暂停与整个 PR 的 UI 等待。
    - 手动处理时由执行者逐条在 decision 中填写 `uiRequired`。无关 UI 的线程填 `false` 并在原有 `evidence` 中说明依据；依赖 UI 的线程填 `true` 并提供当前 head 的 `uiVerification`。缺少实测时只暂留该条，其余照常处理。不为解决线程取消、完成或清空整个 PR 的 UI 任务。
-3. 从可信 `dev` 本技能目录运行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply --allow-resolve`（替代通用 `apply-threads`），在原线程简述依据、提交与验证边界，使用 `easydict-bot` 回复并解决线程。
+3. 按原评论的触发条件和当前需求逐条判定，不能仅凭过期标记关闭。明确哪些要求已取消、哪些已修复、哪些仍成立。能直接补验的先验证。独立的新问题另行记录，不追加为原问题的关闭条件。重复意见链接主线程，确认完全重复、无独立问题和未答追问时按 `not_applicable` 处理。
+   - 已解决与待处理分开建计划。从可信 `dev` 本技能目录运行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply --allow-resolve`，由 `easydict-bot` 在原线程简述修复或废弃依据、提交与验证边界后解决。禁止使用通用 `apply-threads`。
+   - 仍开放且有实质进展或新的阻塞原因时，使用相同证据字段，`assessment` 填 `partial`、`pending_verification` 或 `open`，仅运行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply`。在原线程说明剩余影响、缺少的验证或下一步，不解决线程。先查原文和已有回复，结论未变不重复发言，不因提交号变化重复提醒。只读、未获授权或被保护规则阻止时只在交付中逐条说明。
 4. 核实回复作者、链接、`isResolved` 与 `resolvedBy`；无论有无写入均执行 `refresh` 核对新增活动，报告初始、回复、解决、剩余数量及合并阻塞。

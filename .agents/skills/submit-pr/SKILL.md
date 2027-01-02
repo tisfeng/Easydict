@@ -13,11 +13,12 @@ PR 正文默认使用自带[固定模板](assets/pull_request_template.md)；若
 
 新建正文让维护者在一分钟内读懂，按[写作规则](references/workflow.md#标题正文与关联证据)依次写为什么修改、主要变更、Agent 验证、人工验证、效果演示、关联 Issue 与 PR。
 
-- 涉及已有 UI 变化时，默认通过 `--compare` / `--compare-file` 提供同条件 Before/After 对比截图（全新界面、纯录屏或受限缺口按[验证附件交付](references/workflow.md#验证附件交付)说明）。
-- 保持精炼可读：Agent 验证优先聚焦核心结果、重要未解决失败或实质合并风险；人工验证仅列真正需要人工确认的回归风险；演示展示实际输入与最终结果，无可演示的行为变化且无附件时可省略。
+- 静态界面变化（含纯视觉调整）逐处附实测截图。已有界面默认用 `--compare` / `--compare-file` 对比同条件下的前后效果，新增界面附 After 图。仅时序变化可单用短录屏或 GIF，详见[验证附件交付](references/workflow.md#验证附件交付)。
+- Agent 验证聚焦核心结果、未解决的重要失败和合并风险，人工验证仅列需人工确认的回归风险。仅当无界面变化、无可演示的行为变化且无附件时，才可省略演示。
 - 参考 `plan` 的 `quality_warnings` 自行归纳精简，保留重要风险和未解决失败，不机械截断。
 - 未测项仅披露与本次改动直接相关、可能影响合并判断的验证缺口。
 - 更新时按完整差异重新归纳，保留维护者编辑、勾选状态与媒体，不自动迁移旧模板。
+- 创建和更新均复用有效媒体链接。上传本地附件前核对 [`upload_target`](references/workflow.md#附件上传仓库与恢复)。上游可写时使用 gh，公开上游只读时仅可使用已核实属于当前账号的可写公开 head fork。上传中断时保留回执，重新预览后复用。
 
 ## 模式与授权
 
@@ -44,11 +45,12 @@ PR 正文默认使用自带[固定模板](assets/pull_request_template.md)；若
      按相同参数加 `--expected-plan-sha256 <plan_sha256>` 运行 `apply`，指纹变化时停止并重新预览。
    - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护。\
      有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止）。\
+     获准补图或换图时优先按[附件流程](references/workflow.md#验证附件交付)在预览和执行中同传 `--allow-media-change --attach ./after.png`，复用已有 URL。\
      再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。\
      仅已有开放 PR 可在 base 领先或合并冲突时快进推送或只改描述。\
      按目标仓库实时分支引用判断 base 漂移（PR 的 `baseRefOid` 仅作元数据），按唯一 merge-base 核对完整差异，按旧远程 head 核对增量，报告 base 是否已包含在本地 HEAD 及 GitHub 合并状态。\
      仅 base 漂移或推送后编辑失败时按[恢复规则](references/workflow.md#已有-pr-更新与漂移检查)自动复查并安全重试一次。
-6. 若有建后补传媒体，按[验证附件交付](references/workflow.md#验证附件交付)在网页上传并更新正文。
+6. 创建、更新或复用（含仅推代码）均按[验证附件交付](references/workflow.md#验证附件交付)逐处核对远程正文中的实测效果。缺图、失效、过时或无法核实时按未完成报告，仅在授权内补传。
 7. 已有 PR 本轮推送新提交后，交付前必须按[推送后审查线程](references/workflow.md#推送后审查线程)检查并报告最新开放线程。仅推代码、恢复重试变为无推送或推送成功后后续步骤失败也不能漏查。
 8. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。
    - 报告 PR 链接、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。

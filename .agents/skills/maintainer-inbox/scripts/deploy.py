@@ -1,4 +1,4 @@
-"""Install reviewed dev listener files and verify both desktop schedule receipts."""
+"""Install reviewed dev listener files and verify the event and daily bindings."""
 import argparse
 from contextlib import closing
 import fcntl
@@ -12,7 +12,7 @@ import time
 
 import health
 import inbox
-from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION, request
+from webhook_listener import HANDOFF_TIMEOUT, request
 from webhook_relay import VERSION
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -53,9 +53,9 @@ def replace(path, data):
 
 def busy(db, now):
     # The listener releases the DB lock before waiting for the queue subprocess.
-    reserved_at = inbox.kv_get(db, "wakeAfter", 0) - WAKE_RESERVATION
+    status = inbox.kv_get(db, "dispatchStatus") or {}
     return bool(inbox.kv_get(db, "patrol") or (inbox.kv_get(db, "webhook") or {}).get("completed")
-                or now - reserved_at <= QUEUE_TIMEOUT + 5)
+                or (status.get("state") == "sending" and now - status["at"] <= HANDOFF_TIMEOUT))
 
 
 def install(commit):
@@ -77,10 +77,10 @@ def install(commit):
         backup = Path(tempfile.mkdtemp(prefix="listener.before-", dir=root))
         for name in files:
             path = target / name
-            if name == "branch_sync.py" and not path.is_symlink() and not path.exists():
+            if not path.is_symlink() and not path.exists():
                 continue  # First installation of the reviewed listener dependency.
             if path.is_symlink() or not path.is_file():
-                raise SystemExit("Only update an existing regular listener file: " + name)
+                raise SystemExit("Expected a regular listener file: " + name)
             (backup / name).write_bytes(path.read_bytes())
         print(json.dumps(dict(backup=str(backup), files=files, oldPid=state["pid"])), flush=True)
         try:

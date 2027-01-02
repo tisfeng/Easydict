@@ -13,10 +13,13 @@ import AVFoundation
 enum AppleSpeechService {
     // MARK: Internal
 
-    static func utterance(for text: String, language: TranslationLanguage) -> AVSpeechUtterance {
+    static func utterance(
+        for text: String, language: TranslationLanguage, rate: Float, accent: String? = nil
+    )
+        -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
         let locale = AppleLanguageMapper.shared.supportedLanguages[language] ?? "en_US"
-        let tag = locale.replacingOccurrences(of: "_", with: "-")
+        let tag = language == .english && accent == "uk" ? "en-GB" : locale.replacingOccurrences(of: "_", with: "-")
         let identifiers = AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language == tag }
             .map(\.identifier)
@@ -25,10 +28,11 @@ enum AppleSpeechService {
             ?? AVSpeechSynthesisVoice(language: tag)
             ?? AVSpeechSynthesisVoice(language: "en-US")
 
-        if language == .english {
-            // AVSpeechUtterance uses a relative rate instead of words per minute.
-            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
-        }
+        let baseRate = AVSpeechUtteranceDefaultSpeechRate * (language == .english ? 0.85 : 1)
+        utterance.rate = min(
+            AVSpeechUtteranceMaximumSpeechRate,
+            max(AVSpeechUtteranceMinimumSpeechRate, baseRate * rate)
+        )
         return utterance
     }
 

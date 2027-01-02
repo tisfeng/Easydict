@@ -171,10 +171,14 @@ easydict selected-text
 
 Speaks text aloud using Easydict's TTS configuration. Press `Ctrl+C` to stop playback.
 
+Omit `-s` to use the app’s English word, default, and fallback preferences. With Mili TTS (`-s mili-tts`), language detection and speech synthesis stay on your Mac. Apple handles British English and unsupported languages. `--voice` and `--rate` override app settings for this request only.
+
 | Option | Description |
 | --- | --- |
 | `-l, --lang <code>` | Language BCP-47 code (default: auto-detected) |
-| `-s, --service <id\|name>` | TTS service ID (e.g. `apple`, `youdao`, `google`, `bing`, `baidu`) |
+| `-s, --service <id\|name>` | TTS service ID (e.g. `mili-tts`, `apple`, `youdao`, `google`, `bing`, `baidu`) |
+| `--rate <rate>` | Speech rate from 0.6 to 1.6 for any service |
+| `--voice <voice>` | Use `suqing`, `linxi`, or `luchuan` with `-s mili-tts` |
 | `--accent <accent>` | Optional accent (for example: `us`, `uk`) |
 | `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
@@ -185,6 +189,9 @@ Examples:
 
 ```sh
 easydict speak "Hello, world!"
+edict speak "你好，Easydict" -s mili-tts --voice suqing --rate 0.8
+edict tts "Good morning." -s mili-tts -l en --accent us --voice linxi
+edict services --tts
 easydict speak "ephemeral" -l en -s youdao --accent us
 easydict tts --clipboard --no-wait
 ```

@@ -141,10 +141,15 @@ struct CLIDetectPayload: Codable, Sendable {
 // MARK: - CLISpeakPayload
 
 struct CLISpeakPayload: Codable, Sendable {
+    static let miliService = "mili-tts"
+    static let rateRange = 0.6 ... 1.6
+
     var text: String
     var language: String?
     var serviceType: String?
     var accent: String?
+    var rate: Double?
+    var voice: String?
     var wait: Bool
 }
 

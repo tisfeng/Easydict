@@ -305,16 +305,10 @@ final class QuerySession {
     private func playAudio() {
         guard model.canQueryText else { return }
         let language = model.queryFromLanguage
-        let useYoudao = config.preferYoudaoTTSForEnglishWord && model.queryText.isEnglishWord(withLanguage: language)
-        let type = useYoudao ? ServiceType.youdao : config.defaultTTSServiceType
-        let service = results.services.last { $0.serviceType() == type }
-            ?? ServiceStore.shared.service(type.rawValue, windowType: windowType)
-            ?? QueryServiceFactory.shared.service(withTypeId: type.rawValue)
-        player.play(
-            model.queryText,
-            language: language,
-            accent: config.pronunciation == .uk ? "uk" : "us",
-            service: service
-        )
+        player.play(model.queryText, language: language, accent: nil) { [weak self] type in
+            guard let self else { return nil }
+            return results.services.last { $0.serviceType() == type }
+                ?? ServiceStore.shared.service(type.rawValue, windowType: windowType)
+        }
     }
 }
