@@ -331,10 +331,7 @@ extension StreamService {
             ),
         ].flatMap { $0 }
 
-        var messages: [ChatMessage] =
-            enableSystemPrompt
-                ? [ChatMessage(role: .system, content: StreamService.dictSystemPrompt)]
-                : []
+        var messages: [ChatMessage] = enableSystemPrompt ? [systemMessage(queryType: .dictionary)] : []
 
         if answerLanguage.isChinese {
             messages += chineseFewShot

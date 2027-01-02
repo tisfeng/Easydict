@@ -10,6 +10,8 @@ import Foundation
 
 func systemMessage(queryType: QueryTextType) -> ChatMessage {
     switch queryType {
+    case .sentence:
+        .init(role: .system, content: StreamService.sentenceSystemPrompt)
     case .dictionary:
         .init(role: .system, content: StreamService.dictSystemPrompt)
     default:

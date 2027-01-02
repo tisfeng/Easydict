@@ -55,8 +55,8 @@ extension StreamService {
             "3. Identify any issues in the literal translation, such as non-standard \(targetLanguageString) expressions, awkwardness, or ambiguity. Provide a free translation that maintains the original meaning but is clearer and more natural in \(targetLanguageString). If the sentence includes idioms, metaphors, historical references, or famous works, provide a detailed introduction after the translation. Use the format: \"\(freeTranslation):\n{free_translation}\".\n\n"
         prompt += freeTranslationPrompt
 
-        let answerLanguagePrompt = "Answer in \(answerLanguage.rawValue).\n"
-        prompt += answerLanguagePrompt
+        prompt += "Explain vocabulary and grammar in \(answerLanguage.rawValue). "
+        prompt += "Write both translations in \(targetLanguageString).\n"
 
         let disableNotePrompt =
             "Total word count should not exceed 1000. Do not include additional information or notes."
@@ -189,13 +189,12 @@ extension StreamService {
             ),
         ].flatMap { $0 }
 
-        var messages: [ChatMessage] =
-            enableSystemPrompt
-                ? [ChatMessage(role: .system, content: StreamService.translationSystemPrompt)] : []
+        var messages: [ChatMessage] = enableSystemPrompt ? [systemMessage(queryType: .sentence)] : []
 
-        if answerLanguage.isChinese {
+        // Examples use the same language for both explanations and translations.
+        if answerLanguage == .simplifiedChinese, targetLanguage == .simplifiedChinese {
             messages += chineseFewShot
-        } else {
+        } else if answerLanguage == .english, targetLanguage == .english {
             messages += englishFewShot
         }
 
