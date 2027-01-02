@@ -1,4 +1,5 @@
 """Time policy shared by the listener, patrol and maintenance UI entry."""
+import json
 import os
 import plistlib
 import tempfile
@@ -34,30 +35,49 @@ def scheduled_mode(now=None):
     return "normal" if start <= now < end else "quiet"
 
 
+def quiet_intervals():
+    """Shanghai intervals [start, end). Only legacy files need the modification time."""
+    try:
+        with QUIET_FILE.open(encoding="utf-8") as stream:
+            raw = stream.read().strip()
+            if not raw.startswith("["):
+                start = datetime.fromtimestamp(os.fstat(stream.fileno()).st_mtime, SHANGHAI)
+                end = None if raw == "on" else midnight_after(raw)
+                return [] if end and end <= start else [(start, end)]
+    except FileNotFoundError:
+        return []
+    result = []
+    for begin, finish in json.loads(raw):
+        start = datetime.fromisoformat(begin)
+        end = datetime.fromisoformat(finish) if finish is not None else None
+        if not start.tzinfo or (end is not None and (not end.tzinfo or end <= start)):
+            raise ValueError("Invalid quiet interval")
+        result.append((start, end))
+    return result
+
+
+def midnight_after(day):
+    return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=SHANGHAI) + timedelta(days=1)
+
+
 def quiet_status(now=None):
     now = now or datetime.now(SHANGHAI)
-    if now.tzinfo:
-        now = now.astimezone(SHANGHAI)
+    now = now.astimezone(SHANGHAI) if now.tzinfo else now.replace(tzinfo=SHANGHAI)
+    override, through = "off", None
     try:
-        value = QUIET_FILE.read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
-        value = None
-    except (OSError, UnicodeError):
-        value = "invalid"
-    override = "off"
-    if value == "on":
-        override = "on"
-    elif value is not None:
-        try:
-            last = datetime.strptime(value, "%Y-%m-%d").date()
-            if last >= now.date():
-                override = "today" if last == now.date() else "until"
-        except ValueError:
-            override = "invalid"
+        for start, end in reversed(quiet_intervals()):
+            if start <= now and (end is None or now < end):
+                if end is None:
+                    override = "on"
+                else:
+                    through = shanghai_day(end - timedelta(microseconds=1))
+                    override = "today" if through == shanghai_day(now) else "until"
+                break
+    except (OSError, ValueError, TypeError, OverflowError):
+        override = "invalid"
     schedule = scheduled_mode(now)
     return dict(override=override, schedule=schedule,
-                mode="quiet" if override in ("on", "today", "until", "invalid") else schedule,
-                through=value if override in ("today", "until") else None)
+                mode=schedule if override == "off" else "quiet", through=through)
 
 
 def mode(now=None):
@@ -71,18 +91,27 @@ def quiet_command(action, through=None):
         return quiet_status()
     if not manual_trigger() or action not in ("on", "today", "until", "off"):
         raise ValueError("Only manual commands can change UI quiet mode")
-    if action == "off":
+    now = datetime.now(SHANGHAI)
+    end = midnight_after(through if action == "until" else shanghai_day(now)) if action in ("today", "until") else None
+    if end and end <= now:
+        raise ValueError("End date must be today or later in Shanghai")
+    try:
+        periods = quiet_intervals()
+    except (ValueError, TypeError, OverflowError):
+        periods = []  # A manual command can replace a malformed override.
+    start = now
+    if periods and (periods[-1][1] is None or periods[-1][1] >= now):
+        start, _ = periods.pop()
+    if action != "off":
+        periods.append((start, end))
+    elif start < now:
+        periods.append((start, now))
+    if not periods:
         QUIET_FILE.unlink(missing_ok=True)
     else:
-        value = "on" if action == "on" else shanghai_day()
-        if action == "until":
-            last = datetime.strptime(through, "%Y-%m-%d").date().isoformat()
-            if last < value:
-                raise ValueError("End date must be today or later in Shanghai")
-            value = last
         QUIET_FILE.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=QUIET_FILE.parent, mode="w", delete=False) as tmp:
-            tmp.write(value)
+            json.dump([(a.isoformat(), b.isoformat() if b else None) for a, b in periods], tmp)
         os.replace(tmp.name, QUIET_FILE)
     return quiet_status()
 
@@ -106,16 +135,15 @@ def first_full_window(since):
     start, end = window(queued)
     if queued > start:
         start, end = window(queued + timedelta(days=1))
-    status = quiet_status(start)
-    if status["override"] in ("today", "until") and status["through"]:
-        try:
-            set_day = shanghai_day(QUIET_FILE.stat().st_mtime)
-        except OSError:
-            set_day = None
-        if set_day and start.date().isoformat() >= set_day:
-            resume = datetime.strptime(status["through"], "%Y-%m-%d").replace(tzinfo=SHANGHAI) + timedelta(days=1)
+    for begin, resume in quiet_intervals():
+        if begin >= end:
+            break
+        if resume is None:
+            return None, None
+        if resume > start:
+            start, end = window(resume)
             if resume > start:
-                start, end = window(resume)
+                start, end = window(resume + timedelta(days=1))
     return start, end
 
 

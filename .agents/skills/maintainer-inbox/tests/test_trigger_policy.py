@@ -40,8 +40,9 @@ class TriggerPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, patch.object(
             maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
         ) as state:
-            with patch.object(maintenance_time, "shanghai_day", return_value="2027-01-01"):
-                maintenance_time.quiet_command("today")
+            state.write_text("2027-01-01")
+            stamp = friday.replace(hour=0).timestamp()
+            os.utime(state, (stamp, stamp))
             self.assertEqual(maintenance_time.task_mode(friday), "normal")
             self.assertEqual(maintenance_time.mode(friday.replace(hour=4)), "quiet")
             os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
@@ -54,10 +55,7 @@ class TriggerPolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 maintenance_time.quiet_command("off")
             os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER")
-            maintenance_time.quiet_command("on")
-            self.assertEqual(maintenance_time.mode(saturday), "quiet")
-            self.assertEqual(maintenance_time.mode(friday), "quiet")
-            self.assertEqual(maintenance_time.mode(friday.replace(hour=8)), "quiet")
+            self.assertEqual(maintenance_time.quiet_command("on")["override"], "on")
             state.write_text("broken")
             self.assertEqual(maintenance_time.mode(friday), "quiet")
             maintenance_time.quiet_command("off")
@@ -68,9 +66,11 @@ class TriggerPolicyTests(unittest.TestCase):
         monday = datetime(2027, 1, 4, tzinfo=maintenance_time.SHANGHAI)
         with tempfile.TemporaryDirectory() as home, patch.object(
             maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
-        ), patch.object(maintenance_time, "shanghai_day", return_value="2027-01-04"):
-            maintenance_time.quiet_command("until", "2027-01-06")
-            for invalid in (None, "2027-01-03", "2027-02-30"):
+        ) as state:
+            state.write_text("2027-01-06")
+            set_ts = monday.timestamp()
+            os.utime(state, (set_ts, set_ts))
+            for invalid in (None, "", "2000-01-03", "2027-02-30"):
                 with self.assertRaises(ValueError):
                     maintenance_time.quiet_command("until", invalid)
             for day in range(3):
@@ -82,11 +82,36 @@ class TriggerPolicyTests(unittest.TestCase):
             self.assertEqual(maintenance_time.mode(thursday.replace(hour=9)), "quiet")
             set_ts = monday.replace(hour=10).timestamp()
             os.utime(maintenance_time.QUIET_FILE, (set_ts, set_ts))
+            queued = "2027-01-03T18:00:00+08:00"
+            self.assertEqual(maintenance_time.first_full_window(queued)[1], monday.replace(hour=9))
+            for hour, minute, day in ((9, 0, 4), (8, 59, 7)):
+                stamp = monday.replace(hour=hour, minute=minute).timestamp()
+                os.utime(state, (stamp, stamp))
+                self.assertEqual(maintenance_time.first_full_window(queued)[1].day, day)
             start, end = maintenance_time.first_full_window("2027-01-04T10:00:00+08:00")
             self.assertEqual((start.date().isoformat(), start.hour, end.hour), ("2027-01-07", 3, 9))
             # Items queued before quiet was enabled keep their historical window.
             old_start, old_end = maintenance_time.first_full_window("2027-01-01T10:00:00+08:00")
             self.assertEqual((old_start.date().isoformat(), old_start.hour, old_end.hour), ("2027-01-02", 3, 9))
+
+    def test_quiet_renewal_and_early_release_keep_interrupted_windows(self):
+        today = datetime.now(maintenance_time.SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0)
+        first = today - timedelta(days=2)
+        queued = (first - timedelta(hours=6)).isoformat()
+        with tempfile.TemporaryDirectory() as home, patch.object(
+            maintenance_time, "QUIET_FILE", Path(home) / "ui-quiet"
+        ) as state:
+            state.write_text(today.date().isoformat())
+            stamp = first.replace(hour=6).timestamp()
+            os.utime(state, (stamp, stamp))
+            through = today + timedelta(days=2)
+            maintenance_time.quiet_command("until", through.date().isoformat())
+            self.assertEqual(maintenance_time.first_full_window(queued)[1], through + timedelta(days=1, hours=9))
+            self.assertEqual(maintenance_time.quiet_command("today")["override"], "today")
+            maintenance_time.quiet_command("on")
+            self.assertIsNone(maintenance_time.first_full_window(queued)[1])
+            self.assertEqual(maintenance_time.quiet_command("off")["override"], "off")
+            self.assertGreaterEqual(maintenance_time.first_full_window(queued)[1], today.replace(hour=9))
 
     def test_unset_trigger_defaults_to_manual_and_quiet_hours_apply_to_auto(self):
         self.assertEqual(maintenance_time.trigger(), "manual")

@@ -750,9 +750,9 @@ def ui_followup(item, pending, eligible, now):
         if pending.get("retryAfter") and pending["retryAfter"] > datetime.fromisoformat(baseline).timestamp():
             baseline = datetime.fromtimestamp(pending["retryAfter"], maintenance_time.SHANGHAI).isoformat()
         _, end = maintenance_time.first_full_window(baseline)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OSError, OverflowError):
         return dict(plan, checkSince=True)
-    if now >= end:
+    if end and now >= end:
         plan["overdueSince"] = end.isoformat()
     return plan
 
