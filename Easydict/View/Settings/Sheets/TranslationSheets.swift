@@ -250,16 +250,34 @@ struct SpeechSettingsSheet: View {
                 }
                 if offlineSpeech {
                     HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("setting.speech.voice")
+                            Text(verbatim: previewText)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
                         Picker("setting.speech.voice", selection: $voice) {
                             ForEach(MiliVoice.allCases, id: \.self) { item in
                                 Text(item.title).tag(item)
                             }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                         .onChange(of: voice) { preview.stop() }
-                        Button { preview.preview() } label: {
-                            Image(systemSymbol: .speakerWave2)
+                        Button {
+                            if preview.isPlaying {
+                                preview.stop()
+                            } else {
+                                preview.preview(previewText)
+                            }
+                        } label: {
+                            Image(systemSymbol: preview.isPlaying ? .stopFill : .speakerWave2)
+                                .frame(width: 20)
                         }
-                        .help("setting.speech.preview")
+                        .help(previewAction)
+                        .accessibilityLabel(previewAction)
                     }
                     Picker("setting.speech.lifetime", selection: $lifetime) {
                         Text("setting.speech.immediate").tag(OfflineRetention.immediate)
@@ -277,7 +295,9 @@ struct SpeechSettingsSheet: View {
 
     // MARK: Private
 
-    @State private var preview = PronunciationPlayer()
+    @StateObject private var preview = PronunciationPlayer()
+
+    private let previewText = "欢迎使用 Easydict，让语言不再成为交流的障碍。"
 
     @Default(.speechRate) private var rate
     @Default(.offlineSpeech) private var offlineSpeech
@@ -287,6 +307,10 @@ struct SpeechSettingsSheet: View {
     @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
     @Default(.autoPlayAudio) private var autoPlayAudio
     @Default(.pronunciation) private var pronunciation
+
+    private var previewAction: Text {
+        preview.isPlaying ? Text("query.stop_play_audio") : Text("setting.speech.preview")
+    }
 
     private var rateLabel: String { rate.formatted(.number.precision(.fractionLength(1))) + "×" }
     private var isDefaultRate: Bool { abs(rate - 1) < 0.001 }

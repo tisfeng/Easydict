@@ -51079,91 +51079,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für Mandarin, US-Englisch und gemischte Texte. Britisches Englisch und andere Sprachen verwenden den bisherigen Dienst."
+            "value" : "Das integrierte Modell [mili-tts](https://github.com/kevinzhow/mili-tts) erzeugt Sprache direkt auf deinem Gerät, ohne Internetverbindung. Für Mandarin, US-Englisch und gemischte Texte. Britisches Englisch und andere Sprachen verwenden den bisherigen Dienst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supports Mandarin, US English and mixed Chinese and English. British English and other languages use your usual speech service."
+            "value" : "The built-in [mili-tts](https://github.com/kevinzhow/mili-tts) model generates speech on your device without an internet connection. Supports Mandarin, US English and mixed Chinese and English. British English and other languages use your usual speech service."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Admite mandarín, inglés de EE. UU. y textos mixtos. Para el inglés británico y otros idiomas se usa el servicio habitual."
+            "value" : "El modelo integrado [mili-tts](https://github.com/kevinzhow/mili-tts) genera voz en el dispositivo sin conexión a internet. Admite mandarín, inglés de EE. UU. y textos mixtos. Para el inglés británico y otros idiomas se usa el servicio habitual."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prend en charge le mandarin, l’anglais américain et les textes bilingues. L’anglais britannique et les autres langues utilisent le service habituel."
+            "value" : "Le modèle intégré [mili-tts](https://github.com/kevinzhow/mili-tts) synthétise la voix sur votre appareil sans connexion Internet. Prend en charge le mandarin, l’anglais américain et les textes bilingues. L’anglais britannique et les autres langues utilisent le service habituel."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supporta mandarino, inglese americano e testi misti. Per l’inglese britannico e le altre lingue viene usato il servizio abituale."
+            "value" : "Il modello integrato [mili-tts](https://github.com/kevinzhow/mili-tts) genera la voce sul dispositivo senza connessione a Internet. Supporta mandarino, inglese americano e testi misti. Per l’inglese britannico e le altre lingue viene usato il servizio abituale."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中国語（標準語）、アメリカ英語とその混在に対応します。イギリス英語とその他の言語は通常のサービスで読み上げます。"
+            "value" : "内蔵モデル [mili-tts](https://github.com/kevinzhow/mili-tts) がインターネット接続なしで端末上で音声を合成します。中国語（標準語）、アメリカ英語とその混在に対応します。イギリス英語とその他の言語は通常のサービスで読み上げます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 지원합니다. 영국 영어와 다른 언어는 기존 서비스를 사용합니다."
+            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 모델이 인터넷 연결 없이 기기에서 음성을 합성합니다. 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 지원합니다. 영국 영어와 다른 언어는 기존 서비스를 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compatível com mandarim, inglês americano e textos mistos. Para inglês britânico e outros idiomas, usa o serviço habitual."
+            "value" : "O modelo integrado [mili-tts](https://github.com/kevinzhow/mili-tts) gera a fala no dispositivo sem conexão com a internet. Compatível com mandarim, inglês americano e textos mistos. Para inglês britânico e outros idiomas, usa o serviço habitual."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Поддерживаются путунхуа, американский английский и их сочетание. Для британского английского и других языков используется обычный сервис."
+            "value" : "Встроенная модель [mili-tts](https://github.com/kevinzhow/mili-tts) синтезирует речь на устройстве без интернета. Поддерживаются путунхуа, американский английский и их сочетание. Для британского английского и других языков используется обычный сервис."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Podporuje mandarínčinu, americkú angličtinu a ich kombináciu. Britská angličtina a ostatné jazyky používajú bežnú službu."
+            "value" : "Vstavaný model [mili-tts](https://github.com/kevinzhow/mili-tts) vytvára reč priamo v zariadení bez pripojenia na internet. Podporuje mandarínčinu, americkú angličtinu a ich kombináciu. Britská angličtina a ostatné jazyky používajú bežnú službu."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "รองรับภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษา ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเดิม"
+            "value" : "โมเดล [mili-tts](https://github.com/kevinzhow/mili-tts) ในตัวสังเคราะห์เสียงบนอุปกรณ์ได้โดยไม่ต้องเชื่อมต่ออินเทอร์เน็ต รองรับภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษา ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเดิม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mandarin Çincesi, Amerikan İngilizcesi ve ikisini içeren metinler desteklenir. Britanya İngilizcesi ve diğer diller için her zamanki hizmet kullanılır."
+            "value" : "Yerleşik [mili-tts](https://github.com/kevinzhow/mili-tts) modeli internet bağlantısı olmadan cihazınızda ses üretir. Mandarin Çincesi, Amerikan İngilizcesi ve ikisini içeren metinler desteklenir. Britanya İngilizcesi ve diğer diller için her zamanki hizmet kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں پر مشتمل متن پڑھا جا سکتا ہے۔ برطانوی انگریزی اور دیگر زبانوں کے لیے معمول کی سروس استعمال ہوتی ہے۔"
+            "value" : "بلٹ ان [mili-tts](https://github.com/kevinzhow/mili-tts) ماڈل انٹرنیٹ کے بغیر آپ کے آلے پر آواز بناتا ہے۔ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں پر مشتمل متن پڑھا جا سکتا ہے۔ برطانوی انگریزی اور دیگر زبانوں کے لیے معمول کی سروس استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "支持普通话、美式英语和中英混读。选择英式发音或朗读其他语言时，使用原有朗读服务。"
+            "value" : "内置的 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型可在本机合成语音，无需联网。支持普通话、美式英语和中英混读。选择英式发音或朗读其他语言时，使用默认朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "支援國語、美式英語和中英混讀。選擇英式發音或朗讀其他語言時，使用原有朗讀服務。"
+            "value" : "內建的 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型可在本機合成語音，無需連網。支援國語、美式英語和中英混讀。選擇英式發音或朗讀其他語言時，使用預設朗讀服務。"
           }
         }
       }
@@ -51173,91 +51173,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline-Sprachausgabe"
+            "value" : "Offline-KI-Sprachausgabe"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline Speech"
+            "value" : "Offline AI Speech"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lectura sin conexión"
+            "value" : "Voz con IA sin conexión"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lecture hors ligne"
+            "value" : "Synthèse vocale IA hors ligne"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lettura offline"
+            "value" : "Voce IA offline"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフライン読み上げ"
+            "value" : "オフラインAI音声"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오프라인 읽어주기"
+            "value" : "오프라인 AI 음성"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leitura offline"
+            "value" : "Voz com IA offline"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Озвучивание офлайн"
+            "value" : "Озвучивание с ИИ офлайн"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Čítanie offline"
+            "value" : "Offline hlas s AI"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "การอ่านออกเสียงแบบออฟไลน์"
+            "value" : "เสียง AI แบบออฟไลน์"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çevrimdışı seslendirme"
+            "value" : "Çevrimdışı yapay zekâ sesi"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "آف لائن پڑھنا"
+            "value" : "آف لائن AI آواز"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "离线语音"
+            "value" : "离线 AI 语音"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "離線語音"
+            "value" : "離線 AI 語音"
           }
         }
       }

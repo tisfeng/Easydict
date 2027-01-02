@@ -14,7 +14,7 @@ import Defaults
 /// Owns one playback session. A new request or a stop invalidates outstanding work
 /// before a provider can finish downloading audio and start playing an old word.
 @MainActor
-final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
+final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     // MARK: Lifecycle
 
     override init() {
@@ -46,7 +46,7 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
 
     var playingBlock: ((Bool) -> ())?
 
-    private(set) var isPlaying = false {
+    @Published private(set) var isPlaying = false {
         didSet {
             if oldValue != isPlaying { playingBlock?(isPlaying) }
         }
@@ -70,13 +70,13 @@ final class PronunciationPlayer: NSObject, AVSpeechSynthesizerDelegate {
         start(request, audioURL: audioURL, service: service, isPhonetic: false, explicitService: explicitService)
     }
 
-    func preview() {
+    func preview(_ text: String) {
         stop()
         isPlaying = true
         task = Task { [weak self] in
             guard !Task.isCancelled else { return }
             _ = await self?.playOffline(Pronunciation(
-                text: "欢迎使用 Easydict，让语言不再成为交流的障碍。",
+                text: text,
                 language: .simplifiedChinese,
                 accent: nil
             ))
