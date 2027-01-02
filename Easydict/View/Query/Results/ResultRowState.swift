@@ -29,6 +29,7 @@ final class ResultRowState {
     var onReplace: (() -> ())?
     var onRetry: (() -> ())?
     var onToggle: (() -> ())?
+    private(set) var showsSentencePairs = false
     var isExpanded = false
     private(set) var wasManuallyExpanded = false
     var height: CGFloat = ResultCardView.headerHeight
@@ -83,6 +84,7 @@ final class ResultRowState {
         height = ResultCardView.headerHeight
         dictionaryFailed = false
         markdownOverride = nil
+        showsSentencePairs = false
         pendingCopy = false
         addedToAnki = false
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
@@ -127,6 +129,11 @@ final class ResultRowState {
 
     func disableReplacement() {
         showReplacement = false
+    }
+
+    func toggleSentencePairs() {
+        showsSentencePairs.toggle()
+        onChange?()
     }
 
     func toggleMarkdown() {

@@ -25,6 +25,15 @@ struct ResultPresentation {
         self.hasAnki = AppConfiguration.shared
             .enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
             && AnkiTemplateRenderer.hasNoteContent(result)
+        var pairedText: String?
+        if row.service.windowType == .main, row.service.serviceType() == .youdao,
+           error == nil, !hasMarkdownToggle, result.dictionaryEntry == nil, !result.isLoading,
+           result.queryModel.actionType == .inputQuery, result.queryModel.ocrImage == nil,
+           let response = result.raw as? YoudaoTranslateResponse, let translation {
+            pairedText = response.interleavedText(source: result.queryText, translation: translation)
+        }
+        self.hasSentencePairs = pairedText != nil
+        self.showsSentencePairs = hasSentencePairs && row.showsSentencePairs
         if row.showingDictionary {
             self.body = .dictionary
             return
@@ -48,7 +57,7 @@ struct ResultPresentation {
         self.body = .text(TextContent(
             headword: showHeadword ? result.queryText : nil,
             warning: partial ? error : nil,
-            translation: text,
+            translation: showsSentencePairs ? pairedText : text,
             markdown: failure == nil && row.markdown && (streaming || math),
             inset: result.isDictionaryDefinition ? 6 : 0,
             prompt: prompt,
@@ -78,4 +87,6 @@ struct ResultPresentation {
     let canCopy: Bool
     let hasMarkdownToggle: Bool
     let hasAnki: Bool
+    let hasSentencePairs: Bool
+    let showsSentencePairs: Bool
 }
