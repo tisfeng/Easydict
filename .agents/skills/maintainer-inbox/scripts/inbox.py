@@ -1293,6 +1293,10 @@ def _collect_changed_open_numbers(db, kind, branch_rows=None):
 
 def refresh_items(db, numbers, changed, gone, *, require_existing=False):
     found, missing = fetch_many(numbers)
+    store_fetched(db, found, missing, changed, gone, require_existing=require_existing)
+
+
+def store_fetched(db, found, missing, changed, gone, *, require_existing=False):
     for n, item in found.items():
         if _upsert_item(db, item, fetched=True):
             changed.append(n)
@@ -1340,10 +1344,16 @@ def sync_result(db, changed, gone, targets=None, *, all_holds=False):
                 prInvitations=pr_admission.refresh_invitations(db))
 
 
-def sync_numbers(db, numbers, *, all_holds=False):
+def sync_numbers(db, numbers, *, all_holds=False, fetched=None):
     numbers = list(numbers)
     changed, gone = [], []
-    refresh_items(db, numbers, changed, gone)
+    if fetched is None:
+        refresh_items(db, numbers, changed, gone)
+    else:
+        found, missing = fetched
+        if set(found) | set(missing) != set(numbers) or set(found).intersection(missing):
+            raise ValueError("Incomplete snapshot")
+        store_fetched(db, found, missing, changed, gone)
     return sync_result(db, changed, gone, set(numbers), all_holds=all_holds)
 
 

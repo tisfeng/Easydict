@@ -133,7 +133,7 @@ def status(db):
                 alerts={k: v for k, v in data.get("alerts", {}).items() if v["state"] == "open"})
 
 
-def sync(db):
+def collect(db):
     data = core.kv_get(db, "securityLedger", {})
     alerts = data.setdefault("alerts", {})
     previous = {k: v["state"] for k, v in alerts.items()}
@@ -157,8 +157,13 @@ def sync(db):
                                 thread=task.get("thread"), pr=task.get("pr")))
     data.update(checked=core.now_iso(), errors=errors, changes=changes,
                 tasks=reconcile(data.get("tasks", {}), alerts.values()))
+    return data
+
+
+def sync(db, observed=None):
+    data = collect(db) if observed is None else observed
     core.kv_put(db, "securityLedger", data)
-    core.kv_put(db, "securityRetry", int(time.time()) + 3600 if errors else None)
+    core.kv_put(db, "securityRetry", int(time.time()) + 3600 if data["errors"] else None)
     return status(db)
 
 

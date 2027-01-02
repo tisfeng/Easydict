@@ -23,6 +23,79 @@ import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_branch_snapshot_requires_both_versions_and_known_mergeability(self):
+        pr = make_item(1, kind="pullRequest")
+        base = pr["baseRefOid"]
+        row = dict(pr, baseRef=dict(target=dict(oid=base)), mergeable="MERGEABLE")
+        self.assertFalse(workflow.branch_refresh_needed(pr, row, base))
+        for stale in ({}, dict(row, headRefOid="older"), dict(row, mergeable="UNKNOWN"),
+                      dict(row, mergeStateStatus="UNKNOWN")):
+            self.assertTrue(workflow.branch_refresh_needed(pr, stale, base))
+        self.assertTrue(workflow.branch_refresh_needed(pr, row, "older"))
+
+    def test_local_plan_reserved_once_and_invalidated_by_manual_intervention(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        item = dict(make_item(1), body="@tisfeng")
+        event = dict(id=str(uuid4()), event="issue_comment", action="created", numbers=[1])
+        pending = dict(listener.reserve_wake(listener.batch([event]), time.time()), local=True, claimed=[1])
+        inbox.kv_put(db, "webhook", pending)
+        inputs = dict(policy=dict(mode="open"), fetched=({1: item}, set()))
+        req = dict(op="process-event", wake=pending["wake"])
+        self.assertEqual(listener.prepare_plan(db, pending, inputs), "prepared")
+        self.assertIsNone(inbox.kv_get(db, "patrol"))
+        self.assertIsNone(inbox.get_item(db, 1))
+        self.assertTrue(nightly.personal(db, item, time.time()))
+        self.assertIsNone(workflow.take_plan(db, dict(req, wake="different")))
+        inbox.kv_put(db, "manualHold:1", True)
+        self.assertIsNone(workflow.take_plan(db, req))
+        self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
+        inbox.kv_put(db, "manualHold:1", False)
+        listener.prepare_plan(db, pending, inputs)
+        self.assertEqual(workflow.process_event(db, req)["changes"], {1: ["new"]})
+        self.assertEqual(workflow.process_event(db, req)["status"], "busy")
+
+    def test_discussion_needs_confirmed_receipt_and_identical_contents(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        item = make_item(1, comments=[dict(id="a", body="hello", author=dict(login="alice"))])
+        inbox._upsert_item(db, item)
+        event = dict(id=str(uuid4()), event="issue_comment", action="created", numbers=[1])
+        nightly.enqueue(db, [event], {1: item}, False, time.time())
+        self.assertFalse(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+        nightly.finish(db, [event["id"]], [1])
+        self.assertTrue(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+        item["comments"][0]["body"] = "new reply"
+        self.assertFalse(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+
+    def test_waiting_ci_never_consumes_mixed_events_or_owner_feedback(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        event = listener.batch([dict(id=str(uuid4()), event="check_suite", numbers=[1])])
+        plan = dict(full=False, sync={}, numbers=[1], changes={1: ["commits"]},
+                    posts={1: dict(ci="PENDING", action="await_ci")})
+        self.assertTrue(listener.local_only(db, event, plan))
+        self.assertFalse(listener.local_only(db, event, dict(plan, ownerPriority=[1])))
+        self.assertFalse(listener.local_only(db, event, dict(plan, changes={1: ["reviews"]})))
+        event["events"]["1"].append("issue_comment")
+        self.assertFalse(listener.local_only(db, event, plan))
+
+    def test_nightly_does_not_finish_when_remote_cleanup_is_pending(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox.kv_put(db, "mailThrough", int(time.time()))
+        inbox.kv_put(db, "patrol", dict(full=True, numbers=[], started=int(time.time())))
+        plan = dict(full=True, sync={}, numbers=[], dispatch={}, security={})
+        self.assertTrue(listener.local_only(db, None, plan))
+        self.assertFalse(listener.local_only(db, None, dict(plan, branchRetry=dict(numbers=[1]))))
+        self.assertFalse(listener.local_only(db, None, dict(plan, unknownBranches=[1])))
+        inbox.kv_put(db, "closedLabels:1", dict(status="recheck"))
+        self.assertFalse(listener.local_only(db, None, plan))
+
     def test_retry_survives_replay_and_only_confirmed_sync_is_reused(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -56,6 +129,9 @@ class WebhookTests(unittest.TestCase):
         inbox._upsert_item(db, dict(make_item(2, kind="pullRequest"), state="MERGED", mergedAt=inbox.now_iso()))
         inbox.kv_put(db, "delivery:2:completed", dict(number=2, at=inbox.now_iso(), tokenDelta=80))
         summary = workflow.run(db, dict(op="digest", brief=True))
+        compact = workflow.run(db, dict(op="digest", brief=True, compact=True))
+        self.assertEqual(compact["markdown"], summary["markdown"])
+        self.assertEqual(workflow.run(db, dict(op="digest", sections=["outcomes"])), {"outcomes": summary["outcomes"]})
         self.assertIn(inbox.post_link(2, "PR"), summary["markdown"])
         self.assertEqual(summary["activity"]["meanTaskTokens"], 80)
         self.assertFalse(summary["issueProgress"])
@@ -355,6 +431,7 @@ import sqlite3, sys
 sys.path.insert(0, ".")
 import webhook_listener as listener
 with sqlite3.connect(":memory:") as db:
+    import workflow
     listener.init_db(db)
     assert not listener.patrol_active(db, 0)
 """], cwd=directory, check=True)

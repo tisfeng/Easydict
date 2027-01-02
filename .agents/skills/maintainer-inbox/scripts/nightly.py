@@ -156,14 +156,23 @@ def delta(previous, item):
             if previous.get(key) != item.get(key)]
 
 
-def repeated_sync(db, row, items, now):
-    """Only suppress identical PR synchronization echoes after a confirmed batch."""
-    if row["event"] != "pull_request" or row.get("action") != "synchronize" or len(row["numbers"]) != 1:
+def repeated_event(db, row, items, now):
+    """Only suppress a routed snapshot already confirmed for this exact event type."""
+    sync = row["event"] == "pull_request" and row.get("action") == "synchronize"
+    discussion = row["event"] in ("issue_comment", "pull_request_review", "pull_request_review_comment",
+                                   "pull_request_review_thread") and row.get("action") in (
+                                       "created", "edited", "submitted", "resolved", "unresolved")
+    if not (sync or discussion) or len(row["numbers"]) != 1:
         return False
     n = row["numbers"][0]
     item = items.get(n)
-    if not item or item["kind"] != "pullRequest" or item["state"] != "OPEN":
+    if not item or item["state"] != "OPEN" or (sync and item["kind"] != "pullRequest"):
         return False
+    if discussion:
+        row["discussionHash"] = core.digest([row["event"], row["action"], item])
+        receipt = kv_get(db, f"handledDiscussion:{n}", {})
+        return (receipt.get("hash") == row["discussionHash"] and 0 <= now - receipt["at"] < 600
+                and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), item))
     row["syncHash"] = core.digest(item)
     receipt = kv_get(db, f"handledSync:{n}", {})
     return (receipt.get("hash") == row["syncHash"] and 0 <= now - receipt["at"] < 600
@@ -195,8 +204,8 @@ def enqueue(db, rows, items, security, now, failed=()):
         if row["id"] in queue or row["event"] == "ping":
             continue
         row = dict(row)
-        if repeated_sync(db, row, items, now):
-            count(db, "repeatSync")
+        if repeated_event(db, row, items, now):
+            count(db, "repeatDiscussion" if row.get("discussionHash") else "repeatSync")
             continue
         numbers = row["numbers"]
         if row["event"] == "check_suite":
@@ -240,6 +249,8 @@ def finish(db, ids, numbers=None, errors=None):
                 continue
         if row and row.get("syncHash") and (numbers is None or row["numbers"][0] in numbers):
             kv_put(db, f"handledSync:{row['numbers'][0]}", dict(hash=row["syncHash"], at=time.time()))
+        if row and row.get("discussionHash") and (numbers is None or row["numbers"][0] in numbers):
+            kv_put(db, f"handledDiscussion:{row['numbers'][0]}", dict(hash=row["discussionHash"], at=time.time()))
         if row and numbers is not None:
             row["numbers"] = sorted(set(row["numbers"]).difference(numbers))
             row["fast"] = sorted(set(row["fast"]).difference(numbers))
@@ -307,8 +318,9 @@ def activity(db, *, tokens=False):
     rows = [*kv_get(db, "nightQueue", {}).values(), *waiting.values()]
     day = shanghai_day()
     stats = kv_get(db, "activity:" + day, {})
-    routed = sum(stats.get(k, 0) for k in ("priority", "deferred", "repeatSync", "unchangedCI"))
-    local = stats.get("unchangedCI", 0) + stats.get("repeatSync", 0)
+    local = sum(stats.get(k, 0) for k in ("unchangedCI", "repeatSync", "repeatDiscussion"))
+    routed = local + stats.get("priority", 0) + stats.get("deferred", 0)
+    local += stats.get("localCompleted", 0)
     if routed:
         stats.update(routed=routed, localOnly=local, localPercent=round(local * 100 / routed, 1))
     if tokens:

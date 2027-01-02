@@ -9,7 +9,7 @@ import sqlite3
 import subprocess
 import time
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -27,8 +27,12 @@ WAKE_RESERVATION = 1800
 CLAIM_GRACE = 180
 QUEUE_TIMEOUT = 60
 HANDOFF_TIMEOUT = QUEUE_TIMEOUT + 2 * 10 + 5  # daemon version/start, then queue
-# Only the standalone listener runs from the deployed copy. CLI commands run from dev.
+# Deploy the same planner as the CLI, without development or deployment entry points.
 LISTENER_FILES = (
+    "workflow.py", "branch_update.py", "closed_pr_labels.py", "conflict.py", "contribution.py",
+    "invitation_state.py", "issue_pr.py", "issue_refs.py", "mail_evidence.py",
+    "outreach.py", "pr_admission.py", "pr_review.py", "recovery.py", "repair.py", "review_report.py",
+    "reviewer_invites.py", "security_alerts.py", "website_dependencies.py", "workspaces.py",
     "branch_sync.py", "nightly.py",
     "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
     "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
@@ -358,7 +362,79 @@ def ui_resume(db, now):
     return dict(event, local=True, uiOnly=True, claimed=[number], batched=True, after=now, received=now)
 
 
-def dispatch(config):
+def local_only(db, pending, plan):
+    """Positive evidence of waiting only. Never infer completion from an empty diff alone."""
+    if (plan.get("security", {}).get("errors") or plan.get("ownerPriority") or plan.get("ownerGoals")
+            or plan.get("ownerLabelChanges") or plan.get("issuePRs")
+            or any(plan.get("admission", {}).get(k) for k in ("assess", "pending", "uncertain"))
+            or any(plan["sync"].get(k) for k in ("gone", "releasePending", "missingMergeSnapshot", "prInvitations"))):
+        return False
+    if plan["full"]:
+        # Gmail is connector-only. An empty GitHub queue never certifies mail coverage.
+        import workflow
+        current = kv_get(db, "patrol")
+        if (current.get("nightIds") or current.get("auditError") or plan["sync"].get("changed")
+                or plan.get("branchRetry") or plan.get("unknownBranches") or workflow.closed_pr_labels.cached(db)
+                or workflow.issue_pr.assignment_queue(db)
+                or plan["sync"].get("closedPRHistory", {}).get("status") == "recheck"
+                or any(plan.get(k) for k in ("numbers", "priority", "qualityDue", "codexDue", "reviewReady",
+                                             "backlogBatch", "verifyFirst", "openReviewThreads", "conflictLabelChanges"))
+                or any(plan["dispatch"].get(k) for k in ("cleanup", "static", "nextUI"))
+                or any(plan["security"].get(k) for k in ("tasks", "changes", "alerts"))
+                or any(r["warning"] or r["error"] or r["stale"] for r in plan["security"].get("analysis", []))
+                or nightly.shanghai_day(kv_get(db, "mailThrough", 0)) != nightly.shanghai_day()
+                or workflow.pending_mail(db) or kv_get(db, "mailPending")):
+            return False
+        report = workflow.task_report(db)
+        checks = workflow.status(db, "recovery")
+        return (not any(checks.get(k) for k in ("active", "outreachPending", "creditPending", "pendingMergeChecks",
+                        "conflictReady", "conflictAlerts", "uiFollowup", "codexLabelChanges", "notices", "reviewDue"))
+                and not checks["recovery"]["uncertain"] and not any(checks["quality"].values())
+                and not workflow.mail_report(report)["mailReviews"]
+                and all(v["action"] in ("await_pr", "deferred", "await_author") and "quality" not in v
+                        for v in workflow.issue_progress(report).values()))
+    return bool(pending and plan["numbers"] and not pending.get("security") and not pending.get("scan")
+                and all(pending["events"].get(str(n)) == ["check_suite"]
+                        and set(plan["changes"][n]) <= {"commits"}
+                        and plan["posts"][n].get("ci") in ("PENDING", "EXPECTED")
+                        and plan["posts"][n]["action"] in ("await_ci", "inflight", "defer-ui")
+                        for n in plan["numbers"]))
+
+
+def prepare_plan(db, pending, inputs):
+    import workflow
+    wake = pending["wake"] if pending else None
+    req = dict(wake=wake) if wake else dict(full=True)
+    # Never advance the durable comparison baseline until a consumer owns the batch.
+    db.execute("SAVEPOINT preview")
+    plan = workflow.process_event(db, req, prepared=inputs)
+    if "id" not in plan:
+        db.execute("ROLLBACK TO preview")
+        db.execute("RELEASE preview")
+        return False
+    current = kv_get(db, "patrol")
+    if local_only(db, pending, plan):
+        db.execute("RELEASE preview")
+        result = workflow.patrol(db, dict(op="end", id=plan["id"], completed=True, handled=plan["numbers"]))
+        if result.get("status") == "blocked":
+            raise ValueError("Local completion blocked")
+        nightly.count(db, "localBatches")
+        nightly.count(db, "localCompleted", len(current.get("deliveries", [])))
+        return "completed"
+    db.execute("ROLLBACK TO preview")
+    db.execute("RELEASE preview")
+    found, missing = inputs["fetched"]
+    payload = dict(inputs, fetched=[list(found.values()), sorted(missing)])
+    if "scan" in inputs:
+        end, opened, branches, numbers = inputs["scan"]
+        payload["scan"] = [end, sorted(opened), branches, numbers]
+    kv_put(db, "localPlan", dict(wake=wake, at=time.time(), day=nightly.shanghai_day(),
+                                  deliveries=current.get("deliveries"), inputs=payload,
+                                  revision=workflow.ledger_revision(db)))
+    return "prepared"
+
+
+def dispatch(config, routed=None):
     with locked() as db:
         if not enabled(config):
             print("Event dispatch skipped: disabled or relay.json changed", flush=True)
@@ -397,6 +473,7 @@ def dispatch(config):
                                                 or pending["numbers"][0] not in verification_candidates(db)))):
             kv_put(db, "webhook", None)
             return None
+        reserved = kv_get(db, "webhook")
         if pending and pending.get("batched") and now >= pending["after"]:
             if not pending.get("uiOnly") and not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
@@ -414,11 +491,35 @@ def dispatch(config):
         previous = kv_get(db, "dispatchStatus") or {}
         if now < previous.get("probeAfter", 0):
             return None
-        try:
-            count, last_start = asyncio.run(queue_snapshot(config["cli"], thread))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
-            return False
+    try:
+        count, last_start = asyncio.run(queue_snapshot(config["cli"], thread))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        with locked() as db:
+            if kv_get(db, "dispatchStatus", {}) == previous:
+                kv_put(db, "dispatchStatus", dict(state="unavailable", at=now, probeAfter=now + 60))
+        return False
+    inputs = None
+    if not count and (not pending or (pending.get("local") and not pending.get("security")
+                                      and not pending.get("uiOnly") and not pending.get("wake"))):
+        import workflow
+        with closing(sqlite3.connect((ROOT / "inbox.sqlite3").as_uri() + "?mode=ro", uri=True)) as reader:
+            revision = workflow.ledger_revision(reader)
+            reuse = {}
+            if routed and pending:
+                items, versions = routed
+                for n, version in routing_versions(reader, pending["numbers"]).items():
+                    if n in items and items[n]["kind"] == "issue" and versions[n] == version:
+                        reuse[n] = {k: v for k, v in items[n].items() if k != "assignees"}
+            inputs = workflow.collect_event(reader, pending, reuse)
+    with locked() as db:
+        now = time.time()
+        if (not enabled(config) or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai")))
+                or patrol_active(db) or kv_get(db, "webhook") != reserved or kv_get(db, "dispatchStatus", {}) != previous
+                or (not pending and not daily_full_due(db, now))
+                or (inputs and workflow.ledger_revision(db) != revision)):
+            return None
+        if pending and pending.get("uiOnly") and (mode() != "normal" or not maintenance_time.desktop_idle() or ui_busy(db)):
+            return None
         if count:
             failed = previous.get("state") == "resumeFailed"
             since = previous.get("since", previous.get("at", now)) if failed or previous.get("state") in ("queued", "submitted") else now
@@ -441,6 +542,14 @@ def dispatch(config):
             args = " wake=" + pending["wake"]
         elif daily_full:
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        if inputs:
+            if reuse:
+                nightly.count(db, "routeReused", len(reuse))
+            outcome = prepare_plan(db, pending, inputs)
+            if not outcome:
+                raise ValueError("Local preparation lost ownership")
+            if outcome == "completed":
+                return None
         kv_put(db, "dispatchStatus", dict(state="sending", at=now,
                                          wake=pending.get("wake") if pending else None,
                                          failures=previous.get("failures", 0)))
@@ -460,11 +569,15 @@ def dispatch(config):
         success = False
     with locked() as db:
         status = kv_get(db, "dispatchStatus") or {}
+        if success:
+            nightly.count(db, "uiWakes" if pending and pending.get("uiOnly") else "realWakes" if pending else "nightWakes")
+            reasons = ("night",) if not pending else ("ui",) if pending.get("uiOnly") else (
+                ("security",) if pending.get("security") else sorted({kind for kinds in pending["events"].values() for kind in kinds}))
+            for reason in reasons:
+                nightly.count(db, "cause:" + reason)
         if status.get("at") == now:
             status.update(state="submitted" if success else "failed",
                           failures=0 if success else status["failures"] + 1)
-            if success:
-                nightly.count(db, "uiWakes" if pending and pending.get("uiOnly") else "realWakes" if pending else "nightWakes")
             if success and resume_failed:
                 status.update(state="resumeFailed", resumeAfter=time.time() + 60)
             kv_put(db, "dispatchStatus", status)
@@ -569,7 +682,7 @@ def tick(config, boot):
         if rows:
             batch(rows)
             nightly.receive(db, rows, now)
-    route_pending(config)
+    return route_pending(config)
 
 
 def routing_versions(db, numbers):
@@ -603,6 +716,7 @@ def route_pending(config):
                     failed.add(n)
             accepted = nightly.enqueue(db, rows, items, security, time.time(), failed)
             note_arrivals(db, [row for row in rows if row["id"] in accepted])
+            return items, before
 
 
 def main():
@@ -619,12 +733,13 @@ def main():
         while True:
             try:
                 config = json.loads((ROOT / "relay.json").read_text())
+                routed = None
                 try:
                     route_pending(config)
-                    tick(config, boot)
+                    routed = tick(config, boot)
                 finally:
                     check_delivery(config)
-                    queued = dispatch(config)
+                    queued = dispatch(config, routed)
                 if not confirmed and queued is not False and enabled(config):
                     lock.seek(0)
                     lock.truncate()

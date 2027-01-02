@@ -1046,7 +1046,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
             flow.scan(self.db)
-            sync.assert_called_once_with(self.db, [1], all_holds=True)
+            sync.assert_called_once_with(self.db, [1], all_holds=True, fetched=None)
         with self.assertRaises(ValueError):
             self.invoke("gate")
         self.invoke("reserve")
@@ -1081,10 +1081,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unresolved"):
                     self.invoke("gate")
                 inbox.kv_put(self.db, key, {})
-            with patch.object(flow.merge_issues, "before", side_effect=ValueError("Closure blocked")):
+            with patch("merge_issues.before", side_effect=ValueError("Closure blocked")):
                 with self.assertRaisesRegex(ValueError, "Closure blocked"):
                     self.invoke("gate")
-            with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
+            with patch("merge_issues.before", return_value={"head": "abc123"}) as check:
                 self.assertEqual(self.invoke("gate")["head"], "abc123")
                 check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None, integration=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, headRefOid="new-head")])):

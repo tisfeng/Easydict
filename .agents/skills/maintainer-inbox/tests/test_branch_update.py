@@ -177,7 +177,7 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(report["branches"], {"cooldown": [1]})
         self.assertEqual(report["progress"][1]["action"], "cooldown")
         inbox.kv_put(self.db, "patrol", dict(id="batch", started=branch_update.time.time(), full=True))
-        inbox.kv_put(self.db, "patrolBranches", dict(id="batch", rows=[row]))
+        inbox.kv_put(self.db, "patrolBranches", dict(id="batch", rows=[row], bases={"1": self.base}))
         for source in (report, None):
             plan = workflow.next_batch(self.db, dict(op="next", id="batch"), source)
             self.assertEqual(plan["priority"][0]["action"], "cooldown")

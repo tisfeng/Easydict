@@ -38,18 +38,18 @@
    - 监听器仅消化已核实的同步回调。dev 推送交巡查评估影响，按[分支同步规则](pr-workflow.md#纯分支同步)按需更新。混合事件、异常和其他待办照常处理。
    - 按 process-event 的 recovery 核实未确认写入。优先检查 no bot、在途任务和审查线程。按 dispatch 并行补位静态审查，优先执行允许的 nextUI，传递可信 dev 的 xcode-build.sh --worktree 入口（自定义构建用 raw）。同步、任务结束和收尾时补位，任务结束和每日扫描时检查 cleanup 和对话命名。
 2. **逐项推进**：
-   - 每轮同步后和收尾前检查 `flow status` 的 `uiFollowup`，按[实测等待与进度同步](#实测等待与进度同步)补齐标签、核实静默提示和超期项。先处理维护者新意见，不抢占在途任务。
-   - 每完成一项和收尾前运行 `flow` `{"op":"next","id":"本轮 id"}`，相邻检查合并。监听器把巡查期间新到的讨论编号交给当前轮同步，仍由原事件批次确认投递，不另开巡查。新增编号的准入与关联由 next 返回。先处理 `ownerPriority` 中 tisfeng 的新意见，覆盖 Issue、PR、正式评审和行内回复，优先于 P0。只按 GitHub 原文认定身份和决定。
+   - 复用 recovery 分项的 uiFollowup、conflictAlerts 和任务状态。仅实测状态变化或到期时刷新 ui 分项，按[实测等待与进度同步](#实测等待与进度同步)处理。
+   - 完整轮 finish 传本轮 patrolId，使用返回的 next。没有返回或收尾前有新活动才调用 `{"op":"next","id":"本轮 id"}`，不轮询。程序同步新增讨论并增量核对分支，事件仍由原批次确认。先处理 `ownerPriority` 中 tisfeng 的新意见，覆盖 Issue、PR、正式评审和行内回复，优先于 P0。只按 GitHub 原文认定身份和决定。
    - 核实最新版本、条件和后续意见，按[维护者优先任务](#维护者优先任务)登记并续办。已处理的旧意见不重复提权。遇在途任务先协调，不抢占或重复派发。遇保护、CI、评审或实测等待时记录阻塞和唤醒条件，继续下一项。优先处理不授权跳过门禁，也不修改 P0–P3 标签。
    - 每日全量扫描后按[统一评审报告](pr-workflow.md#统一评审报告)核对 `flow status` 的 `assessmentBacklog`，按优先级补齐。列表仅说明缺少当前报告，仍须检查准入、保护、作者等待和在途任务，受阻时继续其余项。
    - 先核实[人工意见与协调](#人工意见与协调)及 [PR 准入](pr-workflow.md#1-pr-准入邀请制)。按 admission、sync.prInvitations 核实邀请，变更后才重新检查。人工分工确认不代表授权，先确认 Bot 是否已执行操作，结果不明时查看远端状态。
    - 按 [Issue 流程](issues.md) 处理质量队列、待关闭宽限与 `backlogBatch` 积压反馈的分类。
    - 按 [PR 流程](pr-workflow.md) 读取 priority 与 progress，处理完维护者新意见后依次处理 P0、可合并或已批准的 PR、可邀审、增量复审及必要实测；同时遵守 conflictReady 后续处理、冲突修复、主动修复和[审查线程](outreach.md#审查线程处理)规则。先评审再同步，合并与邀审当轮办理。
-   - 任务结束后复查 `status.conflictAlerts`。已记录待验冲突候选或具体阻塞时立即推荐，其他待验证冲突积压 6 小时后提醒。核对最新版本，在事件对话私下列出原帖、已完成步骤、阻塞、下一次可执行时间和推荐动作。按 PR、head、base 和原因去重，未变化不重复提醒，不自动转人工或公开发帖。
+   - 冲突状态变化后复查 ui 分项的 conflictAlerts。已记录待验冲突候选或具体阻塞时立即推荐，其他待验证冲突积压 6 小时后提醒。核对最新版本，在事件对话私下列出原帖、已完成步骤、阻塞、下一次可执行时间和推荐动作。按 PR、head、base 和原因去重，未变化不重复提醒，不自动转人工或公开发帖。
    - 按[发布跟进](#发布跟进)核对已合并 PR 与 `fixed in next release` 状态，并按[邮件补漏](#gmail-邮件补漏)同步 Gmail。
 3. **收尾与记录更新**：
-   - 同步后和结束前核对 progress.*.reviewOutcome 及历史人工等待。按 PR 流程公开正式评审结论，核实当前提交的正式批准，免重复邀审。符合条件的低风险 PR 当轮过 gate 合并，待决定项在报告中交给维护者。仅修复冲突不代表产品获批。
-   - 同一评论同时交办开发和邀请协作时先登记 deliver-pr。逐项确认 prInvitations、刷新交接标签和实测队列。准入后和收尾前执行 flow issue-pr（传本轮 id），核对实际 diff，按规则指派、同步状态和简短通知。核对预览后用 approved 执行并确认，检查 end 返回的 assignments，资格不足不催促或重复通知。
+   - 复用 review 分项，评审变化后核对 progress.*.reviewOutcome 及历史人工等待。按 PR 流程公开正式评审结论，核实当前提交的正式批准，免重复邀审。符合条件的低风险 PR 当轮过 gate 合并，待决定项在报告中交给维护者。仅修复冲突不代表产品获批。
+   - 同一评论同时交办开发和邀请协作时先登记 deliver-pr。逐项确认 prInvitations、刷新交接标签和实测队列。复用 issuePRs，仅准入、关联或版本变化时刷新 flow issue-pr（传本轮 id），核对实际 diff，按规则指派、同步状态和简短通知。核对预览后用 approved 执行并确认，检查 end 返回的 assignments，资格不足不催促或重复通知。
    - 每日首次完整扫描分页核对已合并和已关闭 PR，补查遗漏。正常自动巡查在 `flow end` 依据本地候选逐项重新核实并清理，查看 `closedPRLabels` 的结果。保护项保留，`recheck` 下轮先读远端再决定，勿重复关闭。手动历史清理见[结束时的标签清理](issues.md#结束时的标签清理)。
    - 确认状态与操作结果后调用 `flow` `{"op":"end","id":"本轮 id","completed":true,"handled":[…]}`（仅全部处理完毕传 `true`，失败传 `false`）；中继在 SQLite 持久化后确认收件，业务成功后才移除领取时的快照，处理中新增事件保留。
    - 本轮未同步全部事件编号或本批次存在可执行的未处理邀请时，`end` 返回 `status=blocked` 并释放巡查锁，事件保留 10 分钟后重试。完整轮失败按预留时间重试，普通待办不另行唤醒。目标账号不存在或非个人用户时，核对 `invalidTargets`，记录并提醒维护者用新评论更正。
@@ -130,9 +130,11 @@
 
 监听器先将事件写入本地 `routePending`，按帖子独立分类，失败后从一分钟起退避重试，最长一小时。每天完整扫描成功后，在窗口内每五分钟检查桌面是否空闲，仅对仍需实测的帖子发起 UI 续办，与常规分配共用优先级和等待轮转。领取只让同帖自动续办冷却 30 分钟，未启动、临时中断可在窗口内重试。显式延期遵守登记的时间，完成后移出队列。
 
-每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。先用 `flow` 的 `{"op":"digest","brief":true}`，复用 markdown 和待决项，确认异常或缺项才按需读取完整 digest、分项 status、 `list --queue`、`list --daily`、`list --all`、任务和操作记录和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
+每天北京时间 22:00（含周末）以 `EASYDICT_MAINTENANCE_TRIGGER=daily` 运行。先用 `flow` 的 `{"op":"digest","brief":true,"compact":true}`，复用 markdown 和待决项，分别统计入队、实际领取、完成和本地消化，确认异常或缺项才按需读取完整 digest、分项 status、 `list --queue`、`list --daily`、`list --all`、任务和操作记录和历史日报。当天已 `reported` 就跳过。不得联网补查、启动应用或执行维护。
 
 ### 聊天晚报
+
+精简结果的 attention 指向待核对的栏目。缺项用 `{"op":"digest","sections":["dispatch","security"]}` 按需选取顶层字段，避免整份台账重复进入对话。uiFollowup、reviewRisks、conflicts 只提供索引，需要详情时分别取 uiFollowup、reviewRisks、conflictAlerts。任务摘要最多显示 80 字，决定或引用前取 tasks 核实。
 
 检查 `digest.uiFollowup` 的 `overdueSince`，将核实仍未推进的任务及原因列入「值得关注」，同一原因合并提醒，完整报告列出全部遗漏。正常排队不提醒。
 

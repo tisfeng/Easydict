@@ -59,12 +59,22 @@ def audit(since, now):
                 full=0 in targets or now - since >= RETENTION)
 
 
-def prepare(db, current, incremental):
-    now = current["started"]
+def collect(db, now):
     pending = core.kv_get(db, "recovery") or {}
     since = min(pending.get("since", now), core.kv_get(db, "deliveryThrough", now - 86400))
     try:
-        report = audit(since, now)
+        return since, audit(since, now), None
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError, http.client.HTTPException,
+            subprocess.SubprocessError) as exc:
+        return since, {}, type(exc).__name__
+
+
+def prepare(db, current, incremental, observed=None):
+    since, report, error = observed or collect(db, current["started"])
+    if error:
+        return defer_audit(db, current, since, error)
+    pending = core.kv_get(db, "recovery") or {}
+    try:
         current["full"] |= bool(pending.get("full") or report["full"])
         numbers = set(report["numbers"])
         if pending and not current["full"]:
