@@ -27,6 +27,7 @@ final class AppConfiguration {
     @DefaultsWrapper(.queryFromLanguage) var fromLanguage: TranslationLanguage
     @DefaultsWrapper(.queryToLanguage) var toLanguage: TranslationLanguage
     @DefaultsWrapper(.languageDetectOptimize) var languageDetectOptimize: LanguageDetectOptimize
+    @DefaultsWrapper(.treatChineseVariantsAsSameLanguage) var treatChineseVariantsAsSameLanguage: Bool
 
     @DefaultsWrapper(.autoShowQueryIcon) var autoSelectText: Bool
     @DefaultsWrapper(.autoShowQueryIconExcludedLanguages) var autoShowQueryIconExcludedLanguages: Set<

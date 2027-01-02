@@ -58,9 +58,39 @@ enum LanguagePreferences {
     }
 
     static func target(for source: TranslationLanguage) -> TranslationLanguage {
-        let pair = userPair
-        let target = source == pair[0] ? pair[1] : pair[0]
+        target(
+            for: source,
+            pair: userPair,
+            treatsChineseVariantsAsSameLanguage: AppConfiguration.shared.treatChineseVariantsAsSameLanguage
+        )
+    }
+
+    static func target(
+        for source: TranslationLanguage, pair: [TranslationLanguage], treatsChineseVariantsAsSameLanguage: Bool
+    )
+        -> TranslationLanguage {
+        let sources = languagesTreatedAsFirst(
+            pair: pair,
+            treatsChineseVariantsAsSameLanguage: treatsChineseVariantsAsSameLanguage
+        )
+        let target = sources.contains(source) ? pair[1] : pair[0]
         return target == source ? fallback(for: source) : target
+    }
+
+    /// Source languages translated into the second language. This is the first language itself, or both Simplified and
+    /// Traditional Chinese when the user treats them as the same language and the pair allows it.
+    static func languagesTreatedAsFirst(
+        pair: [TranslationLanguage], treatsChineseVariantsAsSameLanguage: Bool
+    )
+        -> [TranslationLanguage] {
+        treatsChineseVariantsAsSameLanguage && canTreatChineseVariantsAsSameLanguage(pair: pair)
+            ? [.simplifiedChinese, .traditionalChinese] : [pair[0]]
+    }
+
+    /// Whether treating Chinese variants as the same language can change routing for this first/second pair: the first
+    /// is Simplified or Traditional Chinese and the second is neither.
+    static func canTreatChineseVariantsAsSameLanguage(pair: [TranslationLanguage]) -> Bool {
+        TranslationLanguage.onlyChineseVariants([pair[0]]) && !TranslationLanguage.onlyChineseVariants([pair[1]])
     }
 
     static func resolveSystemLanguages(_ identifiers: [String]) -> [TranslationLanguage] {

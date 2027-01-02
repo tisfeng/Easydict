@@ -74,6 +74,13 @@ private struct PreferredLanguagesView: View {
                         .tag(option)
                 }
             }
+            // Hidden for pairs it cannot affect; the saved value is kept for when the pair applies again.
+            if LanguagePreferences.canTreatChineseVariantsAsSameLanguage(pair: [firstLanguage, secondLanguage]) {
+                Toggle(
+                    "setting.general.language.treat_chinese_variants_as_same_language",
+                    isOn: $treatChineseVariantsAsSameLanguage
+                )
+            }
         }
         .onChange(of: firstLanguage) { oldValue, newValue in
             if newValue == secondLanguage {
@@ -140,6 +147,7 @@ private struct PreferredLanguagesView: View {
 
     @Default(.firstLanguage) private var firstLanguage
     @Default(.secondLanguage) private var secondLanguage
+    @Default(.treatChineseVariantsAsSameLanguage) private var treatChineseVariantsAsSameLanguage
 
     private var showLanguageDuplicatedAlert: Binding<Bool> {
         .init {
