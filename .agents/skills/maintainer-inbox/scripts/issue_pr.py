@@ -266,10 +266,11 @@ def legacy_wait(db, row):
     return history.get("assignment") == "ineligible" and history.get("login") == row["login"]
 
 
-def waiting(db, *, legacy=False):
-    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'issuePR:*'"):
-        row = json.loads(raw)
-        if not row.get("active"):
+def waiting(db, *, legacy=False, scope=None):
+    rows = ((json.loads(raw) for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'issuePR:*'"))
+            if scope is None else (row for n in set(scope) for row in records(db, n)))
+    for row in rows:
+        if not row.get("active") or (scope is not None and row["issue"] not in scope):
             continue
         if not (legacy_wait(db, row) if legacy else row.get("assignment") == PENDING):
             continue
@@ -294,10 +295,10 @@ def assignment_queue(db):
             for r in waiting(db)]
 
 
-def retry_assignments(db, *, full=False, enroll=None):
+def retry_assignments(db, *, full=False, enroll=None, scope=None):
     """Only previously verified links. Never rerun notices, classification or UI transfer."""
     results = []
-    for row in list(waiting(db, legacy=enroll is not None)):
+    for row in list(waiting(db, legacy=enroll is not None, scope=scope)):
         n, p, login = row["issue"], row["pr"], row["login"]
         if enroll is not None:
             if [n, p] not in enroll:

@@ -442,6 +442,12 @@ def assess(db, req):
     return dict(assessed=n)
 
 
+def discovery(db, p, scope):
+    return dict(policy=p, pending=queue(db, p, scope),
+                uncertain={n if scope is not None else str(n): row["token"] for n, row in core.numbered(db, "prPending", scope)},
+                assess=[r for r in pending_report(db, scope) if not r.get("summary")])
+
+
 def run(db, req):
     current = kv_get(db, "patrol")
     if (not current or current["id"] != req.get("id") or os.getenv("EASYDICT_MAINTENANCE") != "1"):
@@ -454,9 +460,7 @@ def run(db, req):
     p = policy()
     kv_put(db, "prDiscovery", p)
     if "number" not in req:
-        return dict(policy=p, pending=queue(db, p, scope),
-                    uncertain={n if scope is not None else str(n): row["token"] for n, row in core.numbered(db, "prPending", scope)},
-                    assess=[r for r in pending_report(db, scope) if not r.get("summary")])
+        return discovery(db, p, scope)
     n = core._parse_positive_number(req["number"])
     item = fresh(db, n)
     key = f"prPending:{n}"

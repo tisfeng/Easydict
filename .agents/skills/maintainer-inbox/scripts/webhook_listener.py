@@ -601,8 +601,8 @@ def route_pending(config):
                 if version != before[n]:
                     del items[n]
                     failed.add(n)
-            fast = nightly.enqueue(db, rows, items, security, time.time(), failed)
-            note_arrivals(db, [row for row in rows if fast.intersection(row["numbers"])])
+            accepted = nightly.enqueue(db, rows, items, security, time.time(), failed)
+            note_arrivals(db, [row for row in rows if row["id"] in accepted])
 
 
 def main():

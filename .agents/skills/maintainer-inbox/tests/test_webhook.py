@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import json
 import shutil
+import sqlite3
+import time
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,60 @@ import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_retry_survives_replay_and_only_confirmed_sync_is_reused(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        pr = make_item(1, kind="pullRequest")
+        inbox._upsert_item(db, pr)
+        event = dict(id=str(uuid4()), event="pull_request", action="synchronize", numbers=[1])
+        nightly.receive(db, [event], 100)
+        nightly.enqueue(db, [event], {}, False, 100, {1})
+        nightly.receive(db, [event], 102)
+        retry = inbox.kv_get(db, "routePending")[event["id"]]
+        self.assertEqual(retry["retry"], 160)
+        nightly.enqueue(db, [retry], {1: pr}, False, 160)
+        self.assertIsNone(inbox.kv_get(db, "handledSync:1"))
+        nightly.finish(db, [event["id"]], [1])
+        now = inbox.kv_get(db, "handledSync:1")["at"]
+        echo = dict(event, id=str(uuid4()))
+        nightly.enqueue(db, [echo], {1: pr}, False, now)
+        self.assertFalse(inbox.kv_get(db, "nightQueue"))
+        changed = dict(pr, reviewDecision="CHANGES_REQUESTED")
+        nightly.enqueue(db, [dict(echo, id=str(uuid4()))], {1: changed}, False, now)
+        self.assertEqual(len(inbox.kv_get(db, "nightQueue")), 1)
+        self.assertEqual(nightly.delta(pr, changed), ["reviewDecision"])
+        self.assertEqual(nightly.activity(db)["repeatSync"], 1)
+
+    def test_summary_uses_current_decisions_and_verified_links(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox._upsert_item(db, make_item(1))
+        inbox._upsert_item(db, dict(make_item(2, kind="pullRequest"), state="MERGED", mergedAt=inbox.now_iso()))
+        inbox.kv_put(db, "delivery:2:completed", dict(number=2, at=inbox.now_iso(), tokenDelta=80))
+        summary = workflow.run(db, dict(op="digest", brief=True))
+        self.assertIn(inbox.post_link(2, "PR"), summary["markdown"])
+        self.assertEqual(summary["activity"]["meanTaskTokens"], 80)
+        self.assertFalse(summary["issueProgress"])
+        self.assertIsNone(inbox.kv_get(db, "report"))
+        inbox.kv_put(db, "report", inbox.today())
+        self.assertNotIn("markdown", workflow.run(db, dict(op="digest", brief=True)))
+
+    def test_next_is_bound_and_realtime_only(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        for n in (1, 2):
+            inbox._upsert_item(db, make_item(n))
+        inbox.kv_put(db, "patrol", dict(id="a", started=time.time(), realtime=True, numbers=[2]))
+        with self.assertRaises(ValueError):
+            workflow.next_batch(db, dict(op="next", id="b"))
+        plan = workflow.next_batch(db, dict(op="next", id="a"))
+        self.assertEqual(list(plan["posts"]), [2])
+        self.assertNotIn("dispatch", plan)
+        self.assertNotIn("admission", plan)
+
     def test_start_window_and_realtime_scope(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)

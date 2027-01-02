@@ -85,9 +85,15 @@ def count(db, key, amount=1):
 def receive(db, rows, now):
     # Stage before any API call. A repeated relay acknowledgement is harmless.
     pending = kv_get(db, "routePending", {})
+    seen = kv_get(db, "recentDeliveries", {})
     for row in rows:
+        if row["id"] in seen:
+            count(db, "replayed")
+            continue
+        seen[row["id"]] = now
         if row["event"] == "ping":
             continue
+        count(db, "received", max(1, len(row["numbers"])))
         if len(row["numbers"]) > 1:
             for number in row["numbers"]:
                 key = str(uuid5(UUID(row["id"]), str(number)))
@@ -95,6 +101,8 @@ def receive(db, rows, now):
         else:
             pending.setdefault(row["id"], dict(row, at=now))
     kv_put(db, "routePending", pending)
+    # Same transaction as routePending. An interrupted fetch still owns its retries.
+    kv_put(db, "recentDeliveries", dict(sorted(seen.items(), key=lambda pair: pair[1])[-2048:]))
     kv_put(db, "relayAck", [r["id"] for r in rows])
 
 
@@ -139,6 +147,29 @@ def actionable_ci(db, item):
     return False
 
 
+def delta(previous, item):
+    """Compare only complete routing fields. Never use this as approval evidence."""
+    if not previous or not item:
+        return ["new" if item else "missing"]
+    return [key for key in ("state", "title", "body", "labels", "headRefOid", "baseRefOid", "baseRefName",
+                            "isDraft", "comments", "reviews", "reviewThreads", "reviewDecision", "commits")
+            if previous.get(key) != item.get(key)]
+
+
+def repeated_sync(db, row, items, now):
+    """Only suppress identical PR synchronization echoes after a confirmed batch."""
+    if row["event"] != "pull_request" or row.get("action") != "synchronize" or len(row["numbers"]) != 1:
+        return False
+    n = row["numbers"][0]
+    item = items.get(n)
+    if not item or item["kind"] != "pullRequest" or item["state"] != "OPEN":
+        return False
+    row["syncHash"] = core.digest(item)
+    receipt = kv_get(db, f"handledSync:{n}", {})
+    return (receipt.get("hash") == row["syncHash"] and 0 <= now - receipt["at"] < 600
+            and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), item))
+
+
 def enqueue(db, rows, items, security, now, failed=()):
     pending = kv_get(db, "routePending", {})
     ready = []
@@ -159,8 +190,13 @@ def enqueue(db, rows, items, security, now, failed=()):
     if (reserved.get("local") and not reserved.get("completed") and not kv_get(db, "patrol")
             and set(reserved["numbers"]).intersection(items).difference(fast) and not reserved.get("uiOnly")):
         kv_put(db, "webhook", None)
+    accepted = set()
     for row in rows:
         if row["id"] in queue or row["event"] == "ping":
+            continue
+        row = dict(row)
+        if repeated_sync(db, row, items, now):
+            count(db, "repeatSync")
             continue
         numbers = row["numbers"]
         if row["event"] == "check_suite":
@@ -170,10 +206,12 @@ def enqueue(db, rows, items, security, now, failed=()):
                 continue
             row = dict(row, numbers=numbers)
         targets = [0] if row["event"] in SECURITY and security else sorted(fast.intersection(numbers))
+        if targets:
+            accepted.add(row["id"])
         queue[row["id"]] = dict(row, fast=targets, at=row.get("at", now), retry=0)
         count(db, "priority" if targets else "deferred")
     kv_put(db, "nightQueue", queue)
-    return fast
+    return accepted
 
 
 def priority_rows(db):
@@ -200,6 +238,8 @@ def finish(db, ids, numbers=None, errors=None):
             if any(k.split(":")[0] == source for k in errors):
                 row.update(fast=[0], retry=time.time() + 3600)
                 continue
+        if row and row.get("syncHash") and (numbers is None or row["numbers"][0] in numbers):
+            kv_put(db, f"handledSync:{row['numbers'][0]}", dict(hash=row["syncHash"], at=time.time()))
         if row and numbers is not None:
             row["numbers"] = sorted(set(row["numbers"]).difference(numbers))
             row["fast"] = sorted(set(row["fast"]).difference(numbers))
@@ -229,9 +269,13 @@ def thread_tokens(threads):
 def baseline(db, thread, role="event"):
     key = "threadUsage:" + shanghai_day()
     records = kv_get(db, key, {})
-    if thread and thread not in records:
-        records[thread] = dict(start=thread_tokens([thread]).get(thread), role=role)
+    if not thread or (role == "event" and thread in records):
+        return None
+    total = thread_tokens([thread]).get(thread)
+    if thread not in records:
+        records[thread] = dict(start=total, role=role)
         kv_put(db, key, records)
+    return total
 
 
 def usage(db, day):
@@ -263,6 +307,10 @@ def activity(db, *, tokens=False):
     rows = [*kv_get(db, "nightQueue", {}).values(), *waiting.values()]
     day = shanghai_day()
     stats = kv_get(db, "activity:" + day, {})
+    routed = sum(stats.get(k, 0) for k in ("priority", "deferred", "repeatSync", "unchangedCI"))
+    local = stats.get("unchangedCI", 0) + stats.get("repeatSync", 0)
+    if routed:
+        stats.update(routed=routed, localOnly=local, localPercent=round(local * 100 / routed, 1))
     if tokens:
         stats["tokens"] = usage(db, day)
         previous = [(date.fromisoformat(day) - timedelta(days=i)).isoformat() for i in range(1, 7)]

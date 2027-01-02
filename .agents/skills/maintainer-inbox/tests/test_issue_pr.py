@@ -175,6 +175,8 @@ class IssuePRTests(unittest.TestCase):
         row = dict(issue=2, pr=11, login="alice", active=True, coverage="direct", assignment=issue_pr.PENDING)
         inbox.kv_put(self.db, "issuePR:2:11", row)
         self.assertEqual(len(issue_pr.assignment_queue(self.db)), 1)
+        self.assertEqual(list(issue_pr.waiting(self.db, scope=[11])), [])
+        self.assertEqual(list(issue_pr.waiting(self.db, scope=[2, 2])), [row])
         for pr in (dict(self.pr, body=""), dict(self.pr, state="MERGED"), dict(self.pr, state="CLOSED")):
             inbox._upsert_item(self.db, pr)
             self.assertEqual(issue_pr.assignment_queue(self.db), [])

@@ -93,6 +93,8 @@ def scan(db):
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers), all_holds=True)
     result.update(branch_report(db, branches))
+    if (current := kv_get(db, "patrol")) and current.get("full"):
+        kv_put(db, "patrolBranches", dict(id=current["id"], rows=branches))
     report = task_report(db)
     result["issueProgress"] = issue_progress(report)
     result.update(audit(report))
@@ -210,7 +212,7 @@ def patrol_status(db, now=None):
     )
 
 
-def patrol(db, req):
+def patrol(db, req, *, processing=False):
     """Serialize whole patrols across CLI calls with TTL auto-expiry and explicit reset."""
     now = time.time()
     if req["op"] == "reset":
@@ -287,8 +289,9 @@ def patrol(db, req):
             kv_put(db, "qualitySince", current["at"])
         if os.getenv("EASYDICT_MAINTENANCE") == "1":
             kv_put(db, "prDiscovery", pr_admission.policy())
-        current["prInvitations"] = pr_admission.refresh_invitations(db)
-        current["issuePRs"] = list(issue_pr.pending(db))
+        if not processing:
+            current["prInvitations"] = pr_admission.refresh_invitations(db)
+            current["issuePRs"] = list(issue_pr.pending(db))
         kv_put(db, "patrol", current)
         return {k: v for k, v in current.items() if k != "nightIds"}
     if req.get("force") is True:
@@ -312,11 +315,17 @@ def patrol(db, req):
     assignments = []
     recovery.finish(db, current, req)
     retired = []
-    if (not fast and req.get("completed") is True and policy.trigger() in ("auto", "webhook")
+    if (not current.get("uiOnly") and req.get("completed") is True and policy.trigger() in ("auto", "webhook")
             and os.getenv("EASYDICT_MAINTENANCE") == "1"
             and (not current.get("deliveries") or req.get("handled") == current["numbers"])):
-        assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
-        retired = [closed_pr_labels.finish(db, n) for n in closed_pr_labels.cached(db)]
+        if fast:
+            scope = current["numbers"]
+            assignments = issue_pr.retry_assignments(db, scope=scope)
+            retired = [result for n in scope if (item := core.get_item(db, n))
+                       and item["state"] in ("MERGED", "CLOSED") and (result := closed_pr_labels.on_close(db, n))]
+        else:
+            assignments = issue_pr.retry_assignments(db, full=bool(current.get("scanned")))
+            retired = [closed_pr_labels.finish(db, n) for n in closed_pr_labels.cached(db)]
     if current.get("scanned") and req.get("completed") is True:
         if "nightIds" in current:
             nightly.finish(db, current["nightIds"], errors=current.get("securityErrors"))
@@ -343,8 +352,13 @@ def patrol(db, req):
             else:
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     if fast:
+        if not current.get("uiOnly") and req.get("completed") is True and req.get("handled") == current["numbers"]:
+            nightly.count(db, "realCompleted")
+            if req.get("noChange") is True and not assignments and not retired:
+                nightly.count(db, "noChange")
         kv_put(db, "patrol", None)
         return dict(ended=current["id"], unsynced=unsynced, prInvitations=pending,
+                    assignments=assignments, closedPRLabels=retired,
                     status="ended" if req.get("completed") and req.get("handled") == current["numbers"] else "blocked")
     now = time.time()
     local = datetime.fromtimestamp(now, maintenance_time.SHANGHAI)
@@ -426,6 +440,44 @@ def outcomes(db, day):
         "SELECT number,json_extract(item_json,'$.mergedAt') FROM items WHERE state='MERGED'")
         if stamp and datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat() == day]
     return dict(inventory=inventory, triaged=sorted(triaged), uiVerified=sorted(verified), merged=sorted(merged))
+
+
+def daily_brief(db):
+    day = core.today()
+    if kv_get(db, "report") == day:
+        return dict(date=day, reported=day)
+    report = digest(db)
+    a = report["activity"]
+    tokens = a["tokens"]
+    completed = [t for t in report["tasks"] if not t.get("manualTask")]
+    measured = [t["tokenDelta"] for t in completed if t.get("tokenDelta") is not None]
+    a["completedTasks"] = len(completed)
+    a["measuredTasks"] = len(measured)
+    a["meanTaskTokens"] = sum(measured) // len(measured) if measured else None
+    lines = [f"### 维护明细 · {report['date']}", "",
+             f"- 实时唤醒 {a.get('realWakes', 0)} 次，凌晨汇总 {a.get('nightWakes', 0)} 次，"
+             f"实测续办 {a.get('uiWakes', 0)} 次。待处理 {a['queued']} 条，最久 {a['oldestHours']} 小时。",
+             f"- 本地消化 CI {a.get('unchangedCI', 0)} 条，重复同步 {a.get('repeatSync', 0)} 条，"
+             f"重复投递 {a.get('replayed', 0)} 条。无变化收尾 {a.get('noChange', 0)} 次。",
+             f"- 对话 Token 增量 {tokens['total']:,}，采样 {tokens['measured']} 个对话，缺失 {tokens['missing']} 个。"]
+    for field, title in (("merged", "观察到合并"), ("triaged", "完成分类"), ("uiVerified", "完成实测")):
+        links = []
+        for n in sorted(set(report["outcomes"][field])):
+            item = core.get_item(db, n)
+            if item:
+                links.append(core.post_link(n, "PR" if item["kind"] == "pullRequest" else "Issue"))
+        if links:
+            lines.append(f"- {title} " + "、".join(links))
+    report["markdown"] = "\n".join(lines)
+    report["issueProgress"] = {n: v for n, v in report["issueProgress"].items() if v["action"] == "decision"}
+    report["progress"] = {n: v for n, v in report["progress"].items() if v.get("decisionSummary")}
+    report["tasks"] = [{k: v for k, v in task.items() if k in ("number", "lane", "result", "manualTask", "tokenDelta")}
+                       for task in report["tasks"]]
+    report["actions"] = [dict(number=r["action"]["number"], op=r["action"]["op"],
+                              purpose=r["action"].get("purpose"), receipt=r["receipt"])
+                         for r in report["actions"] if r.get("receipt") and r.get("verifiedAt")
+                         and r["action"].get("sender") == core.comment_bot.SLUG]
+    return report
 
 
 def digest(db):
@@ -791,11 +843,8 @@ def refresh_branches(db):
     return {**core.sync_numbers(db, changed), **branch_report(db, rows)}
 
 
-def branch_report(db, rows):
-    groups = branch_update.plan(db, rows)
-    retry = branch_update.schedule_retry(db, groups)
-    unknown = set(groups.get("unknown", []))
-    actions = progress(db, rows, unknown=unknown)
+def branch_actions(db, rows, groups):
+    actions = progress(db, rows, unknown=set(groups.get("unknown", [])))
     for row in groups.get("eligible", []):
         n = row["number"]
         if actions.get(n, {}).get("action") in ("check_ci", "verify_threads"):
@@ -803,7 +852,6 @@ def branch_report(db, rows):
     cooling = set(groups.get("cooldown", []))
     deadlines = {row["number"]: branch_update.cooldown_until(db, row)
                  for row in rows if row["number"] in cooling}
-    kv_put(db, "branchCooldown", min(deadlines.values(), default=None))
     for n, until in deadlines.items():
         if actions.get(n, {}).get("action") == "update":
             actions[n] = dict(action="cooldown", owner="bot", until=until)
@@ -812,6 +860,15 @@ def branch_report(db, rows):
             for n in members:
                 if actions.get(n, {}).get("action") == "update":
                     actions[n] = dict(action=state, owner="maintainer")
+    return actions, min(deadlines.values(), default=None)
+
+
+def branch_report(db, rows):
+    groups = branch_update.plan(db, rows)
+    retry = branch_update.schedule_retry(db, groups)
+    unknown = set(groups.get("unknown", []))
+    actions, deadline = branch_actions(db, rows, groups)
+    kv_put(db, "branchCooldown", deadline)
     snapshot = {}
     changes = {}
     for row in rows:
@@ -1060,16 +1117,8 @@ def verification_states(db):
     return states
 
 
-def status(db):
-    pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
-    db = task_report(db)
+def mail_report(db):
     mail = pending_mail(db)
-    notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
-               for n, v in entries(db, "notice:") if v}
-    branches = {n: v for n, v in entries(db, "branch:")
-                if v["status"] == "pending" or v["at"][:10] == core.today()}
-    summary = audit(db)
-    manual = manual_queue(db)
     recheck = {}
     for state in ("manual", "new"):
         for n, ids in mail.get(state, {}).items():
@@ -1084,17 +1133,50 @@ def status(db):
                     if (decision.get("at") and datetime.fromisoformat(item["updatedAt"])
                             > datetime.fromisoformat(decision["at"])):
                         recheck.setdefault(n, []).append(mid)
+    return dict(mail=mail, mailRecheck=recheck, mailReviews={n: v for n, v in entries(db, "mailReview:")
+                             if not core.mail_blocked(db, core.get_item(db, int(n)))})
+
+
+def review_status(db):
     actions = progress(db)
     reports = {n: dict(pr_review.assess(ev), current=ev.get("signal") == core.pr_signal(item))
                for n, item in open_items(db, "pullRequest") if (ev := pr_review.evidence(db, n))}
     notes = {n: note for n, item in open_items(db, "pullRequest") if (note := current_note(db, item))}
     missing = [n for n in actions if n not in notes and
                (not reports.get(n, {}).get("current") or reports[n]["route"] == "complete_report")]
-    return dict(priority=priority(db, actions), dispatch=dispatch_plan(db, actions, missing), **owner_queue(db),
-                assessments=reports, reviewNotes=notes, assessmentBacklog=missing,
-                closedPRLabels=closed_pr_labels.cached(db),
-                mailRecheck=recheck, mailReviews={n: v for n, v in entries(db, "mailReview:")
-                             if not core.mail_blocked(db, core.get_item(db, int(n)))},
+    return dict(progress=actions, priority=priority(db, actions), assessments=reports,
+                reviewNotes=notes, assessmentBacklog=missing)
+
+
+def status(db, section=None):
+    if section:
+        report = db if section == "recovery" else task_report(db)
+        if section == "mail":
+            return mail_report(report)
+        if section == "ui":
+            summary = audit(report)
+            return dict(uiFollowup=summary["uiFollowup"], conflictAlerts=summary["conflictAlerts"],
+                        uiStates=verification_states(report))
+        if section == "review":
+            result = review_status(report)
+            return {k: result[k] for k in ("priority", "progress", "assessmentBacklog")}
+        if section == "recovery":
+            result = status(db)
+            return {k: result[k] for k in ("active", "staleManualTasks", "outreachPending", "recovery",
+                    "creditPending", "pendingMergeChecks", "quality", "conflictReady", "conflictAlerts",
+                    "uiFollowup", "codexLabelChanges", "verifyFirst", "backlogBatch", "notices", "reviewDue") if k in result}
+        raise ValueError("Unknown status section")
+    pending_invitations = sorted(set(pr_admission.invitations(db)).union(invitation_state.candidates(db)))
+    db = task_report(db)
+    notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
+               for n, v in entries(db, "notice:") if v}
+    branches = {n: v for n, v in entries(db, "branch:")
+                if v["status"] == "pending" or v["at"][:10] == core.today()}
+    summary = audit(db)
+    manual = manual_queue(db)
+    review = review_status(db)
+    return dict(**review, dispatch=dispatch_plan(db, review["progress"], review["assessmentBacklog"]),
+                **owner_queue(db), **mail_report(db), closedPRLabels=closed_pr_labels.cached(db),
                 security=security_alerts.status(db),
                 recovery=recovery.status(db, time.time()), pendingAssignments=issue_pr.assignment_queue(db),
                 issuePRs=list(issue_pr.pending(db)),
@@ -1104,7 +1186,7 @@ def status(db):
                 uiResults=dict(entries(db, "uiResult:")), uiStates=verification_states(db),
                 localVerification={n: result for n, pr in open_items(db, "pullRequest")
                                    if (result := core.local_verification(db, pr))},
-                manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=actions, webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+                manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), webhookVerified=kv_get(db, "webhookVerified"), backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 prDevelopment=dict(entries(db, "prDevelopment:")),
                 staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
@@ -1290,6 +1372,10 @@ def release(db, number, record, *, published=None):
     if record["step"] in ("finish", "cancel-reservation"):
         workspaces.release(db, record, published)
     if record["step"] == "finish":
+        if record.get("startTokens") is not None and record.get("thread"):
+            total = nightly.thread_tokens([record["thread"]]).get(record["thread"])
+            if total is not None and total >= record["startTokens"]:
+                record = dict(record, tokenDelta=total - record["startTokens"])
         kv_put(db, f"delivery:{number}:{uuid4().hex}",
                dict(record, number=number))
 
@@ -1653,6 +1739,10 @@ def task(db, req, number):
                     previous[field] = old[field]
         kv_put(db, key, previous)
         return old
+    if req["op"] == "bind" and not directed:
+        lane = old.get("lane", "work")
+        old["startTokens"] = nightly.baseline(db, old["thread"], lane)
+        nightly.count(db, lane)
     kv_put(db, key, old)
     if req["op"] == "reserve":
         kv_put(db, f"brief:{number}", None)
@@ -1662,9 +1752,6 @@ def task(db, req, number):
         return dict(old, dispatch="current" if direct else dispatch, taskRole=operation,
                     titlePrefix=None if direct else f"[自动] {kind} #{number} · {role} · ")
     if req["op"] == "bind" and not directed:
-        lane = old.get("lane", "work")
-        nightly.baseline(db, old["thread"], lane)
-        nightly.count(db, lane)
         return dispatch_brief(db, item, old, req, developing, link)
     return old
 
@@ -1778,8 +1865,86 @@ def safe_files(item, evidence):
     return True
 
 
+def next_batch(db, req, scanned=None):
+    """Refresh arrivals and rank runnable work without serializing the entire ledger."""
+    owner = owner_check(db, req)
+    current = kv_get(db, "patrol")
+    scope = current["numbers"] if current.get("realtime") else None
+    if scope is not None:
+        posts = {}
+        for n in scope:
+            item = core.get_item(db, n)
+            if not item:
+                posts[n] = dict(action="missing")
+                continue
+            pr = item["kind"] == "pullRequest"
+            post = posts[n] = dict(link=core.post_link(n, "PR" if pr else "Issue"), state=item["state"])
+            if item["state"] != "OPEN":
+                continue
+            if core.protected(db, item) or core.pause_reason(db, item):
+                post["action"] = "protected"
+            elif n in active_tasks(db):
+                post["action"] = "inflight"
+            elif pr:
+                post["action"], post["owner"] = next_action(db, item, None)
+                post.update(ci=core.ci_state(item), openThreads=sum(not t["isResolved"] for t in item["reviewThreads"]))
+            else:
+                post["action"] = "check_feedback"
+        plan = dict(posts=posts, free=available_slots(db))
+    else:
+        report = task_report(db)
+        snapshot = kv_get(db, "patrolBranches", {})
+        if scanned is not None and not owner["synced"]:
+            actions = scanned["progress"]
+        elif snapshot.get("id") == current["id"]:
+            rows = snapshot["rows"]
+            actions, _ = branch_actions(report, rows, branch_update.plan(report, rows))
+        else:
+            actions = progress(report)
+        plan = dict(dispatch=dispatch_plan(report, actions),
+                    priority=[dict(number=n, **actions[n]) for n in priority(report, actions)
+                              if actions[n]["owner"] == "bot"])
+    if (req["op"] == "process-event" or owner["synced"]) and scope != [] and not current.get("uiOnly"):
+        admission = pr_admission.discovery(db, kv_get(db, "prDiscovery"), scope)
+        plan.update(admission=admission, issuePRs=list(issue_pr.pending(db, scope)))
+    return dict(mode=mode(), **owner, **plan)
+
+
+def process_event(db, req):
+    if ("wake" in req) == (req.get("full") is True):
+        raise ValueError("Supply a wake or full=true")
+    claim = patrol(db, dict(op="begin", **({"wake": req["wake"]} if "wake" in req else {"full": True})), processing=True)
+    if "id" not in claim:
+        return dict(status="busy" if "busy" in claim else "skipped", reason=claim.get("skipped"))
+    numbers = claim.get("numbers", [])
+    result = dict(id=claim["id"], numbers=numbers, full=claim["full"],
+                  realtime=claim.get("realtime", False), uiOnly=claim.get("uiOnly", False))
+    if claim["full"]:
+        scan_result = run(db, dict(op="scan", id=claim["id"]))
+        result.update({k: v for k, v in claim.items() if k in ("recovery", "qualityDue", "codexDue")})
+        result.update({k: scan_result[k] for k in ("conflictLabelChanges", "branchRetry", "verifyFirst",
+                                                  "backlogBatch", "reviewReady", "openReviewThreads") if scan_result.get(k)})
+    else:
+        if numbers and not claim.get("uiOnly"):
+            kv_put(db, "prDiscovery", pr_admission.policy())
+        before = {n: core.get_item(db, n) for n in numbers}
+        scan_result = core.sync_numbers(db, numbers) if numbers else {}
+        result["changes"] = {n: nightly.delta(before[n], core.get_item(db, n)) for n in numbers}
+    result["sync"] = {k: scan_result[k] for k in ("changed", "gone", "releasePending", "missingMergeSnapshot",
+                      "prInvitations", "closedPRHistory") if scan_result.get(k)}
+    if claim["full"] or claim.get("security"):
+        result["security"] = security_alerts.status(db)
+    result.update(next_batch(db, dict(op="process-event", id=claim["id"]),
+                             scan_result if claim["full"] else None))
+    return result
+
+
 def run(db, req):
     op = req["op"]
+    if op in ("process-event", "next"):
+        if policy.trigger() != "webhook" or os.getenv("EASYDICT_MAINTENANCE") != "1":
+            raise policy.Blocked("Webhook only")
+        return process_event(db, req) if op == "process-event" else next_batch(db, req)
     if op == "cleanup":
         if not re.fullmatch("[0-9a-f]{32}", req["token"]):
             raise ValueError("Expected a workspace receipt")
@@ -1801,7 +1966,7 @@ def run(db, req):
     if op == "issue-progress":
         return issue_progress(task_report(db))
     if op == "digest":
-        return digest(db)
+        return daily_brief(db) if req.get("brief") is True else digest(db)
     if op in ("branches", "scan", "handoff", "update-branch", "conflict-plan", "preview-conflict",
               "resolve-conflict", "preview-repair", "apply-repair", "gate"):
         prune_active_tasks(db)
@@ -1824,7 +1989,7 @@ def run(db, req):
             return dict(realtime=True, mode=mode(), numbers=batch["numbers"], free=available_slots(db),
                         activity=nightly.activity(db),
                         security=security_alerts.status(db) if batch.get("security") else None)
-        return status(db)
+        return status(db, req.get("section"))
     if op == "owner-check":
         return owner_check(db, req)
     if op == "closed-pr-labels":
