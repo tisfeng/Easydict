@@ -17,27 +17,6 @@ import Defaults
 final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     // MARK: Lifecycle
 
-    override init() {
-        super.init()
-        for name in [
-            AVPlayerItem.didPlayToEndTimeNotification,
-            AVPlayerItem.failedToPlayToEndTimeNotification,
-            AVPlayerItem.playbackStalledNotification,
-            AVPlayerItem.newErrorLogEntryNotification,
-        ] {
-            NotificationCenter.default.publisher(for: name)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] notification in
-                    guard let self, let item = notification.object as? AVPlayerItem,
-                          item === player?.currentItem else { return }
-                    let ended = notification.name == AVPlayerItem.didPlayToEndTimeNotification
-                    logInfo("[TTS] \(ended ? "Finished" : "Interrupted") | \(audioSource)")
-                    self.isPlaying = false
-                }
-                .store(in: &subscriptions)
-        }
-    }
-
     deinit {
         task?.cancel()
     }
@@ -97,7 +76,8 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         task = nil
         pcm?.stop()
         pcm = nil
-        playbackObserver = nil
+        completeStartup(false)
+        subscriptions.removeAll()
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         synthesizer?.delegate = nil
@@ -111,6 +91,7 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         let snippet = Pronunciation.logSnippet(utterance.speechString)
         DispatchQueue.main.async { [weak self] in
             guard let self, let synthesizer, ObjectIdentifier(synthesizer) == identifier else { return }
+            completeStartup(true)
             logInfo("[TTS] Playing | \(audioSource)\(snippet)")
         }
     }
@@ -128,7 +109,8 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
     private var audioSource = "pending"
     private var task: Task<(), Never>?
     private var player: AVPlayer?
-    private var playbackObserver: AnyCancellable?
+    private var startup: AsyncStream<Bool>.Continuation?
+    private var startupTimeout: Task<(), Never>?
     private var pcm: PCMPlayer?
     private var synthesizer: AVSpeechSynthesizer?
     private var subscriptions = Set<AnyCancellable>()
@@ -163,6 +145,10 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
             guard let self, let synthesizer, ObjectIdentifier(synthesizer) == finished else { return }
             logInfo("[TTS] \(cancelled ? "Cancelled" : "Finished") | Apple")
             self.synthesizer = nil
+            if startup != nil {
+                completeStartup(!cancelled)
+                if cancelled { return }
+            }
             isPlaying = false
         }
     }
@@ -215,20 +201,26 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
             englishWord: dictionary == nil ? Defaults[.englishWordTTSService] : nil,
             explicit: explicitService
         )
+        let route = order.map(\.rawValue).joined(separator: " → ")
+        logInfo("[TTS] Request | \(request.text.count) chars | \(request.logDescription) | Route: \(route)")
         task = Task { [weak self] in
             guard !Task.isCancelled else { return }
             @MainActor
             func playService(_ service: QueryService, audioURL: String? = nil) async -> Bool {
                 self?.audioSource = service.serviceType().rawValue
+                let start = ContinuousClock.now
                 do {
                     let asset = try await Self.resolve(request, audioURL: audioURL, service: service)
                     try Task.checkCancellation()
-                    self?.play(asset, request: request)
+                    guard let events = self?.play(asset, request: request) else { return true }
+                    for await started in events { return started }
                     return true
                 } catch {
                     guard !Task.isCancelled else { return true }
-                    let code = (error as NSError).code
-                    logWarn("[TTS] \(service.serviceType().rawValue) unavailable, trying fallback | \(code)")
+                    let failure = error as NSError
+                    logWarn(
+                        "[TTS] \(service.serviceType().rawValue) failed | \(failure.domain) \(failure.code) | \(start.duration(to: .now))"
+                    )
                     return false
                 }
             }
@@ -238,13 +230,15 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
 
             for type in order {
                 guard !Task.isCancelled else { return }
+                if let source = self?.audioSource, source != "pending" {
+                    logInfo("[TTS] Fallback | \(source) → \(type.rawValue)")
+                }
                 switch type {
                 case .offline:
                     if await self?.playOffline(request) != false { return }
-                    logInfo("[TTS] Falling back from mili-tts")
                 case .apple:
-                    self?.speak(request)
-                    return
+                    guard let events = self?.speak(request) else { return }
+                    for await started in events where started { return }
                 default:
                     let id = ServiceType(rawValue: type.rawValue)
                     guard dictionary?.serviceType() != id,
@@ -253,10 +247,40 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
                     if await playService(service) { return }
                 }
             }
+            if !Task.isCancelled { self?.isPlaying = false }
         }
     }
 
-    private func speak(_ request: Pronunciation) {
+    // Keep the route pending only until playback begins. Later interruptions must not replay text.
+    private func beginStartup() -> AsyncStream<Bool> {
+        let (stream, continuation) = AsyncStream<Bool>.makeStream()
+        startup = continuation
+        startupTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(AppConstants.networkTimeoutInterval))
+            guard !Task.isCancelled, let self else { return }
+            logWarn("[TTS] Playback start timed out | \(audioSource)")
+            completeStartup(false)
+        }
+        return stream
+    }
+
+    private func completeStartup(_ started: Bool) {
+        guard let startup else { return }
+        self.startup = nil
+        startupTimeout?.cancel()
+        startupTimeout = nil
+        if !started {
+            subscriptions.removeAll()
+            player?.replaceCurrentItem(with: nil)
+            synthesizer?.delegate = nil
+            synthesizer?.stopSpeaking(at: .immediate)
+            synthesizer = nil
+        }
+        startup.yield(started)
+        startup.finish()
+    }
+
+    private func speak(_ request: Pronunciation) -> AsyncStream<Bool> {
         let speech = AVSpeechSynthesizer()
         speech.delegate = self
         synthesizer = speech
@@ -264,10 +288,12 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
             for: request.text, language: request.language, rate: request.rate, accent: request.accent
         )
         audioSource = "Apple | \(utterance.voice?.language ?? "") | \(request.rateLabel)"
+        let events = beginStartup()
         speech.speak(utterance)
+        return events
     }
 
-    private func play(_ audio: WordAudioCache.Audio, request: Pronunciation) {
+    private func play(_ audio: WordAudioCache.Audio, request: Pronunciation) -> AsyncStream<Bool> {
         audioSource = audio.source
         let player = player ?? AVPlayer()
         self.player = player
@@ -276,9 +302,57 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         player.defaultRate = request.rate
         player.replaceCurrentItem(with: item)
         let description = "\(audioSource) | \(request.logDescription)"
-        playbackObserver = player.publisher(for: \.timeControlStatus)
+        let events = beginStartup()
+        player.publisher(for: \.timeControlStatus)
             .first { $0 == .playing }
-            .sink { _ in logInfo("[TTS] Playing | \(description)") }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] _ in
+                guard let self, let item, item === self.player?.currentItem else { return }
+                completeStartup(true)
+                logInfo("[TTS] Playing | \(description)")
+            }
+            .store(in: &subscriptions)
+        item.publisher(for: \.status)
+            .first { $0 == .failed }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] _ in
+                if let item { self?.finishAudio(item, failed: true) }
+            }
+            .store(in: &subscriptions)
+        for name in [
+            AVPlayerItem.didPlayToEndTimeNotification,
+            AVPlayerItem.failedToPlayToEndTimeNotification,
+            AVPlayerItem.playbackStalledNotification,
+        ] {
+            NotificationCenter.default.publisher(for: name, object: item)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak item] notification in
+                    guard let self, let item else { return }
+                    // Initial buffering has its own timeout.
+                    if notification.name == AVPlayerItem.playbackStalledNotification, startup != nil { return }
+                    finishAudio(item, failed: notification.name != AVPlayerItem.didPlayToEndTimeNotification)
+                }
+                .store(in: &subscriptions)
+        }
         player.play()
+        return events
+    }
+
+    private func finishAudio(_ item: AVPlayerItem, failed: Bool) {
+        guard item === player?.currentItem else { return }
+        subscriptions.removeAll()
+        player?.replaceCurrentItem(with: nil)
+        if failed {
+            let error = item.error as NSError?
+            logWarn("[TTS] Playback failed | \(audioSource) | \(error?.domain ?? "unknown") \(error?.code ?? 0)")
+            if startup != nil {
+                completeStartup(false)
+                return
+            }
+        } else {
+            completeStartup(true)
+            logInfo("[TTS] Finished | \(audioSource)")
+        }
+        isPlaying = false
     }
 }

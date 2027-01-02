@@ -76,6 +76,7 @@ extension Defaults.Keys {
     static let defaultTTSServiceType = Key<TTSServiceType>("defaultTTSService", default: .offline)
     static let fallbackTTSService = Key<TTSServiceType>("fallbackTTSService", default: .youdao)
     static let englishWordTTSService = Key<TTSServiceType?>("englishWordTTSService")
+    static let migratedUniversalFallback = Key<Bool>("migratedUniversalFallback", default: false)
     static let migratedSpeechServices = Key<Bool>("migratedSpeechServices", default: false)
     static let showGoogleQuickLink = Key<Bool>("EZConfiguration_kShowGoogleLinkKey", default: true)
     static let showEudicQuickLink = Key<Bool>("EZConfiguration_kShowEudicLinkKey", default: false)

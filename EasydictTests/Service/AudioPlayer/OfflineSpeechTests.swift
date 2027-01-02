@@ -44,9 +44,20 @@ struct OfflineSpeechTests {
         #expect(order(french, wordService: .youdao) == [.bing, .apple])
         #expect(order(word, wordService: .youdao, explicit: .bing) == [.bing, .apple])
         #expect(order(british, wordService: .youdao, explicit: .offline) == [.apple])
+        #expect(order(word, wordService: .youdao, explicit: .apple) == [.apple])
         #expect(TTSServiceType.playbackOrder(
             for: word, primary: .bing, fallback: .youdao, englishWord: .offline
-        ) == [.offline, .bing, .apple])
+        ) == [.offline, .bing, .youdao, .apple])
+        let chinese = Pronunciation(text: "今天是星期几？", language: .simplifiedChinese, accent: nil)
+        #expect(TTSServiceType.playbackOrder(
+            for: chinese, primary: .youdao, fallback: .offline, englishWord: .youdao
+        ) == [.youdao, .offline, .apple])
+        #expect(TTSServiceType.playbackOrder(
+            for: british, primary: .youdao, fallback: .offline, englishWord: .youdao
+        ) == [.youdao, .apple])
+        #expect(TTSServiceType.playbackOrder(
+            for: chinese, primary: .apple, fallback: .offline, englishWord: nil
+        ) == [.apple, .offline])
     }
 
     @Test("Native rate changes the duration of the same bilingual sentence")

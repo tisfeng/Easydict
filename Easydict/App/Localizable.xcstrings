@@ -50797,91 +50797,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn die Offline-Stimme nicht verfügbar ist oder die Sprache nicht unterstützt, wird der Ersatzdienst verwendet."
+            "value" : "Bei Ausfall oder nicht unterstützter Sprache übernimmt der Ersatzdienst. Online-Dienste erhalten den Text."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The fallback service is used automatically if offline speech is unavailable or doesn’t support the language."
+            "value" : "If the default service fails or doesn’t support the language, the fallback takes over. Online services receive the text."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se usa el servicio alternativo si la voz sin conexión no está disponible o no admite el idioma."
+            "value" : "Si el servicio predeterminado falla o no admite el idioma, se usa el alternativo. Los servicios en línea reciben el texto."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le service de secours prend le relais si la voix hors ligne est indisponible ou ne prend pas en charge la langue."
+            "value" : "Si le service par défaut échoue ou ne prend pas en charge la langue, le service de secours prend le relais. Les services en ligne reçoivent le texte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se la voce offline non è disponibile o non supporta la lingua, viene usato il servizio alternativo."
+            "value" : "Se il servizio predefinito non funziona o non supporta la lingua, viene usato quello di riserva. I servizi online ricevono il testo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフライン音声が使えない場合や言語が未対応の場合は、代替の読み上げサービスを使用します。"
+            "value" : "既定のサービスが利用できない場合や言語が未対応の場合は、予備のサービスを使います。オンラインサービスにはテキストが送信されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오프라인 음성을 사용할 수 없거나 해당 언어를 지원하지 않으면 대체 음성 서비스를 사용합니다."
+            "value" : "기본 서비스가 작동하지 않거나 해당 언어를 지원하지 않으면 대체 서비스를 사용합니다. 온라인 서비스에는 텍스트가 전송됩니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se a voz offline estiver indisponível ou não oferecer suporte ao idioma, o serviço alternativo será usado."
+            "value" : "Se o serviço padrão falhar ou não aceitar o idioma, o serviço alternativo será usado. Serviços online recebem o texto."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если озвучивание офлайн недоступно или язык не поддерживается, используется запасной сервис."
+            "value" : "Если основной сервис недоступен или не поддерживает язык, используется резервный. Онлайн-сервисы получают текст."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ak hlas offline nie je dostupný alebo nepodporuje daný jazyk, použije sa náhradná služba."
+            "value" : "Ak predvolená služba zlyhá alebo nepodporuje jazyk, použije sa náhradná služba. Online službám sa odošle text."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "หากเสียงออฟไลน์ไม่พร้อมใช้งานหรือไม่รองรับภาษานี้ ระบบจะใช้บริการเสียงสำรองโดยอัตโนมัติ"
+            "value" : "หากบริการหลักไม่พร้อมใช้งานหรือไม่รองรับภาษานี้ จะใช้บริการสำรอง โดยบริการออนไลน์จะได้รับข้อความ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çevrimdışı ses kullanılamıyorsa veya dili desteklemiyorsa yedek hizmet otomatik olarak kullanılır."
+            "value" : "Varsayılan hizmet kullanılamıyorsa veya dili desteklemiyorsa yedek hizmet kullanılır. Metin çevrimiçi hizmetlere gönderilir."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "آف لائن آواز دستیاب نہ ہو یا موجودہ زبان کی سہولت نہ ہو تو متبادل صوتی سروس خود بخود استعمال ہوتی ہے۔"
+            "value" : "اگر طے شدہ سروس دستیاب نہ ہو یا زبان کی معاونت نہ کرے تو متبادل سروس استعمال ہوگی۔ متن آن لائن سروس کو بھیجا جائے گا۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当离线语音不可用或不支持当前语言时，自动使用备用朗读服务。"
+            "value" : "默认服务不可用或不支持当前语言时，自动使用备用服务。使用在线服务时会将文本发送给该服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當離線語音無法使用或不支援目前的語言時，自動使用備用朗讀服務。"
+            "value" : "預設服務無法使用或不支援目前的語言時，自動使用備用服務。使用線上服務時會將文字傳送給該服務。"
           }
         }
       }
@@ -50980,100 +50980,6 @@
         }
       }
     },
-    "setting.speech.offline.default_service" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für britisches Englisch und andere Sprachen wird automatisch der Standarddienst verwendet."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "British English and other languages automatically use the default speech service."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para el inglés británico y otros idiomas se usa automáticamente el servicio de voz predeterminado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’anglais britannique et les autres langues utilisent automatiquement le service vocal par défaut."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per l’inglese britannico e le altre lingue viene usato il servizio vocale predefinito."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "イギリス英語や他の言語では、自動的にデフォルトの読み上げサービスを使用します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "영국식 영어와 다른 언어에는 기본 음성 서비스를 자동으로 사용합니다."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para inglês britânico e outros idiomas, o serviço de voz padrão é usado automaticamente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для британского английского и других языков автоматически используется сервис озвучивания по умолчанию."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pre britskú angličtinu a ostatné jazyky sa automaticky použije predvolená hlasová služba."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเสียงเริ่มต้นโดยอัตโนมัติ"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Britanya İngilizcesi ve diğer diller için varsayılan seslendirme hizmeti otomatik olarak kullanılır."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "برطانوی انگریزی اور دیگر زبانوں کے لیے ڈیفالٹ صوتی سروس خود بخود استعمال ہوتی ہے۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂不支持英式英语及其他语言，朗读时将自动使用默认朗读服务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫不支援英式英語及其他語言，朗讀時會自動使用預設朗讀服務。"
-          }
-        }
-      }
-    },
     "setting.speech.offline.description" : {
       "localizations" : {
         "de" : {
@@ -51168,96 +51074,96 @@
         }
       }
     },
-    "setting.speech.offline.fallback_service" : {
+    "setting.speech.offline.unsupported" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für britisches Englisch und andere Sprachen wird automatisch der Ersatzdienst verwendet."
+            "value" : "Britisches Englisch und andere Sprachen werden noch nicht unterstützt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "British English and other languages automatically use the fallback speech service."
+            "value" : "British English and other languages aren’t supported yet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para el inglés británico y otros idiomas se usa automáticamente el servicio de voz alternativo."
+            "value" : "Aún no se admiten el inglés británico ni otros idiomas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’anglais britannique et les autres langues utilisent automatiquement le service vocal de secours."
+            "value" : "L’anglais britannique et les autres langues ne sont pas encore pris en charge."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per l’inglese britannico e le altre lingue viene usato il servizio vocale alternativo."
+            "value" : "L’inglese britannico e le altre lingue non sono ancora supportati."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "イギリス英語や他の言語では、自動的に代替の読み上げサービスを使用します。"
+            "value" : "イギリス英語やその他の言語には未対応です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "영국식 영어와 다른 언어에는 대체 음성 서비스를 자동으로 사용합니다."
+            "value" : "영국 영어와 기타 언어는 아직 지원하지 않습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para inglês britânico e outros idiomas, o serviço de voz alternativo é usado automaticamente."
+            "value" : "O inglês britânico e outros idiomas ainda não são compatíveis."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для британского английского и других языков автоматически используется запасной сервис озвучивания."
+            "value" : "Британский английский и другие языки пока не поддерживаются."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pre britskú angličtinu a ostatné jazyky sa automaticky použije náhradná hlasová služba."
+            "value" : "Britská angličtina a ďalšie jazyky zatiaľ nie sú podporované."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเสียงสำรองโดยอัตโนมัติ"
+            "value" : "ยังไม่รองรับภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Britanya İngilizcesi ve diğer diller için yedek seslendirme hizmeti otomatik olarak kullanılır."
+            "value" : "Britanya İngilizcesi ve diğer diller henüz desteklenmiyor."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "برطانوی انگریزی اور دیگر زبانوں کے لیے متبادل صوتی سروس خود بخود استعمال ہوتی ہے۔"
+            "value" : "برطانوی انگریزی اور دیگر زبانیں ابھی دستیاب نہیں ہیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂不支持英式英语及其他语言，朗读时将自动使用备用朗读服务。"
+            "value" : "暂不支持英式英语及其他语言。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暫不支援英式英語及其他語言，朗讀時會自動使用備用朗讀服務。"
+            "value" : "暫不支援英式英語及其他語言。"
           }
         }
       }

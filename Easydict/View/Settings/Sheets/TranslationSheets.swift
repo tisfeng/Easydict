@@ -212,24 +212,22 @@ struct SpeechSettingsSheet: View {
                     .disabled(isDefaultRate)
                 }
 
-                Picker("setting.advance.default_tts_service", selection: $defaultTTSServiceType) {
+                Picker("setting.advance.default_tts_service", selection: primaryService) {
                     ForEach(TTSServiceType.allCases, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
                             .tag(option)
                     }
                 }
 
-                if defaultTTSServiceType == .offline {
-                    Picker(selection: $fallbackService) {
-                        ForEach(TTSServiceType.allCases.filter { $0 != .offline }, id: \.self) { option in
-                            Text(option.localizedStringResource).tag(option)
-                        }
-                    } label: {
-                        SettingRowLabel(
-                            titleKey: "setting.speech.fallback",
-                            subtitleKey: "setting.speech.fallback.description"
-                        )
+                Picker(selection: $fallbackService) {
+                    ForEach(TTSServiceType.allCases.filter { $0 != defaultTTSServiceType }, id: \.self) { option in
+                        Text(option.localizedStringResource).tag(option)
                     }
+                } label: {
+                    SettingRowLabel(
+                        titleKey: "setting.speech.fallback",
+                        subtitleKey: "setting.speech.fallback.description"
+                    )
                 }
             }
 
@@ -254,61 +252,50 @@ struct SpeechSettingsSheet: View {
                 Toggle("setting.general.voice.auto_play_word_audio", isOn: $autoPlayAudio)
             }
 
-            if defaultTTSServiceType == .offline || wordService == .offline {
-                Section {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("setting.speech.voice")
-                            Text(verbatim: previewText)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        Picker("setting.speech.voice", selection: $voice) {
-                            ForEach(MiliVoice.allCases, id: \.self) { item in
-                                Text(item.title).tag(item)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        .onChange(of: voice) { preview.stop() }
-                        Button {
-                            if preview.isPlaying {
-                                preview.stop()
-                            } else {
-                                preview.preview(previewText)
-                            }
-                        } label: {
-                            Image(systemSymbol: preview.isPlaying ? .stopFill : .speakerWave2)
-                                .frame(width: 20)
-                        }
-                        .help(previewAction)
-                        .accessibilityLabel(previewAction)
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("setting.speech.voice")
+                        Text(verbatim: previewText)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } header: {
-                    Text("setting.speech.offline.header")
-                } footer: {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("setting.speech.offline.description")
-                        if defaultTTSServiceType == .offline {
-                            Text("setting.speech.offline.fallback_service")
-                        } else {
-                            Text("setting.speech.offline.default_service")
+                    Spacer()
+                    Picker("setting.speech.voice", selection: $voice) {
+                        ForEach(MiliVoice.allCases, id: \.self) { item in
+                            Text(item.title).tag(item)
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: voice) { preview?.stop() }
+                    Button {
+                        togglePreview()
+                    } label: {
+                        Image(systemSymbol: preview != nil ? .stopFill : .speakerWave2)
+                            .frame(width: 20)
+                    }
+                    .help(previewAction)
+                    .accessibilityLabel(previewAction)
                 }
-                .onDisappear { preview.stop() }
+            } header: {
+                Text("setting.speech.offline.header")
+            } footer: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("setting.speech.offline.description")
+                    Text("setting.speech.offline.unsupported")
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
-        .onDisappear { preview.stop() }
+        .onDisappear { preview?.stop() }
     }
 
     // MARK: Private
 
-    @StateObject private var preview = PronunciationPlayer()
+    @State private var preview: PronunciationPlayer?
 
     private let previewText = "欢迎使用 Easydict，让语言不再成为交流的障碍。"
 
@@ -320,12 +307,32 @@ struct SpeechSettingsSheet: View {
     @Default(.autoPlayAudio) private var autoPlayAudio
     @Default(.pronunciation) private var pronunciation
 
+    private var primaryService: Binding<TTSServiceType> {
+        Binding(get: { defaultTTSServiceType }, set: { newValue in
+            if newValue == fallbackService { fallbackService = defaultTTSServiceType }
+            defaultTTSServiceType = newValue
+        })
+    }
+
     private var previewAction: Text {
-        preview.isPlaying ? Text("query.stop_play_audio") : Text("setting.speech.preview")
+        preview != nil ? Text("query.stop_play_audio") : Text("setting.speech.preview")
     }
 
     private var rateLabel: String { rate.formatted(.number.precision(.fractionLength(1))) + "×" }
     private var isDefaultRate: Bool { abs(rate - 1) < 0.001 }
+
+    private func togglePreview() {
+        if let preview {
+            preview.stop()
+            return
+        }
+        let player = PronunciationPlayer()
+        player.playingBlock = { [binding = $preview] playing in
+            if !playing { binding.wrappedValue = nil }
+        }
+        preview = player
+        player.preview(previewText)
+    }
 }
 
 // MARK: - TranslationBehaviorSheet
