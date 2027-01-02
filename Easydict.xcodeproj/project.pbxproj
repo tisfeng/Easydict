@@ -479,6 +479,9 @@
 		AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */; };
 		ACC8DB6B6EA36D4D00CC7856 /* QueryEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1CD3E7614B22175F917AB1 /* QueryEditor.swift */; };
 		ACF69AE8E860315D5AA912BE /* QueryTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31053785EA50CB904632F0A /* QueryTypes.swift */; };
+		AF16B2A60000000000000001 /* QwenMTService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000004 /* QwenMTService.swift */; };
+		AF16B2A60000000000000002 /* QwenMTService+Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000005 /* QwenMTService+Language.swift */; };
+		AF16B2A60000000000000003 /* QwenMTServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000006 /* QwenMTServiceTests.swift */; };
 		B0A2909182FFE0B014D2A92C /* QueryPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3420C6383E766AB90A9713CD /* QueryPlan.swift */; };
 		B5F79F2B083D66197051E6F5 /* StreamService+OCRTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */; };
 		B710E43E75BE27BBDE494604 /* CombinedOCRTranslationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873473D2EC1C24ED1DCA619D /* CombinedOCRTranslationTests.swift */; };
@@ -1107,6 +1110,9 @@
 		AC2026102200000000000002 /* MarkdownMathRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMathRenderer.swift; sourceTree = "<group>"; };
 		AC7A00AA00F64C0992C56066 /* GoogleService+Requests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoogleService+Requests.swift"; sourceTree = "<group>"; };
 		AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLIRunnerTests.swift; sourceTree = "<group>"; };
+		AF16B2A60000000000000004 /* QwenMTService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenMTService.swift; sourceTree = "<group>"; };
+		AF16B2A60000000000000005 /* QwenMTService+Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QwenMTService+Language.swift"; sourceTree = "<group>"; };
+		AF16B2A60000000000000006 /* QwenMTServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenMTServiceTests.swift; sourceTree = "<group>"; };
 		B10E1302D9D1404183971038 /* ServiceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDetailView.swift; sourceTree = "<group>"; };
 		B41F08A32B41017AE3036592 /* ResultContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultContentView.swift; sourceTree = "<group>"; };
 		B5909CF21485043469298EAA /* WordTagStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordTagStrip.swift; sourceTree = "<group>"; };
@@ -2286,6 +2292,7 @@
 				03792EA02C3830E60074A145 /* Ollama */,
 				03779F0D2BB256A7008D3C42 /* OpenAI */,
 				A74B55A1C000000000000003 /* Qianfan */,
+				AF16B2A60000000000000007 /* QwenMT */,
 				A0A000010000000000000003 /* TokenHub */,
 				C43B566A2C693F4000EF26FD /* Volcano */,
 				03CD01582D24E17C0079D0CB /* Youdao */,
@@ -2484,6 +2491,7 @@
 				B331A1873DA14AAE94B73AA0 /* GitHubCopilot */,
 				A20908020000000000000021 /* OpenAI */,
 				A74B55A1C000000000000006 /* Qianfan */,
+				AF16B2A60000000000000008 /* QwenMT */,
 				A0A000010000000000000006 /* TokenHub */,
 				5D54AA1538DFD56676C7DB0E /* Youdao */,
 			);
@@ -2731,6 +2739,23 @@
 				408F88067A3840A1BD27179F /* Settings */,
 			);
 			path = View;
+			sourceTree = "<group>";
+		};
+		AF16B2A60000000000000007 /* QwenMT */ = {
+			isa = PBXGroup;
+			children = (
+				AF16B2A60000000000000004 /* QwenMTService.swift */,
+				AF16B2A60000000000000005 /* QwenMTService+Language.swift */,
+			);
+			path = QwenMT;
+			sourceTree = "<group>";
+		};
+		AF16B2A60000000000000008 /* QwenMT */ = {
+			isa = PBXGroup;
+			children = (
+				AF16B2A60000000000000006 /* QwenMTServiceTests.swift */,
+			);
+			path = QwenMT;
 			sourceTree = "<group>";
 		};
 		B331A1873DA14AAE94B73AA0 /* GitHubCopilot */ = {
@@ -3543,6 +3568,7 @@
 				A91700042026121100000001 /* AntigravityCLIServiceTests.swift in Sources */,
 				A0A000010000000000000004 /* TokenHubServiceTests.swift in Sources */,
 				A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */,
+				AF16B2A60000000000000003 /* QwenMTServiceTests.swift in Sources */,
 				030732D72F24862A0001382A /* OCRQRCodeTests.swift in Sources */,
 				C25AFD2E06F44A60A75A10BC /* VisionOCRFallbackTests.swift in Sources */,
 				1C647D712E6F41BEAF443672 /* DeepSeekFormulaImageTests.swift in Sources */,
@@ -3761,6 +3787,8 @@
 				27FE980B2B3DD5D1000AD654 /* MenuItemView.swift in Sources */,
 				03D0F0122F00000100ABCDEF /* BaiduService.swift in Sources */,
 				A74B55A1C000000000000001 /* QianfanService.swift in Sources */,
+				AF16B2A60000000000000001 /* QwenMTService.swift in Sources */,
+				AF16B2A60000000000000002 /* QwenMTService+Language.swift in Sources */,
 				EA1013442B5DBDB1005E43F9 /* KeyCombo+Defaults.swift in Sources */,
 				03D90F8F2CCA451200EE4E84 /* WindowConfigurationView.swift in Sources */,
 				03CF88632B137F650030C199 /* Array+Convenience.swift in Sources */,

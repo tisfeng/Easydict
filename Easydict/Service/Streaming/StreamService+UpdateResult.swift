@@ -29,8 +29,11 @@ extension StreamService {
     func updateResultText(
         _ text: String, queryType: QueryTextType, result: QueryResult, finished: Bool = false, error: Error? = nil
     ) {
-        var visible = finished && error == nil ? getFinalResultText(text) : text.trim()
-        if hideThinkTagContent { visible = visible.filterThinkTagContent().trim() }
+        var visible = text
+        if !preservesResponseContent {
+            visible = finished && error == nil ? getFinalResultText(text) : text.trim()
+            if hideThinkTagContent { visible = visible.filterThinkTagContent().trim() }
+        }
 
         result.isStreamFinished = finished
         result.error = nil
@@ -40,7 +43,7 @@ extension StreamService {
             } else if !shouldIgnoreCompletionError(error, resultText: visible) {
                 result.error = classifiedQueryError(from: error)
             }
-        } else if finished, visible.isEmpty {
+        } else if finished, visible.trim().isEmpty {
             result.error = QueryError(type: .noResult)
         }
 

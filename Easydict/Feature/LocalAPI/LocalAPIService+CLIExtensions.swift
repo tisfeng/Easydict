@@ -153,7 +153,8 @@ extension LocalAPIService {
         // Translation-only providers and other tools bypass the shared chat prompt builder.
         guard let id = canonicalServiceTypeID(name),
               let provider = QueryServiceFactory.shared.service(withTypeId: id) as? StreamService,
-              !(provider is DoubaoService)
+              !(provider is DoubaoService),
+              !(provider is QwenMTService)
         else {
             throw LocalAPIError(code: .unsupportedService, message: "Unsupported \(command.rawValue) service: \(name)")
         }

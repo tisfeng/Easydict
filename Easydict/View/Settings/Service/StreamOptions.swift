@@ -43,7 +43,7 @@ struct StreamOptions: View {
             )
         }
 
-        if !(service is AIToolService) {
+        if !(service is AIToolService), !(service is QwenMTService) {
             PromptSettings(service: service)
             TranslationOptions(service: service)
         }
@@ -52,7 +52,7 @@ struct StreamOptions: View {
             key: service.serviceUsageStatusKey,
             values: ServiceUsageStatus.allCases
         )
-        if !(service is CLIService) {
+        if !(service is CLIService), !service.preservesResponseContent {
             ToggleCell(
                 titleKey: "service.configuration.openai.hide_think_tag_content.title",
                 key: service.thinkTagKey
