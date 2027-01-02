@@ -22,7 +22,7 @@ import maintenance_time
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item, post_link,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
-from maintenance_time import mode, shanghai_day
+from maintenance_time import mode
 
 WAKE_RESERVATION = 1800
 CLAIM_GRACE = 180
@@ -444,10 +444,10 @@ def ui_resume(db, now):
             or now < kv_get(db, "uiProbeAfter", 0) or ui_busy(db)):
         return None
     kv_put(db, "uiProbeAfter", now + 300)
-    tried = kv_get(db, "uiResume:" + shanghai_day(now), [])
-    number = next((n for n in verification_candidates(db) if n not in tried), None)
-    if not number or not maintenance_time.desktop_idle():
+    ready, _ = inbox.ui_queue(db, now, continuation=True)
+    if not ready:
         return None
+    number = ready[0]
     kind = "issues" if get_item(db, number)["kind"] == "issue" else "pull_request"
     event = batch([dict(id=str(uuid4()), event=kind, numbers=[number])])
     return dict(event, local=True, uiOnly=True, claimed=[number], batched=True, after=now, received=now)

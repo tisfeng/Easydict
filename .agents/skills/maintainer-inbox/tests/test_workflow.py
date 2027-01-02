@@ -617,6 +617,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 flow.run(self.db, dict(op="finish", number=2, result="pass", stage="merge"))
         with patch.object(flow, "mode", return_value="normal"):
             self.invoke("reserve", lane="ui")
+            self.db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                self.invoke("bind", thread="ui", worktree="/ui", branch="fix/ui")
+            self.db.execute("UPDATE items SET decision_state=NULL WHERE number=1")
             self.invoke("bind", thread="ui", worktree="/ui", branch="fix/ui")
             self.invoke("ui-pending", reason="different candidate")
             with self.assertRaisesRegex(ValueError, "Candidate changed"):

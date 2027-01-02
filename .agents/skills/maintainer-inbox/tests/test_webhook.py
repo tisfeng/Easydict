@@ -180,6 +180,24 @@ class WebhookTests(unittest.TestCase):
         nightly.finish(db, ids[:1])
         self.assertFalse(inbox.kv_get(db, "nightQueue"))
 
+    def test_ui_wake_cools_only_continuations_until_retry(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox._upsert_item(db, make_item(1))
+        pending = dict(since=inbox.now_iso())
+        inbox.kv_put(db, "uiPending:1", pending)
+        event = listener.batch([dict(id=str(uuid4()), event="issues", numbers=[1])])
+        inbox.kv_put(db, "webhook", dict(event, local=True, uiOnly=True, wake="ui"))
+        patrol = workflow.run(db, dict(op="begin", wake="ui"))
+        now = patrol["started"]
+        self.assertEqual(inbox.ui_queue(db, now)[0], [1])
+        self.assertEqual(inbox.ui_queue(db, now, continuation=True)[0], [])
+        self.assertEqual(inbox.ui_queue(db, now + 1801, continuation=True)[0], [1])
+        workflow.run(db, dict(op="end", id=patrol["id"], completed=False))
+        self.assertFalse(inbox.kv_get(db, "webhook"))
+        self.assertEqual(inbox.kv_get(db, "uiPending:1"), pending)
+
     def test_nightly_requires_scan_and_exact_receipt(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)

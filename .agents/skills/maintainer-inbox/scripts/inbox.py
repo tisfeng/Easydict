@@ -807,9 +807,11 @@ def assignment_blocked(db, item, active):
             or (item["kind"] == "pullRequest" and config and not admitted(db, item, config)))
 
 
-def verification_candidates(db, *, include_blocked=False, number=None):
+def verification_candidates(db, *, include_blocked=False, number=None, binding=False):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
+    if binding:
+        active.discard(number)
     ready = []
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
@@ -841,6 +843,28 @@ def verification_candidates(db, *, include_blocked=False, number=None):
             group = tier if tier < 2 else 2 if priority <= "P1" else 3 if final_check else 4
             ready.append((group, priority if group == 2 else "", pending.get("since") or "", n))
     yield from (row[-1] for row in sorted(ready))
+
+
+def ui_queue(db, now, *, continuation=False):
+    """Use the same owner priority and oldest-wait rotation for both dispatch paths."""
+    cooldown = kv_get(db, "uiResumeAfter", {}) if continuation else {}
+    ready, oldest = [], (0, None)
+    for n in verification_candidates(db):
+        pending = kv_get(db, f"uiPending:{n}")
+        if cooldown.get(str(n), 0) > now:
+            continue
+        ready.append(n)
+        try:
+            age = int(now - datetime.fromisoformat(pending.get("since")).timestamp())
+        except (ValueError, TypeError):
+            continue
+        if age > 0:
+            oldest = max(oldest, (age, n))
+    if (oldest[0] >= 86400 and kv_get(db, "uiStreak", 0) >= 3
+            and not owner_first(db, get_item(db, ready[0]))):
+        ready.remove(oldest[1])
+        ready.insert(0, oldest[1])
+    return ready, oldest[0]
 
 
 def ui_labeled(item):

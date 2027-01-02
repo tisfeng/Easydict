@@ -252,8 +252,10 @@ def patrol(db, req):
             if event.get("local"):
                 current.update(realtime=True, full=False, security=event["security"], uiOnly=bool(event.get("uiOnly")))
                 if current["uiOnly"]:
-                    key = "uiResume:" + shanghai_day(now)
-                    kv_put(db, key, kv_get(db, key, []) + current["numbers"])
+                    # A wake is not a verification attempt. Throttle only automatic re-delivery.
+                    cooldown = {n: at for n, at in kv_get(db, "uiResumeAfter", {}).items() if at > now}
+                    cooldown[str(current["numbers"][0])] = now + 1800
+                    kv_put(db, "uiResumeAfter", cooldown)
         elif automatic and full:
             queue = kv_get(db, "nightQueue", {})
             current.update(nightIds=list(queue), numbers=sorted({n for row in queue.values() for n in row["numbers"] if n}))
@@ -1016,22 +1018,9 @@ def dispatch_plan(db, actions=None, missing=None):
                                          and pr_review.assess(ev)["route"] != "complete_report"):
                 continue
         queue.append((core.queue_rank(db, item), kv_get(db, f"reviewSince:{n}") or item["updatedAt"], n))
-    ui = list(core.verification_candidates(db))
-    normal = mode() == "normal"
     now = datetime.now(maintenance_time.SHANGHAI)
-    waits = []
-    for n in ui:
-        since = kv_get(db, f"uiPending:{n}").get("since")
-        if since:
-            try:
-                waits.append((max(0, int((now - datetime.fromisoformat(since)).total_seconds())), n))
-            except (ValueError, TypeError):
-                continue
-    oldest = max(waits, default=(0, None))
-    next_ui = ui[0] if normal and slots["ui"] and ui else None
-    if (next_ui and kv_get(db, "uiStreak", 0) >= 3 and oldest[0] >= 86400
-            and not core.owner_first(db, core.get_item(db, next_ui))):
-        next_ui = oldest[1]
+    ui, longest = core.ui_queue(db, now.timestamp())
+    next_ui = ui[0] if mode() == "normal" and slots["ui"] and ui else None
     completed = [v for _, v in entries(db, "delivery:") if v["at"][:10] == core.today() and not v.get("manualTask")]
     ages = [max(0, int((now - datetime.fromisoformat(since)).total_seconds()))
             for _, _, n in queue if (since := kv_get(db, f"reviewSince:{n}"))]
@@ -1047,7 +1036,7 @@ def dispatch_plan(db, actions=None, missing=None):
                 if idle and next_ui else 0,
                 staticCompleted=sum(v.get("result") == "static_review" for v in completed),
                 nextUI=next_ui, uiReady=len(ui), uiWaiting=sum(1 for _ in entries(db, "uiPending:")),
-                longestReadySeconds=oldest[0], uiCompleted=kv_get(db, "uiCount:" + core.today(), 0))
+                longestReadySeconds=longest, uiCompleted=kv_get(db, "uiCount:" + core.today(), 0))
 
 
 def verification_states(db):
@@ -1458,7 +1447,7 @@ def task(db, req, number):
     if direct:
         thread = (os.getenv("CODEX_THREAD_ID") or os.getenv("ANTIGRAVITY_CONVERSATION_ID")
                   or req.get("thread") or f"manual:{Path.cwd().resolve()}")
-        if (not developing or not manual_trigger() or item["kind"] != "pullRequest"
+        if (not developing or not directed or item["kind"] != "pullRequest"
                 or (req["op"] == "reserve" and item["state"] != "OPEN") or req.get("mechanicalOnly")):
             raise policy.Blocked("Current workspace requires a manual PR development task")
         if (req["op"] not in ("reserve", "cancel-reservation")
@@ -1473,15 +1462,19 @@ def task(db, req, number):
     if req["op"] in ("reserve", "bind") and not directed:
         patrol = kv_get(db, "patrol") or {}
         lane = req.get("lane", "work") if req["op"] == "reserve" else old.get("lane")
-        if lane == "ui" and mode() != "normal":
-            raise policy.Blocked("UI verification unavailable")
+        if lane == "ui":
+            binding = req["op"] == "bind"
+            if mode() != "normal" or not any(core.verification_candidates(db, number=number, binding=binding)):
+                raise policy.Blocked("UI verification unavailable")
+            if binding and old.get("uiCandidate") != ui_candidate(db, item, kv_get(db, f"uiPending:{number}")):
+                raise policy.Blocked("UI candidate changed since reservation")
         if patrol.get("uiOnly") and lane != "ui":
             raise policy.Blocked("UI continuation only")
         if not can_start(db, item, patrol, maintenance_time.scheduled_mode() == "normal"):
             raise policy.Blocked("Outside automatic start window or batch")
     if req["op"] in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
         local = manual_conflict(db, item, req)
-    if req["op"] != "reserve" and old.get("localConflict") and not manual_trigger():
+    if req["op"] != "reserve" and old.get("localConflict") and not directed:
         raise policy.Blocked("Do not take over a manual conflict task")
     if req["op"] == "reserve":
         mechanical = developing and not local and not directed and core.mechanical_only(db, item)
@@ -1514,9 +1507,6 @@ def task(db, req, number):
         if lane == "static" and (developing or item["state"] != "OPEN" or item["kind"] != "pullRequest" or item.get("isDraft")
                                  or mechanical or item["baseRefName"] != "dev" or core.assignment_blocked(db, item, active)):
             raise policy.Blocked("Static review requires a ready PR")
-        if lane == "ui" and (not pending or core.assignment_blocked(db, item, active) or
-                            not any(core.verification_candidates(db, number=number))):
-            raise policy.Blocked("UI verification unavailable")
         if not directed and not available_slots(db)[lane]:
             policy.note(automationOnly=True)
             raise policy.Blocked("Automatic task capacity reached")
