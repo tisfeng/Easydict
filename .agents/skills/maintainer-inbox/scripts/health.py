@@ -25,7 +25,13 @@ def deployment():
     directory = Path(__file__).resolve().parent
     drift = []
     checkout = []
+    tracked = subprocess.check_output(["git", "ls-tree", "--name-only", "refs/heads/dev", "--", "."],
+                                      cwd=directory, text=True).splitlines()
     for name in LISTENER_FILES:
+        if name not in tracked:
+            checkout.append(name)
+            drift.append(name)
+            continue
         installed = root / "listener" / name
         expected = subprocess.check_output(["git", "show", f"refs/heads/dev:./{name}"], cwd=directory)
         if (directory / name).read_bytes() != expected:
@@ -122,7 +128,7 @@ def ledger(db):
             replies.append((record["at"], record["url"]))
     audit = workflow.audit(db)
     security = workflow.security_alerts.status(db)
-    return dict(recovery=workflow.recovery.status(db, now),
+    return dict(activity=workflow.nightly.activity(db), recovery=workflow.recovery.status(db, now),
                 security=dict(checked=security.get("checked"), errors=security.get("errors"),
                               analysis=security.get("analysis"), open=len(security["alerts"]),
                               tasks=len(security["tasks"])),

@@ -16,17 +16,19 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import branch_sync
+import inbox
+import nightly
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item, post_link,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
-from maintenance_time import mode, scheduled_mode, shanghai_day
+from maintenance_time import mode, shanghai_day
 
 WAKE_RESERVATION = 1800
 CLAIM_GRACE = 180
 QUEUE_TIMEOUT = 60
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
-    "branch_sync.py",
+    "branch_sync.py", "nightly.py",
     "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
     "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
 )
@@ -296,11 +298,11 @@ def patrol_active(db, now=None, ttl=PATROL_TTL):
 
 
 def daily_full_due(db, now):
-    """Trigger at most one daily full scan per Shanghai day in normal mode."""
+    """Trigger at most one daily full scan per Shanghai day from 03:00, including late recovery."""
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if scheduled_mode(local) != "normal":
+    if local.hour < 3:
         return False
-    if kv_get(db, "lastFullDay") == shanghai_day(now):
+    if nightly.covered(db, now):
         return False
     if patrol_active(db, now):
         return False
@@ -432,16 +434,6 @@ def defer_claim(db, previous, last_start, now):
     return True
 
 
-def expand_batch(pending, rows):
-    ready = batch(rows)
-    if set(pending["ids"]) < set(ready["ids"]):
-        expanded = dict(pending, **ready)
-        if set(ready["pushes"]) - set(pending.get("pushes", [])):
-            expanded["received"] = time.time()
-        return expanded
-    return pending
-
-
 def reserve_wake(event, now):
     return dict(event, wake=event.get("wake") or uuid4().hex[:16],
                 attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
@@ -467,8 +459,14 @@ def dispatch(config):
         pending = kv_get(db, "webhook")
         if pending and pending.get("completed"):
             return None
-        recovery = kv_get(db, "recovery")
-        resume = recovery and now >= recovery.get("retry", 0)
+        if daily_full and pending and pending.get("local") and now >= pending["after"]:
+            # Fold a retry into the full scan. The queue still owns every delivery.
+            kv_put(db, "webhook", None)
+            pending = None
+        if not pending and not daily_full and (ready := nightly.priority_rows(db)):
+            pending = batch(ready)
+            pending.update(local=True, claimed=pending["numbers"][:], batched=True, after=now, received=now)
+            kv_put(db, "webhook", pending)
         if pending and pending.get("batched") and now >= pending["after"]:
             if not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
@@ -478,17 +476,12 @@ def dispatch(config):
                 return False
         elif pending:
             return None
-        elif resume:
-            summary = "离线恢复"
-        elif daily_full and kv_get(db, "webhookVerified"):
-            summary, args = "每日完整扫描", " full=true"
-        elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0):
-            return None
-        # One initial patrol indexes historical commands on upgrade.
+        elif daily_full:
+            summary, args = "凌晨汇总 · %d 条待处理" % len(kv_get(db, "nightQueue", {})), " full=true"
+            if reason := due(db, now):
+                summary += " · " + reason
         else:
-            summary = "首次索引协作邀请" if kv_get(db, "prInvitationPending") is None else due(db, now)
-            if not summary:
-                return None
+            return None
         now = time.time()
         previous = kv_get(db, "dispatchStatus") or {}
         if now < previous.get("probeAfter", 0):
@@ -518,12 +511,7 @@ def dispatch(config):
         kv_put(db, "dispatchStatus", dict(state="sending", at=now,
                                          wake=pending.get("wake") if pending else None,
                                          failures=previous.get("failures", 0)))
-        if resume:
-            if pending:
-                summary = "离线恢复 · " + summary
-            kv_put(db, "recovery", dict(recovery, retry=now + WAKE_RESERVATION, reserved=True))
-            if daily_full:
-                kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        nightly.baseline(db, thread)
         message = PREFIX + summary + "  \n" + ENTRY + args
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
@@ -543,6 +531,8 @@ def dispatch(config):
         if status.get("at") == now:
             status.update(state="submitted" if success else "failed",
                           failures=0 if success else status["failures"] + 1)
+            if success:
+                nightly.count(db, "realWakes" if pending else "nightWakes")
             if success and resume_failed:
                 status.update(state="resumeFailed", resumeAfter=time.time() + 60)
             kv_put(db, "dispatchStatus", status)
@@ -561,8 +551,9 @@ def note_arrivals(db, rows):
     event = batch(rows)
     current = kv_get(db, "patrol")
     claimed = set(current.get("deliveries", []))
-    arrivals = {key: row["numbers"] for key, row in zip(event["ids"], rows)
-                if key not in claimed and row["event"] not in SECURITY | {"ping", "check_suite", "push"}}
+    arrivals = dict(current.get("arrivals", {}))
+    arrivals.update({key: row["numbers"] for key, row in zip(event["ids"], rows)
+                if key not in claimed and row["event"] not in SECURITY | {"ping", "check_suite", "push"}})
     if arrivals != current.get("arrivals", {}):
         kv_put(db, "patrol", dict(current, arrivals=arrivals))
 
@@ -602,14 +593,23 @@ def tick(config, boot):
     with locked() as db:
         pending = kv_get(db, "webhook")
     if pending and pending.get("completed"):
-        acknowledge(config, pending["ids"])
+        if not pending.get("local"):
+            acknowledge(config, pending["ids"])
         with locked() as db:
             if kv_get(db, "webhook") == pending:
+                if pending.get("local"):
+                    nightly.finish(db, pending["ids"], pending["claimed"] + [0], pending.get("securityErrors"))
                 if pending.get("wake"):
                     kv_put(db, "webhookVerified", dict(ids=pending["ids"], at=int(time.time())))
                 kv_put(db, "webhook", None)
         print("ack", len(pending["ids"]), flush=True)
         return
+    with locked() as db:
+        receipt = kv_get(db, "relayAck")
+    if receipt:
+        acknowledge(config, receipt)
+        with locked() as db:
+            kv_put(db, "relayAck", None)
     response = request(config, "pull", {"schedule": 2})
     if isinstance(response, dict):
         rows = response["ready"]
@@ -625,34 +625,24 @@ def tick(config, boot):
             time.sleep(5)
     else:
         rows = response  # older relay during rollback
-    if rows:
-        with locked() as db:
-            if enabled(config):
-                note_arrivals(db, rows)
-                if (pending and pending.get("batched") and not patrol_active(db)
-                        and kv_get(db, "webhook") == pending):
-                    # Only expand an unclaimed page. Never drop deliveries or move the retry deadline.
-                    expanded = expand_batch(pending, rows)
-                    if expanded != pending:
-                        kv_put(db, "webhook", expanded)
-    if pending and (pending.get("batched") or time.time() < pending["after"]):
-        time.sleep(5)
-        return
+    if pending and not pending.get("local"):
+        # Legacy receipts still belong to the relay until their original wake completes.
+        rows = [row for row in rows if row["id"] not in pending["ids"]]
+        if not rows:
+            time.sleep(5)
+            return
     if not rows:
         return
     event = batch(rows)
-    print("received", len(rows), event["numbers"], flush=True)
-    if not event["numbers"] and not event["scan"] and not event["security"]:
-        acknowledge(config, event["ids"])
-        print("ping acknowledged", flush=True)
-        return
-    event.update(batched=True, received=time.time(), after=time.time() if isinstance(response, dict) else time.time() + 120)
+    items, _ = inbox.fetch_many(event["numbers"], routing=True)
+    try:
+        security = nightly.urgent({r["event"] for r in rows})
+    except inbox.ApiError:
+        security = True  # Unknown severity needs private reconciliation.
     with locked() as db:
-        if enabled(config) and not patrol_active(db) and kv_get(db, "webhook") == pending:
-            kv_put(db, "webhook", event)
-            return
-    # Ready rows are returned immediately until acknowledged. Do not spin during a patrol.
-    time.sleep(5)
+        if enabled(config):
+            fast = nightly.enqueue(db, rows, items, security, time.time())
+            note_arrivals(db, [row for row in rows if fast.intersection(row["numbers"])])
 
 
 def main():

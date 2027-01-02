@@ -273,10 +273,14 @@ def fetch(kind, number=None):
     yield _hydrate_item(node, kind)
 
 
-def fetch_many(numbers):
+def fetch_many(numbers, *, routing=False):
     """Only an explicit NOT_FOUND for the requested alias confirms deletion."""
     ordered = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
     issue_sel, pr_sel = SELECTION["issue"], SELECTION["pullRequest"]
+    if routing:
+        owners = " assignees(first:100){nodes{login}}"
+        issue_sel += owners
+        pr_sel += owners + " reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}"
     found, not_found = {}, set()
     batch_size = 4  # Each alias includes review threads and their nested comments.
     for start in range(0, len(ordered), batch_size):
@@ -1253,7 +1257,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery") or "nightIds" in patrol):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
@@ -2219,6 +2223,9 @@ def _show_item(db, number):
 
 def run(db, args):
     cmd = args.command
+    if policy.trigger() in ("auto", "webhook") and (kv_get(db, "patrol") or {}).get("realtime"):
+        if cmd.startswith("mail-") or (cmd == "sync" and not args.numbers):
+            raise ValueError("Global sync belongs to the nightly batch")
     if policy.trigger() == "daily" and cmd not in ("flow", "list", "search", "show", "mail-status", "mail-window"):
         raise ValueError("Report only")
     if cmd == "verification":

@@ -429,11 +429,18 @@ def run(db, req):
     current = kv_get(db, "patrol")
     if (not current or current["id"] != req.get("id") or os.getenv("EASYDICT_MAINTENANCE") != "1"):
         raise ValueError("Requires the authorized active patrol")
+    scope = current["numbers"] if current.get("realtime") else None
+    if scope is not None and "number" in req and req["number"] not in scope:
+        raise ValueError("Outside realtime batch")
     if req["op"] == "pr-assess":
         return assess(db, req)
     p = policy()
     kv_put(db, "prDiscovery", p)
     if "number" not in req:
+        if scope is not None:
+            return dict(policy=p, pending=[n for n in queue(db, p) if n in scope],
+                        uncertain={n: row["token"] for n in scope if (row := kv_get(db, f"prPending:{n}"))},
+                        assess=[r for r in pending_report(db) if r.get("number") in scope and not r.get("summary")])
         return dict(policy=p, pending=queue(db, p),
                     uncertain={k.split(":")[1]: json.loads(v)["token"] for k, v in
                                db.execute("SELECT key,value FROM kv WHERE key GLOB 'prPending:*'")},

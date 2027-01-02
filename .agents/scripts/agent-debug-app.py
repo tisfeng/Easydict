@@ -482,7 +482,10 @@ def main(argv: list[str] | None = None) -> int:
             policy = tools_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
             if policy.is_file():
                 import runpy
-                return runpy.run_path(str(policy))["task_mode"]() == "quiet"
+                rules = runpy.run_path(str(policy))
+                return rules["task_mode"]() == "quiet" or (
+                    args.command == "acquire" and not rules["desktop_idle"]()
+                )
         return False
 
     if args.command == "status":

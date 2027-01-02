@@ -16,6 +16,7 @@ import webhook_relay as relay
 from webhook_listener import (LISTENER_FILES, authorized_event_thread, daily_full_due, due,
                               follow_due, gmail_due, overdue_active_task, patrol_active)
 import workflow
+import nightly
 import recovery
 import webhook_listener as listener
 
@@ -74,16 +75,71 @@ class WebhookTests(unittest.TestCase):
         legacy = listener.batch(relay.pending(db))
         self.assertIn(") 更新", listener.event_summary(db, legacy))
 
-    def test_pending_page_grows_without_invalidating_queued_wake(self):
-        rows = [dict(id=str(uuid4()), event="issues", numbers=[n]) for n in (10, 11)]
-        first = listener.reserve_wake(listener.batch(rows[:1]), 100)
-        expanded = listener.expand_batch(first, rows)
-        self.assertEqual(expanded["numbers"], [10, 11])
-        self.assertEqual(expanded["after"], first["after"])
-        self.assertEqual(listener.expand_batch(expanded, rows[1:]), expanded)
-        rows.append(dict(id=str(uuid4()), event="push", numbers=[0]))
-        expanded = listener.expand_batch(dict(expanded, received=100), rows)
-        retry = listener.reserve_wake(expanded, expanded["after"])
+    def test_local_batch_preserves_other_targets_and_concurrent_arrivals(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        items = {n: make_item(n, kind="pullRequest") for n in (1, 2)}
+        row = dict(id=str(uuid4()), event="check_suite", numbers=[1, 2])
+        nightly.enqueue(db, [row], items, False, 100)
+        self.assertFalse(nightly.priority_rows(db))
+        snapshot = list(inbox.kv_get(db, "nightQueue"))
+        items[1]["reviews"] = [dict(id="r", author=dict(login="tisfeng"), updatedAt="2026-01-01T00:00:00Z", body="确认")]
+        now = datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
+        self.assertFalse(nightly.personal(db, items[1], now + 31 * 86400))
+        new = dict(id=str(uuid4()), event="pull_request_review", numbers=[1])
+        nightly.enqueue(db, [row, new], items, False, now)
+        ready = listener.batch(nightly.priority_rows(db))
+        self.assertEqual(ready["numbers"], [1])
+        self.assertEqual(len(ready["ids"]), 2)
+        nightly.finish(db, snapshot, [1])
+        self.assertEqual(inbox.kv_get(db, "nightQueue")[row["id"]]["numbers"], [2])
+        nightly.finish(db, snapshot)
+        self.assertEqual(list(inbox.kv_get(db, "nightQueue")), [new["id"]])
+        event = listener.reserve_wake(listener.batch([new]), now)
+        inbox.kv_put(db, "webhook", dict(event, local=True))
+        run = workflow.run(db, dict(op="begin", wake=event["wake"]))
+        self.assertTrue(run["realtime"])
+        self.assertFalse(run["full"])
+        result = workflow.run(db, dict(op="end", id=run["id"], completed=True, handled=[1]))
+        self.assertEqual(result["status"], "blocked")
+        self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
+
+    def test_failed_security_source_retains_only_affected_receipts(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        rows = [dict(id=str(uuid4()), event=event, numbers=[0])
+                for event in ("dependabot_alert", "code_scanning_alert", "push")]
+        nightly.enqueue(db, rows, {}, True, 100)
+        ids = [row["id"] for row in rows]
+        nightly.finish(db, ids, errors={"dependabot": "ApiError"})
+        self.assertEqual(list(inbox.kv_get(db, "nightQueue")), ids[:1])
+        self.assertFalse(nightly.priority_rows(db))
+        nightly.finish(db, ids[:1])
+        self.assertFalse(inbox.kv_get(db, "nightQueue"))
+
+    def test_nightly_requires_scan_and_exact_receipt(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        row = dict(id=str(uuid4()), event="issues", numbers=[2])
+        nightly.enqueue(db, [row], {}, False, 100)
+        inbox.kv_put(db, "webhook", dict(local=True, ids=[row["id"]]))
+        for handled in ([], [2]):
+            current = workflow.run(db, dict(op="begin", full=True))
+            inbox.kv_put(db, "patrol", dict(current, nightIds=[row["id"]], numbers=[2], scanned=True))
+            inbox.sync_result(db, [], [], {2})
+            result = workflow.run(db, dict(op="end", id=current["id"], completed=True, handled=handled))
+            self.assertEqual(result["status"], "ended" if handled else "blocked")
+            self.assertEqual(bool(inbox.kv_get(db, "nightQueue")), not handled)
+            self.assertEqual(bool(inbox.kv_get(db, "webhook")), not handled)
+
+    def test_legacy_batch_reuses_wake(self):
+        rows = [dict(id=str(uuid4()), event="issues", numbers=[10]), dict(id=str(uuid4()), event="push", numbers=[0])]
+        first = listener.reserve_wake(listener.batch(rows), 100)
+        first.update(received=300)
+        retry = listener.reserve_wake(first, first["after"])
         self.assertEqual(retry["wake"], first["wake"])
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
@@ -215,13 +271,13 @@ with sqlite3.connect(":memory:") as db:
         inbox.kv_put(db, "task:99", dict(step="bind", at=stale))
         self.assertTrue(due(db, now))
 
-    def test_daily_full_due_triggers_once_per_shanghai_day_in_normal_mode(self):
+    def test_daily_full_due_triggers_once_per_shanghai_day_including_catchup(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
         inbox.init_db(db)
         normal_ts = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
         quiet_ts = datetime(2026, 6, 1, 21, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
-        self.assertFalse(daily_full_due(db, quiet_ts))
+        self.assertTrue(daily_full_due(db, quiet_ts))
         self.assertTrue(daily_full_due(db, normal_ts))
         inbox.kv_put(db, "dailyFullRetry", normal_ts + 1800)
         self.assertFalse(daily_full_due(db, normal_ts))

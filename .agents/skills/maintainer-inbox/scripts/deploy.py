@@ -77,7 +77,7 @@ def install(commit):
         backup = Path(tempfile.mkdtemp(prefix="listener.before-", dir=root))
         for name in files:
             path = target / name
-            if name == "branch_sync.py" and not path.is_symlink() and not path.exists():
+            if name in ("branch_sync.py", "nightly.py") and not path.is_symlink() and not path.exists():
                 continue  # First installation of the reviewed listener dependency.
             if path.is_symlink() or not path.is_file():
                 raise SystemExit("Only update an existing regular listener file: " + name)

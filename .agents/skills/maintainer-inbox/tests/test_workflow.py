@@ -118,10 +118,6 @@ class MaintenanceWorkflow(unittest.TestCase):
         def plan(stamp):
             return flow.ui_followup(item, pending, True, flow.datetime.fromisoformat(stamp + "+08:00"))
 
-        notice = plan("2026-12-26T02:59")["quietNotice"]
-        self.assertIn("已加入验证队列", notice)
-        self.assertNotIn("03:00", notice)
-        item["comments"].append(dict(author={"__typename": "Bot", "login": inbox.comment_bot.SLUG}, body=notice))
         self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
         self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
         self.assertIn("overdueSince", plan("2026-12-26T09:00"))
@@ -609,7 +605,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             self.invoke("ui-pending", reason="verify")
             with self.assertRaisesRegex(ValueError, "unavailable"):
                 self.invoke("reserve", lane="ui")
-            for n in range(2, 10):
+            for n in range(2, 4):
                 flow.run(self.db, dict(op="reserve", number=n, lane="static"))
             with self.assertRaisesRegex(ValueError, "capacity"):
                 flow.run(self.db, dict(op="reserve", number=10, lane="static"))
@@ -625,9 +621,13 @@ class MaintenanceWorkflow(unittest.TestCase):
             flow.run(self.db, dict(op="ui-pending", number=10, reason="layout", version=inbox.discussion_version(pr)))
             with self.assertRaisesRegex(ValueError, "capacity"):
                 flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
+            with self.assertRaisesRegex(ValueError, "budget"):
+                flow.run(self.db, dict(op="reserve", number=11, role="development"))
+            inbox.kv_put(self.db, "ownerGoal:11", dict(goal="deliver-pr"))
             flow.run(self.db, dict(op="reserve", number=11, role="development"))
-            self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=2))
+            self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=0))
             self.invoke("cancel-reservation")
+            inbox.kv_put(self.db, "ownerGoal:10", dict(goal="verify"))
             flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
 
     @patch.object(flow, "mode", return_value="normal")
@@ -662,14 +662,14 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("reserve")
         for n in (2, 3, 4):
             inbox._upsert_item(self.db, make_item(n))
-        for n in (2, 3):
-            flow.run(self.db, dict(op="reserve", number=n))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            flow.run(self.db, dict(op="reserve", number=2))
         with self.assertRaises(ValueError):
             flow.run(self.db, dict(op="reserve", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         flow.run(self.db, dict(op="reserve", number=4))
         with self.assertRaisesRegex(ValueError, "already active"):
-            flow.run(self.db, dict(op="reserve", number=2))
+            flow.run(self.db, dict(op="reserve", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.invoke("finish", result="done")
         inbox._upsert_item(self.db, make_item(5))
@@ -678,11 +678,13 @@ class MaintenanceWorkflow(unittest.TestCase):
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         flow.run(self.db, dict(op="cancel-reservation", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
-        self.assertEqual(self.invoke("status")["active"], [2, 3])
+        flow.run(self.db, dict(op="reserve", number=2))
+        self.assertEqual(self.invoke("status")["active"], [2])
         flow.run(self.db, dict(op="bind", number=2, thread="abc", worktree="/second", branch="fix/second"))
         with self.assertRaises(ValueError):
             self.invoke("reserve")
-        flow.run(self.db, dict(op="reserve", number=4))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            flow.run(self.db, dict(op="reserve", number=4))
 
     def test_patrol_overlap_and_incomplete_scan(self):
         first = self.invoke("begin", fullAfter=100)
@@ -1301,7 +1303,7 @@ class MaintenancePolicy(unittest.TestCase):
     def test_shanghai_boundaries(self):
         from datetime import datetime
         from maintenance_time import scheduled_mode as mode
-        for day, end in ((18, 19), (19, 9), (20, 9)):
+        for day, end in ((18, 9), (19, 9), (20, 9)):
             with self.subTest(day=day):
                 self.assertEqual(mode(datetime(2026, 12, day, 2, 59)), "quiet")
                 self.assertEqual(mode(datetime(2026, 12, day, 3)), "normal")

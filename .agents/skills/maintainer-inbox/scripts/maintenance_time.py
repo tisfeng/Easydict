@@ -1,6 +1,9 @@
 """Time policy shared by the listener, patrol and maintenance UI entry."""
 import os
+import plistlib
 import tempfile
+import subprocess
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -20,14 +23,14 @@ def shanghai_day(now=None):
     return local.date().isoformat()
 
 
-def window(day, *, weekend=False):
+def window(day):
     start = day.replace(hour=3, minute=0, second=0, microsecond=0)
-    return start, start.replace(hour=9 if weekend or day.weekday() >= 5 else 19)
+    return start, start.replace(hour=9)
 
 
-def scheduled_mode(now=None, *, weekend=False):
+def scheduled_mode(now=None):
     now = now or datetime.now(SHANGHAI)
-    start, end = window(now, weekend=weekend)
+    start, end = window(now)
     return "normal" if start <= now < end else "quiet"
 
 
@@ -52,8 +55,7 @@ def quiet_status(now=None):
         except ValueError:
             override = "invalid"
     schedule = scheduled_mode(now)
-    effective = scheduled_mode(now, weekend=override != "off")
-    return dict(override=override, schedule=schedule, mode="quiet" if override == "invalid" else effective,
+    return dict(override=override, schedule=schedule, mode="quiet" if override in ("on", "invalid") else schedule,
                 through=value if override in ("today", "until") else None)
 
 
@@ -82,6 +84,20 @@ def quiet_command(action, through=None):
             tmp.write(value)
         os.replace(tmp.name, QUIET_FILE)
     return quiet_status()
+
+
+def desktop_idle():
+    try:
+        root = plistlib.loads(subprocess.check_output(["/usr/sbin/ioreg", "-n", "Root", "-d", "1", "-a"], timeout=5))
+        if root.get("IOConsoleLocked") is not False or not any(
+                session.get("kCGSSessionOnConsoleKey") and session.get("kCGSSessionUserIDKey") == os.getuid()
+                for session in root.get("IOConsoleUsers", [])):
+            return False
+        data = subprocess.check_output(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-r", "-d", "1"], timeout=5)
+    except (OSError, subprocess.SubprocessError, plistlib.InvalidFileException, AttributeError):
+        return False
+    match = re.search(rb'"HIDIdleTime"\s*=\s*(\d+)', data)
+    return bool(match and int(match[1]) >= 300 * 10**9)
 
 
 def first_full_window(since):

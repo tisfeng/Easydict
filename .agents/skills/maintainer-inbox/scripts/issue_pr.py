@@ -334,8 +334,11 @@ def run(db, req):
         if not manual_trigger() or not isinstance(req["enrollAssignments"], list) or core.api("user")["login"] != "tisfeng":
             raise ValueError("Manual enrollment only")
         return dict(assignments=retry_assignments(db, enroll=req["enrollAssignments"]))
+    scope = patrol["numbers"] if not manual_trigger() and patrol.get("realtime") else None
     if "pr" not in req:
-        return dict(pending=list(pending(db)))
+        return dict(pending=[r for r in pending(db) if scope is None or r["pr"] in scope or r["issue"] in scope])
+    if scope is not None and req["pr"] not in scope and req["issue"] not in scope:
+        raise ValueError("Outside realtime batch")
     n, p = (core._parse_positive_number(req[k]) for k in ("issue", "pr"))
     rows = records(db, n)
     core.sync_numbers(db, sorted({n, p, *(r["pr"] for r in rows if r["active"])}))
