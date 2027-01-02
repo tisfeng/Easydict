@@ -119,6 +119,26 @@ def route_items(numbers):
     return found, failed
 
 
+def actionable_ci(db, item):
+    if not item or item["kind"] != "pullRequest":
+        return False
+    n = item["number"]
+    old = core.get_item(db, n)
+    if not old or old["kind"] != "pullRequest" or goal(db, n):
+        return True
+    # Route a real review change or a waiting task through normal synchronization.
+    if (item["state"] != old["state"]
+            or core.pr_signal(dict(item, commits=old.get("commits"))) != core.pr_signal(old)):
+        return True
+    if item.get("commits") == old.get("commits"):
+        return False
+    if kv_get(db, f"follow:{n}") or core.ci_state(item) not in ("SUCCESS", "PENDING", "EXPECTED"):
+        return True
+    # Routing omits files and linked issues. Preserve the full snapshot and sync cursor.
+    core.store_item(db, dict(old, commits=item["commits"]), None)
+    return False
+
+
 def enqueue(db, rows, items, security, now, failed=()):
     pending = kv_get(db, "routePending", {})
     ready = []
@@ -144,27 +164,12 @@ def enqueue(db, rows, items, security, now, failed=()):
             continue
         numbers = row["numbers"]
         if row["event"] == "check_suite":
-            numbers = [n for n in numbers if n in items and items[n]["kind"] == "pullRequest"
-                       and (goal(db, n) or not (old := core.get_item(db, n))
-                            or old["kind"] != "pullRequest" or core.pr_signal(old) != core.pr_signal(items[n]))]
+            numbers = [n for n in numbers if actionable_ci(db, items.get(n))]
             if not numbers:
                 count(db, "unchangedCI")
                 continue
             row = dict(row, numbers=numbers)
         targets = [0] if row["event"] in SECURITY and security else sorted(fast.intersection(numbers))
-        if row["event"] == "check_suite":
-            # Record a rollup change locally. Only wake for an actionable transition.
-            for n in list(targets):
-                old = core.get_item(db, n)
-                if (old and old.get("kind") == "pullRequest" and not goal(db, n)
-                        and not kv_get(db, f"follow:{n}")
-                        and core.pr_signal(dict(items[n], commits=old.get("commits"))) == core.pr_signal(old)):
-                    nodes = (items[n].get("commits") or {}).get("nodes") or []
-                    state = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
-                    if state in ("SUCCESS", "PENDING", "EXPECTED"):
-                        kv_put(db, f"ciRollup:{n}", dict(head=items[n]["headRefOid"], state=state, at=now))
-                        targets.remove(n)
-                        count(db, "ciOnly")
         queue[row["id"]] = dict(row, fast=targets, at=row.get("at", now), retry=0)
         count(db, "priority" if targets else "deferred")
     kv_put(db, "nightQueue", queue)

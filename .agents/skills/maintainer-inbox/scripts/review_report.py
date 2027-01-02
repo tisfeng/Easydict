@@ -4,7 +4,6 @@ import json
 import re
 import sys
 
-import branch_sync
 import inbox as core
 import pr_review
 
@@ -76,7 +75,7 @@ def decision_summary(data, total, dispute):
 
 
 def checks_clear(item):
-    return (branch_sync.ci(item) == "SUCCESS"
+    return (core.ci_state(item) == "SUCCESS"
             and item.get("reviewDecision") != "CHANGES_REQUESTED"
             and all(t["isResolved"] for t in item["reviewThreads"]))
 

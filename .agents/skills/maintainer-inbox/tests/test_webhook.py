@@ -70,6 +70,31 @@ class WebhookTests(unittest.TestCase):
         self.assertFalse(listener.defer_claim(db, status, 4597, status["probeAfter"]))
         self.assertFalse(listener.defer_claim(db, dict(state="started"), 4597, 4626))
 
+    def test_ci_transition_preserves_full_snapshot_and_wakes_on_failure_or_followup(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        pr = make_item(1, kind="pullRequest")
+        inbox.store_item(db, dict(pr, files=[{"path": "main.swift"}]), inbox.now_iso())
+
+        def notify(state):
+            commits = dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state=state)))])
+            event = dict(id=str(uuid4()), event="check_suite", numbers=[1])
+            nightly.enqueue(db, [event], {1: dict(pr, commits=commits)}, False, 100)
+            return event["id"] in inbox.kv_get(db, "nightQueue")
+
+        before = listener.routing_versions(db, [1])
+        self.assertFalse(notify("PENDING"))
+        self.assertNotEqual(before, listener.routing_versions(db, [1]))
+        self.assertFalse(notify("SUCCESS"))
+        self.assertFalse(notify("SUCCESS"))
+        stored = inbox.get_item(db, 1)
+        self.assertEqual(inbox.ci_state(stored), "SUCCESS")
+        self.assertEqual(stored["files"], [{"path": "main.swift"}])
+        self.assertTrue(notify("FAILURE"))
+        inbox.kv_put(db, "follow:1", dict(stage="ci"))
+        self.assertTrue(notify("PENDING"))
+
     def test_ci_issue_noise_does_not_hide_review_or_mutate_receipts(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)

@@ -318,6 +318,11 @@ def _is_noise_bot_comment(comment):
                 "<!-- issues-translate-action:", " \n> Bot automatically translated this content.")))
 
 
+def ci_state(pr):
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    return (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+
+
 def pr_signal(pr):
     """Ignore our receipts and translations while retaining human feedback and CI."""
     def human(c):
@@ -347,8 +352,7 @@ def review_input(pr):
                 and not _is_noise_bot_comment(c)
                 and (c.get("author") or {}).get("login") not in ("easydict-bot", "easydict-bot[bot]")]
 
-    nodes = (pr.get("commits") or {}).get("nodes") or []
-    ci = (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
+    ci = ci_state(pr)
     threads = [[t.get("id"), t["isResolved"], notes(t.get("comments", []))] for t in pr["reviewThreads"]]
     return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("baseRefName"), pr.get("isDraft"),
                    pr.get("title"), pr["body"], pr.get("reviewDecision"), ci, coord.codex_summary(pr),
@@ -1155,7 +1159,7 @@ def _upsert_item(db, item, fetched=False):
         import branch_sync
         if old and old.get("headRefOid") != item["headRefOid"] and (record := local_verification(db, old)):
             kv_put(db, f"priorVerification:{number}", record["head"])
-        if (branch_sync.ci(item) == "SUCCESS"
+        if (ci_state(item) == "SUCCESS"
                 and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
             db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
             task = kv_get(db, f"task:{number}") or {}

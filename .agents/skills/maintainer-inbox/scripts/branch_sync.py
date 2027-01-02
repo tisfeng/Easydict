@@ -114,11 +114,6 @@ def update(head, number):
     core.api(f"repos/{core.REPO}/pulls/{number}/update-branch", {"expected_head_sha": head}, method="PUT")
 
 
-def ci(item):
-    nodes = item.get("commits", {}).get("nodes", [])
-    return (nodes[-1]["commit"].get("statusCheckRollup") or {}).get("state") if nodes else None
-
-
 def discussion(item, original):
     heads = (original, item["headRefOid"])
     comments = [c for c in item["comments"] if not coord.routine_summary(c, heads)]
@@ -171,7 +166,7 @@ def echo(db, item):
             and record.get("newHead") == item["headRefOid"] and record.get("base") == item["baseRefOid"]
             and record["discussion"] == discussion(item, record["head"])
             and coord.codex_summary(item) not in ("findings", "failed", "inspect")
-            and ci(item) in (None, "EXPECTED", "PENDING", "SUCCESS"))
+            and core.ci_state(item) in (None, "EXPECTED", "PENDING", "SUCCESS"))
 
 
 def accept_echo(db, item):

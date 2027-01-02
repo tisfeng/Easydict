@@ -12,7 +12,7 @@ import time
 
 import health
 import inbox
-from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION, request
+from webhook_listener import HANDOFF_TIMEOUT, request
 from webhook_relay import VERSION
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -53,9 +53,9 @@ def replace(path, data):
 
 def busy(db, now):
     # The listener releases the DB lock before waiting for the queue subprocess.
-    reserved_at = inbox.kv_get(db, "wakeAfter", 0) - WAKE_RESERVATION
+    status = inbox.kv_get(db, "dispatchStatus") or {}
     return bool(inbox.kv_get(db, "patrol") or (inbox.kv_get(db, "webhook") or {}).get("completed")
-                or now - reserved_at <= QUEUE_TIMEOUT + 5)
+                or (status.get("state") == "sending" and now - status["at"] <= HANDOFF_TIMEOUT))
 
 
 def install(commit):

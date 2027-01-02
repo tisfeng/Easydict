@@ -237,16 +237,13 @@ class TriggerPolicyTests(unittest.TestCase):
         started = workflow.patrol(self.db, dict(op="begin"))
         self.assertNotIn("busy", started)
         self.assertTrue(started["full"])
-        # Mark scanned and uiReserved; end(completed=True) must succeed and record lastFullDay + 1800s wakeAfter.
-        inbox.kv_put(self.db, "patrol", dict(started, scanned=True, uiReserved=[1]))
+        inbox.kv_put(self.db, "patrol", dict(started, scanned=True))
         inbox.kv_put(self.db, "heavy", [1])
         inbox.kv_put(self.db, "task:1", dict(step="reserve", at=inbox.now_iso()))
-        before = time.time()
         ended = workflow.patrol(self.db, dict(op="end", id=started["id"], completed=True))
         self.assertEqual(ended["ended"], started["id"])
         self.assertFalse(ended["schedule"]["dailyFullDue"])
         self.assertEqual(ended["schedule"]["lastFullDay"], maintenance_time.shanghai_day(started["started"]))
-        self.assertGreaterEqual(inbox.kv_get(self.db, "wakeAfter"), before + 1795)
         # Explicit reset clears an active patrol lock.
         second = workflow.patrol(self.db, dict(op="begin"))
         reset = workflow.patrol(self.db, dict(op="reset"))

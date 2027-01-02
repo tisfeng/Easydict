@@ -27,6 +27,7 @@ from maintenance_time import mode, shanghai_day
 WAKE_RESERVATION = 1800
 CLAIM_GRACE = 180
 QUEUE_TIMEOUT = 60
+HANDOFF_TIMEOUT = QUEUE_TIMEOUT + 2 * 10 + 5  # daemon version/start, then queue
 # Only the standalone listener runs from the deployed copy. CLI commands run from dev.
 LISTENER_FILES = (
     "branch_sync.py", "nightly.py",
@@ -240,8 +241,6 @@ def due(db, now):
         return "安全告警复查"
     if kv_get(db, "prInvitationPending"):
         return "协作邀请待处理"
-    if kv_get(db, "staticRefill"):
-        return "静态审查补位"
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
     if mode(local) == "normal" and not ui_busy(db) and any(verification_candidates(db)):
         return "界面实测待办"
@@ -544,7 +543,6 @@ def dispatch(config):
                                          failures=previous.get("failures", 0)))
         nightly.baseline(db, thread)
         message = PREFIX + summary + "  \n" + ENTRY + args
-        kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     try:
         try:
@@ -601,7 +599,6 @@ def record_connection(db, now, boot, response):
         kv_put(db, "interruptedPatrol", current)
         kv_put(db, "patrol", None)
     if interrupted or (reboot and not current):
-        kv_put(db, "wakeAfter", 0)
         kv_put(db, "dailyFullRetry", 0)
         if event and not event.get("completed") and event.get("received", now) < boot:
             kv_put(db, "webhook", dict(event, after=now))
@@ -672,19 +669,23 @@ def tick(config, boot):
     route_pending(config)
 
 
+def routing_versions(db, numbers):
+    return {n: db.execute("SELECT synced_at,version,json_extract(item_json,'$.commits') "
+                          "FROM items WHERE number=?", (n,)).fetchone() for n in numbers}
+
+
 def route_pending(config):
     if not enabled(config):
         return
     now = time.time()
     with locked() as db:
         rows = [r for r in kv_get(db, "routePending", {}).values() if r.get("retry", 0) <= now]
-    if not rows:
-        return
-    rows.sort(key=lambda r: r["event"] not in SECURITY)
-    if rows[0]["event"] in SECURITY:
-        rows = [r for r in rows if r["event"] in SECURITY]
-    rows = rows[:100]
-    event = batch(rows)
+        if not rows:
+            return
+        security_rows = [r for r in rows if r["event"] in SECURITY]
+        rows = (security_rows or rows)[:100]
+        event = batch(rows)
+        before = routing_versions(db, event["numbers"])
     items, failed = nightly.route_items(event["numbers"])
     try:
         security = nightly.urgent({r["event"] for r in rows})
@@ -692,6 +693,11 @@ def route_pending(config):
         security = True  # Unknown severity needs private reconciliation.
     with locked() as db:
         if enabled(config):
+            # A concurrent sync may have newer labels or CI than our unlocked request.
+            for n, version in routing_versions(db, items).items():
+                if version != before[n]:
+                    del items[n]
+                    failed.add(n)
             fast = nightly.enqueue(db, rows, items, security, time.time(), failed)
             note_arrivals(db, [row for row in rows if fast.intersection(row["numbers"])])
 

@@ -41,8 +41,6 @@ PRIORITY = core.PRIORITY
 PATROL_TTL = 7200
 TASK_TTL = 14400
 CAPACITY = {"static": 2, "work": 1, "ui": 1}
-DEFAULT_WAKE_AFTER = 1800
-
 
 
 def open_items(db, kind=None, *, include_protected=False):
@@ -350,20 +348,11 @@ def patrol(db, req):
     now = time.time()
     local = datetime.fromtimestamp(now, maintenance_time.SHANGHAI)
     opening, _ = maintenance_time.window(local)
-    wake = now + DEFAULT_WAKE_AFTER
-    if local < opening:
-        wake = min(wake, opening.timestamp())
     if mode() == "normal" and not core.ui_busy(db) and any(core.verification_candidates(db)):
         idle = kv_get(db, "uiIdle") or now
         kv_put(db, "uiIdle", max(idle, opening.timestamp()))
-        wake = min(wake, now + (60 if current.get("uiReserved") else 300))
     else:
         kv_put(db, "uiIdle", None)
-    if current.get("staticReserved") or kv_get(db, "staticRefill"):
-        kv_put(db, "staticRefill", bool(dispatch_plan(task_report(db))["static"]))
-    if kv_get(db, "staticRefill"):
-        wake = min(wake, now + 300)
-    kv_put(db, "wakeAfter", wake)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), prInvitations=pending,
                 assignments=assignments, closedPRLabels=retired,
@@ -532,7 +521,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if progress == "check_handoff" and short.get("stage") != "merge":
             return "check_handoff", "maintainer"
         if progress == "verify_sync":
-            ci = branch_sync.ci(pr)
+            ci = core.ci_state(pr)
             if ci != "SUCCESS":
                 return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
             return "verify_sync", "bot"
@@ -562,8 +551,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
         return "await_author", "author"
     if pr.get("reviewDecision") == "CHANGES_REQUESTED" or any(not t["isResolved"] for t in pr["reviewThreads"]):
         return "verify_threads", "bot"
-    commits = pr.get("commits", {}).get("nodes", [])
-    ci = (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") if commits else None
+    ci = core.ci_state(pr)
     if ci != "SUCCESS":
         return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
     if short:
@@ -1315,10 +1303,6 @@ def release(db, number, record, *, published=None):
     kv_put(db, "heavy", [n for n in active_tasks(db) if n != number])
     if record["step"] in ("finish", "cancel-reservation"):
         workspaces.release(db, record, published)
-    if record.get("lane") in ("ui", "static"):
-        kv_put(db, "wakeAfter", 0)
-    if record.get("lane") == "static":
-        kv_put(db, "staticRefill", True)
     if record["step"] == "finish":
         kv_put(db, f"delivery:{number}:{uuid4().hex}",
                dict(record, number=number))
@@ -1551,9 +1535,6 @@ def task(db, req, number):
         if local:
             old["localConflict"] = local
         old["mechanicalOnly"] = bool(mechanical)
-        patrol_record = kv_get(db, "patrol")
-        if lane == "static" and patrol_record:
-            kv_put(db, "patrol", dict(patrol_record, staticReserved=True))
         if pending and lane != "static" and not directed and not repair and (
                 core.verification_needs_decision(item, core.latest_decision(db, number)) or not core.retry_due(pending)):
             # Do not let a background reservation consume a UI slot or clear the retry.
@@ -1564,8 +1545,6 @@ def task(db, req, number):
                                      else "Awaiting maintainer decision")
         elif lane == "ui":
             kv_put(db, "uiIdle", None)
-            if patrol_record:
-                kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         workspaces.resume(db, old)
         kv_put(db, "heavy", active + [number])
     elif number not in active:

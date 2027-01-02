@@ -26,8 +26,7 @@ def repair_sync(db, item, base, action):
             or core.classification(item)[0] != {"in progress"}
             or core.kv_get(db, f"waiting:{n}", {}).get("signal") != core.pr_signal(item)):
         return False
-    commits = item.get("commits", {}).get("nodes", [])
-    ci = commits and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state")
+    ci = core.ci_state(item)
     return action in ("check_ci", "verify_threads") and ci in ("FAILURE", "ERROR", "SUCCESS")
 
 

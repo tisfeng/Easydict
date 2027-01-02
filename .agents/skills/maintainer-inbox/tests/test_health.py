@@ -83,10 +83,10 @@ class HealthTests(unittest.TestCase):
         with closing(sqlite3.connect(":memory:")) as db:
             inbox.init_db(db)
             now = 10000
-            inbox.kv_put(db, "wakeAfter", now + 1800)
+            inbox.kv_put(db, "dispatchStatus", dict(state="sending", at=now))
             self.assertTrue(deploy.busy(db, now + 60))
-            self.assertFalse(deploy.busy(db, now + 70))
-            inbox.kv_put(db, "wakeAfter", now + 600)
+            self.assertFalse(deploy.busy(db, now + 90))
+            inbox.kv_put(db, "dispatchStatus", dict(state="submitted", at=now))
             self.assertFalse(deploy.busy(db, now))
             inbox.kv_put(db, "webhook", dict(completed=True))
             self.assertTrue(deploy.busy(db, now))
