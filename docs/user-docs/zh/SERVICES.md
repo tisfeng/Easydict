@@ -42,7 +42,7 @@ macOS 版本、网络环境、账号权限和上游接口状态。
 | --- | --- | --- |
 | 内置 AI | 项目内置 | 默认启用，可直接查询。 |
 | OpenAI、DeepSeek、Groq、智谱 AI、MiniMax、腾讯 TokenHub、Gemini、Claude、百度千帆 | 用户密钥 | 填写对应平台的 API Key，选择账号可用的模型。百度千帆使用 Chat V2 API。 |
-| 自定义 OpenAI | 用户密钥 | 填写兼容 OpenAI 的接口地址和密钥，可添加多个配置。 |
+| 自定义 OpenAI | 用户密钥 | 填写接口地址和密钥，选择 Chat Completions 或 Responses 用于翻译和图片识别，可添加多个配置。 |
 | Ollama | 无需密钥 | 连接本机运行的 Ollama，或填写其他服务器地址。 |
 
 ### 用本机 Ollama 单独润色

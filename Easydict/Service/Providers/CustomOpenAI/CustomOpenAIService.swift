@@ -26,6 +26,8 @@ class CustomOpenAIService: BaseOpenAIService {
 
     // MARK: Internal
 
+    override var supportsAPITypePicker: Bool { true }
+
     override var supportsStreamingToggle: Bool { true }
 
     override func serviceTypeWithUniqueIdentifier() -> String {

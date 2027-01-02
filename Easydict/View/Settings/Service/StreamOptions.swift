@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 import SwiftUI
 
 // MARK: - TranslationOptions
@@ -76,6 +77,52 @@ struct StreamOptions: View {
             } label: {
                 Text("service.configuration.service_identifier.title")
             }
+        }
+    }
+}
+
+// MARK: - OpenAIAPITypePicker
+
+/// Chooses the custom OpenAI wire format and rewrites a recognized endpoint suffix to match.
+struct OpenAIAPITypePicker: View {
+    // MARK: Lifecycle
+
+    init(service: CustomOpenAIService) {
+        _apiType = .init(service.apiTypeKey)
+        _endpoint = .init(service.endpointKey)
+    }
+
+    // MARK: Internal
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("service.configuration.custom_openai.api_type.title", selection: $apiType) {
+                ForEach(OpenAIAPIType.allCases, id: \.self) { apiType in
+                    Text(apiType.title)
+                }
+            }
+            .onChange(of: apiType) { _, newValue in
+                adaptEndpoint(to: newValue)
+            }
+
+            Text("service.configuration.custom_openai.api_type.footnote")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: Private
+
+    @Default private var apiType: OpenAIAPIType
+    @Default private var endpoint: String
+
+    private func adaptEndpoint(to apiType: OpenAIAPIType) {
+        guard let url = URL(string: endpoint.trim()), url.isValid else {
+            return
+        }
+        let adaptedURL = OpenAIEndpointAdapter().requestURL(endpoint: url, apiType: apiType).absoluteString
+        if adaptedURL != endpoint {
+            endpoint = adaptedURL
         }
     }
 }

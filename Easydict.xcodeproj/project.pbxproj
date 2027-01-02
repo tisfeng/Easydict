@@ -296,6 +296,9 @@
 		0A2BA9602B49A989002872A4 /* Binding+DidSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2BA95F2B49A989002872A4 /* Binding+DidSet.swift */; };
 		0A2BA9642B4A3CCD002872A4 /* Notification+Name.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2BA9632B4A3CCD002872A4 /* Notification+Name.swift */; };
 		0A8685C82B552A590022534F /* DisabledAppSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8685C72B552A590022534F /* DisabledAppSettingsSheet.swift */; };
+		A20913061125000000000001 /* OpenAIAPIType.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20913061125000000000002 /* OpenAIAPIType.swift */; };
+		A20913061125000000000003 /* ResponsesAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20913061125000000000004 /* ResponsesAPI.swift */; };
+		A20913061126000000000007 /* ResponsesStreamParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20913061126000000000008 /* ResponsesStreamParsing.swift */; };
 		0A9AFBAB2B7F8D7E0064C9A8 /* CustomOpenAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9AFBAA2B7F8D7E0064C9A8 /* CustomOpenAIService.swift */; };
 		0AC11B222B4D16A500F07198 /* WindowAccessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AC11B212B4D16A500F07198 /* WindowAccessor.swift */; };
 		0AC8A83D2B6685EE006DA5CC /* SecureTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */; };
@@ -443,6 +446,7 @@
 		A1D1807E2F8D100100B1C0D3 /* AppContextProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807D2F8D100100B1C0D3 /* AppContextProviderTests.swift */; };
 		A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14921B68C1D645268F93668E /* AnalyticsService.swift */; };
 		A20908010000000000000001 /* OpenAIStreamTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20908010000000000000002 /* OpenAIStreamTransport.swift */; };
+		A20913061125000000000005 /* ResponsesAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20913061125000000000006 /* ResponsesAPITests.swift */; };
 		A20908020000000000000004 /* OpenAIStreamTaskControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20908020000000000000014 /* OpenAIStreamTaskControlTests.swift */; };
 		A3963A91D1E14EA7A29881E1 /* GitHubCopilotServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2BDD519F8FC435085E73F8F /* GitHubCopilotServiceTests.swift */; };
 		A5D1E5B60000000000000001 /* DeepLServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5D1E5B50000000000000001 /* DeepLServiceTests.swift */; };
@@ -923,6 +927,9 @@
 		0A2BA95F2B49A989002872A4 /* Binding+DidSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Binding+DidSet.swift"; sourceTree = "<group>"; };
 		0A2BA9632B4A3CCD002872A4 /* Notification+Name.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Notification+Name.swift"; sourceTree = "<group>"; };
 		0A8685C72B552A590022534F /* DisabledAppSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisabledAppSettingsSheet.swift; sourceTree = "<group>"; };
+		A20913061125000000000002 /* OpenAIAPIType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIAPIType.swift; sourceTree = "<group>"; };
+		A20913061125000000000004 /* ResponsesAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponsesAPI.swift; sourceTree = "<group>"; };
+		A20913061126000000000008 /* ResponsesStreamParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponsesStreamParsing.swift; sourceTree = "<group>"; };
 		0A9AFBAA2B7F8D7E0064C9A8 /* CustomOpenAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIService.swift; sourceTree = "<group>"; };
 		0AC11B212B4D16A500F07198 /* WindowAccessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAccessor.swift; sourceTree = "<group>"; };
 		0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureTextField.swift; sourceTree = "<group>"; };
@@ -1074,6 +1081,7 @@
 		A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThrottleGateTests.swift; sourceTree = "<group>"; };
 		A1D1807D2F8D100100B1C0D3 /* AppContextProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContextProviderTests.swift; sourceTree = "<group>"; };
 		A20908010000000000000002 /* OpenAIStreamTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIStreamTransport.swift; sourceTree = "<group>"; };
+		A20913061125000000000006 /* ResponsesAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponsesAPITests.swift; sourceTree = "<group>"; };
 		A20908020000000000000014 /* OpenAIStreamTaskControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIStreamTaskControlTests.swift; sourceTree = "<group>"; };
 		A2B5BF9A0B3BB72E80680A96 /* QuerySelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuerySelection.swift; sourceTree = "<group>"; };
 		A51C0773B7BC4CCAA5B56D03 /* StreamService+SentencePrompt.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "StreamService+SentencePrompt.swift"; sourceTree = "<group>"; };
@@ -1972,6 +1980,9 @@
 		0A9AFBA92B7F8D6A0064C9A8 /* CustomOpenAI */ = {
 			isa = PBXGroup;
 			children = (
+				A20913061125000000000002 /* OpenAIAPIType.swift */,
+				A20913061125000000000004 /* ResponsesAPI.swift */,
+				A20913061126000000000008 /* ResponsesStreamParsing.swift */,
 				0A9AFBAA2B7F8D7E0064C9A8 /* CustomOpenAIService.swift */,
 			);
 			path = CustomOpenAI;
@@ -2678,6 +2689,7 @@
 		A20908020000000000000021 /* OpenAI */ = {
 			isa = PBXGroup;
 			children = (
+				A20913061125000000000006 /* ResponsesAPITests.swift */,
 				A20908020000000000000014 /* OpenAIStreamTaskControlTests.swift */,
 			);
 			path = OpenAI;
@@ -3508,6 +3520,7 @@
 				D1E2F3A4B5C6000000000001 /* ServiceTabAdditionTests.swift in Sources */,
 				98F85C81781F49A89CCE492F /* HTTPTranslationAccessTests.swift in Sources */,
 				6D5C53FE191945D29C3ABA81 /* SSEEventParserTests.swift in Sources */,
+				A20913061125000000000005 /* ResponsesAPITests.swift in Sources */,
 				A20908020000000000000004 /* OpenAIStreamTaskControlTests.swift in Sources */,
 				E4DB533B0AB343F2973A7D63 /* QueryModelCancellationTests.swift in Sources */,
 				0312584F2E1802650072320C /* AppleLanguageDetectorTests.swift in Sources */,
@@ -3939,6 +3952,9 @@
 				278322622B0FB8EF0026644C /* CaiyunTranslateType.swift in Sources */,
 				0327A5A62CCA7ACF002BA81B /* AppConfiguration+Query.swift in Sources */,
 				035179182EF301C20054C985 /* AppTriggerConfig.swift in Sources */,
+				A20913061125000000000001 /* OpenAIAPIType.swift in Sources */,
+				A20913061125000000000003 /* ResponsesAPI.swift in Sources */,
+				A20913061126000000000007 /* ResponsesStreamParsing.swift in Sources */,
 				0A9AFBAB2B7F8D7E0064C9A8 /* CustomOpenAIService.swift in Sources */,
 				A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */,
 				A77009162026000000000001 /* CrashReportArchiver.swift in Sources */,

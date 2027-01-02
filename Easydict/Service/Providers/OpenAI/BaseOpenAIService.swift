@@ -23,6 +23,7 @@ public class BaseOpenAIService: StreamService {
 
     open override func cancelStream() {
         streamTaskControl.cancel()
+        responsesNonStreamingControl.cancel()
         nonStreamingTask?.cancel()
         nonStreamingTask = nil
     }
@@ -34,6 +35,14 @@ public class BaseOpenAIService: StreamService {
     // MARK: Internal
 
     typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam
+
+    override var ocrTranslationConfiguration: [String] {
+        var configuration = super.ocrTranslationConfiguration
+        if supportsAPITypePicker {
+            configuration.append(apiType.rawValue)
+        }
+        return configuration
+    }
 
     /// Whether the current request should use streaming transport.
     ///
@@ -60,6 +69,32 @@ public class BaseOpenAIService: StreamService {
         }
     }
 
+    /// Reference to the in-flight non-streaming Chat Completions task so `cancelStream()` can cancel it.
+    @nonobjc var nonStreamingTask: Task<(), Never>?
+
+    @nonobjc let streamTaskControl = OpenAIStreamTaskControl()
+
+    /// Identifier-aware slot for a non-streaming Responses request.
+    /// A replacement query cancels the previous task, and a stale finish cannot clear the newer one.
+    @nonobjc let responsesNonStreamingControl = OpenAIStreamTaskControl()
+
+    /// Custom OpenAI exposes the Chat Completions / Responses picker.
+    /// Built-in OpenAI-compatible services stay on Chat Completions.
+    @nonobjc var supportsAPITypePicker: Bool { false }
+
+    @nonobjc var apiTypeKey: Defaults.Key<OpenAIAPIType> {
+        serviceDefaultsKey(.apiType, defaultValue: .chat)
+    }
+
+    @nonobjc var apiType: OpenAIAPIType {
+        get { Defaults[apiTypeKey] }
+        set { Defaults[apiTypeKey] = newValue }
+    }
+
+    @nonobjc var usesResponsesAPI: Bool {
+        supportsAPITypePicker && apiType == .responses
+    }
+
     override func contentStreamTranslate(
         _ text: String,
         from: TranslationLanguage,
@@ -74,6 +109,10 @@ public class BaseOpenAIService: StreamService {
             queryType: queryType,
             enableSystemPrompt: true
         )
+
+        if usesResponsesAPI {
+            return responsesContentStream(messages: chatMessageDicts(chatQueryParam))
+        }
 
         let chatHistory = serviceChatMessageModels(chatQueryParam)
         guard let chatHistory = chatHistory as? [OpenAIChatMessage] else {
@@ -163,7 +202,10 @@ public class BaseOpenAIService: StreamService {
     }
 
     override func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
-        let url = try validateChatStreamRequest()
+        let url = try resolvedRequestURL(from: validateChatStreamRequest())
+        if usesResponsesAPI {
+            return try await responsesImageText(imageURL, prompt: prompt, url: url, stream: false) { _ in }
+        }
         return try await requestChatText(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
     }
 
@@ -172,7 +214,10 @@ public class BaseOpenAIService: StreamService {
     ) async throws
         -> String {
         guard usesStreamingTransport else { return try await recognizeImage(imageURL, prompt: prompt) }
-        let url = try validateChatStreamRequest()
+        let url = try resolvedRequestURL(from: validateChatStreamRequest())
+        if usesResponsesAPI {
+            return try await responsesImageText(imageURL, prompt: prompt, url: url, stream: true, onDelta: onDelta)
+        }
         let transport = OpenAIStreamTransport()
         let request = try transport.makeRequest(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
         return try await transport.stream(request: request) { result in
@@ -249,6 +294,23 @@ public class BaseOpenAIService: StreamService {
         return content
     }
 
+    /// Chat Completions keeps an unrecognized endpoint unchanged.
+    /// A stored `/responses` URL is swapped back when the custom service is set to Chat Completions.
+    @nonobjc
+    func resolvedRequestURL(from url: URL) -> URL {
+        guard supportsAPITypePicker else {
+            return url
+        }
+        return OpenAIEndpointAdapter().requestURL(endpoint: url, apiType: apiType)
+    }
+
+    @nonobjc
+    func failedContentStream(error: Error) -> AsyncThrowingStream<String, any Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(throwing: error)
+        }
+    }
+
     // MARK: Private
 
     /// Snapshot of first-pass validation context to avoid in-place mutation from `resetServiceResult()`.
@@ -280,11 +342,6 @@ public class BaseOpenAIService: StreamService {
     /// Temporary override for streaming during validate retry. `nil` means use the persisted value.
     private var streamingOverride: Bool?
 
-    /// Reference to the in-flight non-streaming task so `cancelStream()` can cancel it.
-    private var nonStreamingTask: Task<(), Never>?
-
-    private let streamTaskControl = OpenAIStreamTaskControl()
-
     private func imageQuery(_ imageURL: String, prompt: String) -> ChatQuery {
         let message: OpenAIChatMessage = .user(.init(content: .contentParts([
             .text(.init(text: prompt)),
@@ -299,21 +356,16 @@ public class BaseOpenAIService: StreamService {
         -> AsyncThrowingStream<String, any Error> {
         do {
             let endpoint = try validateChatStreamRequest()
+            let requestURL = resolvedRequestURL(from: endpoint)
             result.isStreamFinished = false
 
             let query = makeChatQuery(messages: messages)
             if usesStreamingTransport {
-                return contentStream(for: query, endpoint: endpoint)
+                return contentStream(for: query, endpoint: requestURL)
             }
-            return nonStreamingTranslate(query: query, url: endpoint)
+            return nonStreamingTranslate(query: query, url: requestURL)
         } catch {
             return failedContentStream(error: error)
-        }
-    }
-
-    private func failedContentStream(error: Error) -> AsyncThrowingStream<String, any Error> {
-        AsyncThrowingStream { continuation in
-            continuation.finish(throwing: error)
         }
     }
 
@@ -326,6 +378,7 @@ public class BaseOpenAIService: StreamService {
 
         return AsyncThrowingStream { continuation in
             let identifier = UUID()
+            responsesNonStreamingControl.cancel()
             taskControl.begin(identifier: identifier)
 
             let task = Task {
@@ -394,6 +447,7 @@ public class BaseOpenAIService: StreamService {
                 return
             }
 
+            responsesNonStreamingControl.cancel()
             let task = Task {
                 defer { self.nonStreamingTask = nil }
 
@@ -461,14 +515,15 @@ public class BaseOpenAIService: StreamService {
             throw QueryError(type: .parameter, message: "Endpoint is invalid")
         }
 
-        var parts = components.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        var parts = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
         let lowercasedParts = parts.map { $0.lowercased() }
 
         if parts.isEmpty {
             parts = ["v1"]
         } else if Array(lowercasedParts.suffix(2)) == ["chat", "completions"] {
             parts.removeLast(2)
-        } else if lowercasedParts.last == "completions" {
+        } else if lowercasedParts.last == "completions" || lowercasedParts.last == "responses" {
             parts.removeLast()
         } else if lowercasedParts.last == "models" {
             parts.removeLast()
@@ -476,7 +531,7 @@ public class BaseOpenAIService: StreamService {
 
         parts.append("models")
         components.fragment = nil
-        components.path = "/" + parts.joined(separator: "/")
+        components.percentEncodedPath = "/" + parts.joined(separator: "/")
 
         guard let url = components.url, url.isValid else {
             throw QueryError(type: .parameter, message: "Endpoint is invalid")

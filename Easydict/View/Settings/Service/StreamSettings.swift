@@ -51,6 +51,10 @@ struct StreamSettings: View {
                 )
             }
 
+            if let custom = service as? CustomOpenAIService {
+                OpenAIAPITypePicker(service: custom)
+            }
+
             if !(service is AIToolService) {
                 ModelSettings(service: service, hasEndpoint: hasEndpoint)
             }

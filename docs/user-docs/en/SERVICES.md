@@ -45,7 +45,7 @@ Create custom instances in a window list. Grant access separately to `CustomOpen
 | --- | --- | --- |
 | Built-in AI | Built in | Enabled by default and ready to use. |
 | OpenAI, DeepSeek, Groq, Zhipu AI, MiniMax, Tencent TokenHub, Gemini, Claude, Baidu Qianfan | User key | Enter the provider’s API key and choose a model available to your account. Qianfan uses the Chat V2 API. |
-| Custom OpenAI | User key | Enter an OpenAI-compatible endpoint and key. You can add multiple configurations. |
+| Custom OpenAI | User key | Enter an endpoint and key, then select Chat Completions or Responses for translation and image recognition. You can add multiple configurations. |
 | Ollama | No key | Run Ollama on this Mac or enter a server URL. |
 
 ### Proofread with a local Ollama model
