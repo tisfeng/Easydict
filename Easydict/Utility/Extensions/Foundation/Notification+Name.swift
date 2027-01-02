@@ -23,6 +23,12 @@ extension Notification.Name {
     static let maxWindowHeightSettingsChanged = Notification.Name("maxWindowHeightSettingsChanged")
 
     static let vocabularyNotebookWriteFailed = Notification.Name("vocabularyNotebookWriteFailed")
+
+    static let pluginsDidChange = Notification.Name("pluginsDidChange")
+    static let openPluginPackage = Notification.Name("openPluginPackage")
+    static let pluginShowToast = Notification.Name("pluginShowToast")
+    static let pluginShowText = Notification.Name("pluginShowText")
+    static let pluginTriggerQuery = Notification.Name("pluginTriggerQuery")
 }
 
 // MARK: - UserInfoKey
@@ -33,6 +39,14 @@ enum UserInfoKey {
     static let autoQuery = "autoQuery"
 
     static let vocabularyNotebookDirectory = "vocabularyNotebookDirectory"
+    static let pluginPackageURL = "pluginPackageURL"
+    static let pluginID = "pluginID"
+    static let pluginToastMessage = "pluginToastMessage"
+    static let pluginTextTitle = "pluginTextTitle"
+    static let pluginTextContent = "pluginTextContent"
+    static let pluginQueryText = "pluginQueryText"
+    static let pluginQueryFrom = "pluginQueryFrom"
+    static let pluginQueryTo = "pluginQueryTo"
 }
 
 extension NotificationCenter {

@@ -124,6 +124,7 @@ custom_rules:
 included:
   - Easydict
   - EasydictCLI
+  - PluginRunner
   - EasydictTests
   - BuildTools/Package.swift
   - BuildTools/Empty.swift

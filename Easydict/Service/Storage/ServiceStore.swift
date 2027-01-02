@@ -13,8 +13,12 @@ import Foundation
 final class ServiceStore {
     // MARK: Lifecycle
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(
+        userDefaults: UserDefaults = .standard,
+        serviceFactory: QueryServiceFactory = .shared
+    ) {
         self.userDefaults = userDefaults
+        self.serviceFactory = serviceFactory
         setup()
     }
 
@@ -67,14 +71,14 @@ final class ServiceStore {
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
         let savedServiceTypeIds = serviceIDsAcrossWindows()
-        let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
+        let allServiceTypeIds = serviceFactory.allServiceTypeIDs + savedServiceTypeIds
         var seenTypeIds = Set<String>()
         let uniqueTypeIds = allServiceTypeIds.filter {
             seenTypeIds.insert($0).inserted
         }
 
         return uniqueTypeIds.filter { typeId in
-            guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: typeId) else {
+            guard let metadata = serviceFactory.metadata(withTypeId: typeId) else {
                 return false
             }
             if metadata.allowsMultipleInstances, metadata.uuid.isEmpty {
@@ -91,7 +95,7 @@ final class ServiceStore {
     @MainActor
     @discardableResult
     func addServiceType(_ serviceTypeId: String, windowType: QueryWindowType) -> Bool {
-        guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId) else { return false }
+        guard let metadata = serviceFactory.metadata(withTypeId: serviceTypeId) else { return false }
 
         var serviceTypeIds = allServiceTypes(windowType)
         guard !containsServiceType(serviceTypeId, in: serviceTypeIds, metadata: metadata) else {
@@ -108,7 +112,7 @@ final class ServiceStore {
         var result: [QueryService] = []
 
         for typeId in typeIds {
-            guard let service = QueryServiceFactory.shared.service(withTypeId: typeId) else {
+            guard let service = serviceFactory.service(withTypeId: typeId) else {
                 continue
             }
             updateServiceInfo(service, windowType: windowType)
@@ -147,15 +151,55 @@ final class ServiceStore {
         setServiceInfo(info, windowType: windowType)
     }
 
+    /// Returns whether `serviceType` is enabled in at least one query window's service list.
+    func isServiceEnabledInAnyWindow(_ serviceType: ServiceType) -> Bool {
+        let windows: [QueryWindowType] = [.mini, .fixed, .main]
+        for windowType in windows {
+            let matchingIDs = allServiceTypes(windowType).filter {
+                ServiceIdentifier($0).serviceType == serviceType
+            }
+            for typeId in matchingIDs {
+                let identifier = ServiceIdentifier(typeId)
+                let info = serviceInfo(
+                    withType: identifier.serviceType,
+                    serviceId: identifier.uuid,
+                    windowType: windowType
+                )
+                if info?.enabled == true {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// Mirrors `enabled` across every query window where `serviceType` is currently listed.
+    func setServiceEnabledAcrossWindows(_ enabled: Bool, serviceType: ServiceType) {
+        let windows: [QueryWindowType] = [.mini, .fixed, .main]
+        for windowType in windows {
+            let matchingIDs = allServiceTypes(windowType).filter {
+                ServiceIdentifier($0).serviceType == serviceType
+            }
+            for typeId in matchingIDs {
+                setServiceEnabled(enabled, serviceTypeId: typeId, windowType: windowType)
+            }
+        }
+    }
+
     /// Returns a service instance with persisted flags applied.
     /// - Parameters:
     ///   - serviceTypeId: Service type identifier, possibly containing a UUID suffix.
     ///   - windowType: Target window type.
     /// - Returns: Configured service instance, or `nil` for unrecognized types.
     func service(_ serviceTypeId: String, windowType: QueryWindowType) -> QueryService? {
-        guard let service = QueryServiceFactory.shared.service(withTypeId: serviceTypeId) else {
-            assertionFailure("Unsupported service type: \(serviceTypeId)")
-            logError("Unsupported service type: \(serviceTypeId)")
+        guard let service = serviceFactory.service(withTypeId: serviceTypeId) else {
+            // Missing or uninstalled plugins are expected when restoring saved window layouts.
+            if ServiceIdentifier(serviceTypeId).serviceType.isPlugin {
+                logInfo("Plugin service is currently unavailable: \(serviceTypeId)")
+            } else {
+                assertionFailure("Unsupported service type: \(serviceTypeId)")
+                logError("Unsupported service type: \(serviceTypeId)")
+            }
             return nil
         }
         updateServiceInfo(service, windowType: windowType)
@@ -241,6 +285,7 @@ final class ServiceStore {
     // MARK: Private
 
     private let userDefaults: UserDefaults
+    private let serviceFactory: QueryServiceFactory
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -317,7 +362,7 @@ final class ServiceStore {
     }
 
     private func defaultEnabledOnAddition(for metadata: QueryServiceMetadata) -> Bool {
-        metadata.apiKeyRequirement != .agentCLI
+        metadata.apiKeyRequirement != .agentCLI && !metadata.serviceType.isPlugin
     }
 
     private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: QueryWindowType) {

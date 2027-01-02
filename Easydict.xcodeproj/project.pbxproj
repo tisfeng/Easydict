@@ -597,8 +597,50 @@
 		FC9F1EC728AC9FA12463A913 /* WordTagStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5909CF21485043469298EAA /* WordTagStrip.swift */; };
 		FD109371C7E6761A789A2384 /* QueryInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA24D44C8DBFB181FA07FC4 /* QueryInputView.swift */; };
 		FD4F6D43C70B476BB5E7DFC9 /* ServiceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10E1302D9D1404183971038 /* ServiceDetailView.swift */; };
+		F1A2B3C4D5E6F708192A3B11 /* PluginFilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B01 /* PluginFilePicker.swift */; };
+		F1A2B3C4D5E6F708192A3B12 /* PluginOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B02 /* PluginOptionsView.swift */; };
+		F1A2B3C4D5E6F708192A3B13 /* PluginInstallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B03 /* PluginInstallView.swift */; };
+		F1A2B3C4D5E6F708192A3B14 /* PluginManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B04 /* PluginManagerView.swift */; };
+		F1A2B3C4D5E6F708192A3B15 /* PluginHostUIBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B05 /* PluginHostUIBridge.swift */; };
+		F1A2B3C4D5E6F708192A3B16 /* PluginMarketplaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B06 /* PluginMarketplaceView.swift */; };
 		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
 		FE8F56FE85E2CE509390E786 /* AnkiPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5143F858367B118AC1229F4B /* AnkiPreview.swift */; };
+		E50100002026122800000011 /* PluginXPCProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000001 /* PluginXPCProtocol.swift */; };
+		E50100002026122800000012 /* PluginWireModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000002 /* PluginWireModels.swift */; };
+		E50100002026122800000013 /* PluginNetworkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000003 /* PluginNetworkPolicy.swift */; };
+		E50100002026122800000014 /* PluginCryptoHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000004 /* PluginCryptoHelper.swift */; };
+		E50100002026122800000015 /* PluginHTTPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000005 /* PluginHTTPClient.swift */; };
+		E50100002026122800000016 /* PluginRuntimeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000006 /* PluginRuntimeManager.swift */; };
+		E50100002026122800000017 /* PluginQueryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000007 /* PluginQueryService.swift */; };
+		E50100002026122800000021 /* PluginXPCProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000001 /* PluginXPCProtocol.swift */; };
+		E50100002026122800000022 /* PluginWireModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000002 /* PluginWireModels.swift */; };
+		E50100002026122800000023 /* PluginRunnerMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000008 /* PluginRunnerMain.swift */; };
+		E50100002026122800000024 /* PluginWebAPIBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100002026122800000009 /* PluginWebAPIBootstrap.swift */; };
+		E50100002026122800000025 /* PluginJSRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5010000202612280000000A /* PluginJSRuntime.swift */; };
+		E50100002026122800000026 /* PluginRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5010000202612280000000D /* PluginRuntimeTests.swift */; };
+		E50200002026122800000011 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000001 /* PluginManifest.swift */; };
+		E5020000202612280000001D /* PluginManifestValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5020000202612280000000D /* PluginManifestValidator.swift */; };
+		E50200002026122800000012 /* PluginInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000002 /* PluginInstaller.swift */; };
+		E50200002026122800000013 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000003 /* PluginRegistry.swift */; };
+		E50200002026122800000014 /* PluginOptionsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000004 /* PluginOptionsStore.swift */; };
+		E50200002026122800000015 /* PluginSecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000005 /* PluginSecretStore.swift */; };
+		E50200002026122800000016 /* PluginLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000006 /* PluginLogger.swift */; };
+		E50200002026122800000017 /* PluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000007 /* PluginManager.swift */; };
+		E50200002026122900000011 /* PluginMarketplaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122900000001 /* PluginMarketplaceModels.swift */; };
+		E50200002026122900000012 /* PluginMarketplaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122900000002 /* PluginMarketplaceService.swift */; };
+		E50200002026122800000018 /* PluginResultMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000008 /* PluginResultMapper.swift */; };
+		E50200002026122800000019 /* ServiceIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122800000009 /* ServiceIcon.swift */; };
+		E5020000202612280000001A /* PluginManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5020000202612280000000A /* PluginManifestTests.swift */; };
+		E5020000202612280000001B /* PluginInstallerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5020000202612280000000B /* PluginInstallerTests.swift */; };
+		E50200002026122900000013 /* PluginMarketplaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50200002026122900000003 /* PluginMarketplaceTests.swift */; };
+		E5020000202612280000001C /* PluginCoreIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5020000202612280000000C /* PluginCoreIntegrationTests.swift */; };
+		E50300002026122800000011 /* PluginStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000001 /* PluginStorage.swift */; };
+		E50300002026122800000012 /* PluginHostCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000002 /* PluginHostCapabilities.swift */; };
+		E50300002026122800000013 /* PluginActionDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000003 /* PluginActionDispatcher.swift */; };
+		E50300002026122800000015 /* PluginPhase23CoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000005 /* PluginPhase23CoreTests.swift */; };
+		E50300002026122800000017 /* PluginHostNamespaceBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000007 /* PluginHostNamespaceBootstrap.swift */; };
+		E50300002026122800000018 /* PluginPhase23CoreTests+Contracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50300002026122800000008 /* PluginPhase23CoreTests+Contracts.swift */; };
+		E50100002026122800000027 /* PluginRunner.xpc in Copy XPC Services */ = {isa = PBXBuildFile; fileRef = E5010000202612280000000E /* PluginRunner.xpc */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -615,6 +657,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = C11026122200000000000040;
 			remoteInfo = EasydictCLI;
+		};
+		E50100002026122800000044 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C99EEB102385796700FEE666 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E50100002026122800000040;
+			remoteInfo = PluginRunner;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -637,6 +686,17 @@
 			dstSubfolderSpec = 1;
 			files = (
 			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E50100002026122800000043 /* Copy XPC Services */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/XPCServices;
+			dstSubfolderSpec = 1;
+			files = (
+				E50100002026122800000027 /* PluginRunner.xpc in Copy XPC Services */,
+			);
+			name = "Copy XPC Services";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -1111,6 +1171,12 @@
 		AC7A00AA00F64C0992C56066 /* GoogleService+Requests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoogleService+Requests.swift"; sourceTree = "<group>"; };
 		AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLIRunnerTests.swift; sourceTree = "<group>"; };
 		B10E1302D9D1404183971038 /* ServiceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDetailView.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B01 /* PluginFilePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginFilePicker.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B02 /* PluginOptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginOptionsView.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B03 /* PluginInstallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginInstallView.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B04 /* PluginManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManagerView.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B05 /* PluginHostUIBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginHostUIBridge.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B06 /* PluginMarketplaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginMarketplaceView.swift; sourceTree = "<group>"; };
 		B41F08A32B41017AE3036592 /* ResultContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultContentView.swift; sourceTree = "<group>"; };
 		B5909CF21485043469298EAA /* WordTagStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordTagStrip.swift; sourceTree = "<group>"; };
 		B61C38C15D594912A59C4A54 /* Defaults+ServiceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Defaults+ServiceKeys.swift"; sourceTree = "<group>"; };
@@ -1223,6 +1289,42 @@
 		ABC100000000000000000001 /* OfflineSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSpeech.swift; sourceTree = "<group>"; };
 		FDE7459A8E746C1CDC587BDF /* QueryWindowGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowGeometry.swift; sourceTree = "<group>"; };
 		FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathManager.swift; sourceTree = "<group>"; };
+		E50100002026122800000001 /* PluginXPCProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginXPCProtocol.swift; sourceTree = "<group>"; };
+		E50100002026122800000002 /* PluginWireModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginWireModels.swift; sourceTree = "<group>"; };
+		E50100002026122800000003 /* PluginNetworkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginNetworkPolicy.swift; sourceTree = "<group>"; };
+		E50100002026122800000004 /* PluginCryptoHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCryptoHelper.swift; sourceTree = "<group>"; };
+		E50100002026122800000005 /* PluginHTTPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginHTTPClient.swift; sourceTree = "<group>"; };
+		E50100002026122800000006 /* PluginRuntimeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRuntimeManager.swift; sourceTree = "<group>"; };
+		E50100002026122800000007 /* PluginQueryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginQueryService.swift; sourceTree = "<group>"; };
+		E50100002026122800000008 /* PluginRunnerMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRunnerMain.swift; sourceTree = "<group>"; };
+		E50100002026122800000009 /* PluginWebAPIBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginWebAPIBootstrap.swift; sourceTree = "<group>"; };
+		E5010000202612280000000A /* PluginJSRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginJSRuntime.swift; sourceTree = "<group>"; };
+		E5010000202612280000000B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E5010000202612280000000C /* PluginRunner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PluginRunner.entitlements; sourceTree = "<group>"; };
+		E5010000202612280000000D /* PluginRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRuntimeTests.swift; sourceTree = "<group>"; };
+		E50200002026122800000001 /* PluginManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManifest.swift; sourceTree = "<group>"; };
+		E5020000202612280000000D /* PluginManifestValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManifestValidator.swift; sourceTree = "<group>"; };
+		E50200002026122800000002 /* PluginInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginInstaller.swift; sourceTree = "<group>"; };
+		E50200002026122800000003 /* PluginRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRegistry.swift; sourceTree = "<group>"; };
+		E50200002026122800000004 /* PluginOptionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginOptionsStore.swift; sourceTree = "<group>"; };
+		E50200002026122800000005 /* PluginSecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSecretStore.swift; sourceTree = "<group>"; };
+		E50200002026122800000006 /* PluginLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginLogger.swift; sourceTree = "<group>"; };
+		E50200002026122800000007 /* PluginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManager.swift; sourceTree = "<group>"; };
+		E50200002026122900000001 /* PluginMarketplaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginMarketplaceModels.swift; sourceTree = "<group>"; };
+		E50200002026122900000002 /* PluginMarketplaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginMarketplaceService.swift; sourceTree = "<group>"; };
+		E50200002026122800000008 /* PluginResultMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginResultMapper.swift; sourceTree = "<group>"; };
+		E50200002026122800000009 /* ServiceIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceIcon.swift; sourceTree = "<group>"; };
+		E5020000202612280000000A /* PluginManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManifestTests.swift; sourceTree = "<group>"; };
+		E5020000202612280000000B /* PluginInstallerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginInstallerTests.swift; sourceTree = "<group>"; };
+		E50200002026122900000003 /* PluginMarketplaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginMarketplaceTests.swift; sourceTree = "<group>"; };
+		E5020000202612280000000C /* PluginCoreIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCoreIntegrationTests.swift; sourceTree = "<group>"; };
+		E50300002026122800000001 /* PluginStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginStorage.swift; sourceTree = "<group>"; };
+		E50300002026122800000002 /* PluginHostCapabilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginHostCapabilities.swift; sourceTree = "<group>"; };
+		E50300002026122800000003 /* PluginActionDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginActionDispatcher.swift; sourceTree = "<group>"; };
+		E50300002026122800000005 /* PluginPhase23CoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginPhase23CoreTests.swift; sourceTree = "<group>"; };
+		E50300002026122800000007 /* PluginHostNamespaceBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginHostNamespaceBootstrap.swift; sourceTree = "<group>"; };
+		E50300002026122800000008 /* PluginPhase23CoreTests+Contracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PluginPhase23CoreTests+Contracts.swift"; sourceTree = "<group>"; };
+		E5010000202612280000000E /* PluginRunner.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = PluginRunner.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1266,6 +1368,13 @@
 				03E534BC2CE0D38C00B37264 /* AcknowList in Frameworks */,
 				860409132DDD5F090095781D /* FirebaseAnalytics in Frameworks */,
 				5C5B3D6F80CB486E9D615E07 /* Sentry in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E50100002026122800000042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2211,8 +2320,22 @@
 				35A57A81A929B2B2BB0884B8 /* Service */,
 				E2178D39875AADD0089127CF /* Sheets */,
 				BA12DB9E69C0461386732B82 /* Components */,
+				F1A2B3C4D5E6F708192A3B00 /* Plugin */,
 			);
 			path = Settings;
+			sourceTree = "<group>";
+		};
+		F1A2B3C4D5E6F708192A3B00 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				F1A2B3C4D5E6F708192A3B01 /* PluginFilePicker.swift */,
+				F1A2B3C4D5E6F708192A3B02 /* PluginOptionsView.swift */,
+				F1A2B3C4D5E6F708192A3B03 /* PluginInstallView.swift */,
+				F1A2B3C4D5E6F708192A3B04 /* PluginManagerView.swift */,
+				F1A2B3C4D5E6F708192A3B05 /* PluginHostUIBridge.swift */,
+				F1A2B3C4D5E6F708192A3B06 /* PluginMarketplaceView.swift */,
+			);
+			path = Plugin;
 			sourceTree = "<group>";
 		};
 		3EE8C5CEEEC74DED8A00732B /* Selection */ = {
@@ -2623,6 +2746,7 @@
 				02DEDC042026043000000001 /* Markdown */,
 				032AAA502C456D96007996A1 /* HTTPServer */,
 				5F65B3B7F53B40B797D81C2F /* AppUpdate */,
+				E50100002026122800000032 /* Plugin */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -2853,6 +2977,7 @@
 				33E65AC70B68259490841650 /* AnkiConnect */,
 				02DEDC0420260430000000C1 /* Markdown */,
 				02DEDC0420260430000000D8 /* HTTPServer */,
+				E50100002026122800000034 /* Plugin */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -2965,6 +3090,7 @@
 				03B0221829231FA6001C7E63 /* Easydict */,
 				03022F2F2B370B7100B63209 /* EasydictTests */,
 				C11026122200000000000032 /* EasydictCLI */,
+				E50100002026122800000033 /* PluginRunner */,
 				27B7919C2AEC36A1006E07C6 /* Easydict.xcconfig */,
 				27B7919D2AEC36A1006E07C6 /* Easydict-debug.xcconfig */,
 				C99EEB192385796700FEE666 /* Products */,
@@ -2978,6 +3104,7 @@
 				C99EEB182385796700FEE666 /* Easydict-debug.app */,
 				03022F2E2B370B7100B63209 /* EasydictTests.xctest */,
 				C11026122200000000000008 /* easydict-cli */,
+				E5010000202612280000000E /* PluginRunner.xpc */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -3180,6 +3307,70 @@
 			path = Results;
 			sourceTree = "<group>";
 		};
+		E50100002026122800000031 /* Protocol */ = {
+			isa = PBXGroup;
+			children = (
+				E50100002026122800000001 /* PluginXPCProtocol.swift */,
+				E50100002026122800000002 /* PluginWireModels.swift */,
+			);
+			path = Protocol;
+			sourceTree = "<group>";
+		};
+		E50100002026122800000032 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				E50100002026122800000031 /* Protocol */,
+				E50100002026122800000003 /* PluginNetworkPolicy.swift */,
+				E50100002026122800000004 /* PluginCryptoHelper.swift */,
+				E50100002026122800000005 /* PluginHTTPClient.swift */,
+				E50100002026122800000006 /* PluginRuntimeManager.swift */,
+				E50100002026122800000007 /* PluginQueryService.swift */,
+				E50200002026122800000001 /* PluginManifest.swift */,
+				E5020000202612280000000D /* PluginManifestValidator.swift */,
+				E50200002026122800000002 /* PluginInstaller.swift */,
+				E50200002026122800000003 /* PluginRegistry.swift */,
+				E50200002026122800000004 /* PluginOptionsStore.swift */,
+				E50200002026122800000005 /* PluginSecretStore.swift */,
+				E50200002026122800000006 /* PluginLogger.swift */,
+				E50200002026122800000007 /* PluginManager.swift */,
+				E50200002026122900000001 /* PluginMarketplaceModels.swift */,
+				E50200002026122900000002 /* PluginMarketplaceService.swift */,
+				E50200002026122800000008 /* PluginResultMapper.swift */,
+				E50200002026122800000009 /* ServiceIcon.swift */,
+				E50300002026122800000001 /* PluginStorage.swift */,
+				E50300002026122800000002 /* PluginHostCapabilities.swift */,
+				E50300002026122800000003 /* PluginActionDispatcher.swift */,
+			);
+			path = Plugin;
+			sourceTree = "<group>";
+		};
+		E50100002026122800000033 /* PluginRunner */ = {
+			isa = PBXGroup;
+			children = (
+				E50100002026122800000008 /* PluginRunnerMain.swift */,
+				E50100002026122800000009 /* PluginWebAPIBootstrap.swift */,
+				E50300002026122800000007 /* PluginHostNamespaceBootstrap.swift */,
+				E5010000202612280000000A /* PluginJSRuntime.swift */,
+				E5010000202612280000000B /* Info.plist */,
+				E5010000202612280000000C /* PluginRunner.entitlements */,
+			);
+			path = PluginRunner;
+			sourceTree = "<group>";
+		};
+		E50100002026122800000034 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				E5010000202612280000000D /* PluginRuntimeTests.swift */,
+				E5020000202612280000000A /* PluginManifestTests.swift */,
+				E5020000202612280000000B /* PluginInstallerTests.swift */,
+				E50200002026122900000003 /* PluginMarketplaceTests.swift */,
+				E5020000202612280000000C /* PluginCoreIntegrationTests.swift */,
+				E50300002026122800000005 /* PluginPhase23CoreTests.swift */,
+				E50300002026122800000008 /* PluginPhase23CoreTests+Contracts.swift */,
+			);
+			path = Plugin;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -3232,11 +3423,13 @@
 				ABC10000000000000000000A /* Copy Mili Resources */,
 				C98CAE74239F45DA005F7DCA /* CopyFiles */,
 				C11026122200000000000043 /* Copy CLI Binary */,
+				E50100002026122800000043 /* Copy XPC Services */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				C11026122200000000000045 /* PBXTargetDependency */,
+				E50100002026122800000045 /* PBXTargetDependency */,
 			);
 			name = Easydict;
 			packageProductDependencies = (
@@ -3264,6 +3457,23 @@
 			productName = Easydict;
 			productReference = C99EEB182385796700FEE666 /* Easydict-debug.app */;
 			productType = "com.apple.product-type.application";
+		};
+		E50100002026122800000040 /* PluginRunner */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E50100002026122800000050 /* Build configuration list for PBXNativeTarget "PluginRunner" */;
+			buildPhases = (
+				E50100002026122800000041 /* Sources */,
+				E50100002026122800000042 /* Frameworks */,
+				E50100002026122800000046 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PluginRunner;
+			productName = PluginRunner;
+			productReference = E5010000202612280000000E /* PluginRunner.xpc */;
+			productType = "com.apple.product-type.xpc-service";
 		};
 /* End PBXNativeTarget section */
 
@@ -3342,6 +3552,7 @@
 			targets = (
 				C99EEB172385796700FEE666 /* Easydict */,
 				C11026122200000000000040 /* EasydictCLI */,
+				E50100002026122800000040 /* PluginRunner */,
 				03022F2D2B370B7100B63209 /* EasydictTests */,
 			);
 		};
@@ -3449,6 +3660,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E50100002026122800000046 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -3522,6 +3740,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E50100002026122800000026 /* PluginRuntimeTests.swift in Sources */,
+				E5020000202612280000001A /* PluginManifestTests.swift in Sources */,
+				E5020000202612280000001B /* PluginInstallerTests.swift in Sources */,
+				E50200002026122900000013 /* PluginMarketplaceTests.swift in Sources */,
+				E5020000202612280000001C /* PluginCoreIntegrationTests.swift in Sources */,
+				E50300002026122800000015 /* PluginPhase23CoreTests.swift in Sources */,
+				E50300002026122800000018 /* PluginPhase23CoreTests+Contracts.swift in Sources */,
 				C11026122200000000000062 /* CLIServerTests.swift in Sources */,
 				FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */,
 				2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */,
@@ -3614,6 +3839,28 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E50100002026122800000011 /* PluginXPCProtocol.swift in Sources */,
+				E50100002026122800000012 /* PluginWireModels.swift in Sources */,
+				E50100002026122800000013 /* PluginNetworkPolicy.swift in Sources */,
+				E50100002026122800000014 /* PluginCryptoHelper.swift in Sources */,
+				E50100002026122800000015 /* PluginHTTPClient.swift in Sources */,
+				E50100002026122800000016 /* PluginRuntimeManager.swift in Sources */,
+				E50100002026122800000017 /* PluginQueryService.swift in Sources */,
+				E50200002026122800000011 /* PluginManifest.swift in Sources */,
+				E5020000202612280000001D /* PluginManifestValidator.swift in Sources */,
+				E50200002026122800000012 /* PluginInstaller.swift in Sources */,
+				E50200002026122800000013 /* PluginRegistry.swift in Sources */,
+				E50200002026122800000014 /* PluginOptionsStore.swift in Sources */,
+				E50200002026122800000015 /* PluginSecretStore.swift in Sources */,
+				E50200002026122800000016 /* PluginLogger.swift in Sources */,
+				E50200002026122800000017 /* PluginManager.swift in Sources */,
+				E50200002026122900000011 /* PluginMarketplaceModels.swift in Sources */,
+				E50200002026122900000012 /* PluginMarketplaceService.swift in Sources */,
+				E50200002026122800000018 /* PluginResultMapper.swift in Sources */,
+				E50200002026122800000019 /* ServiceIcon.swift in Sources */,
+				E50300002026122800000011 /* PluginStorage.swift in Sources */,
+				E50300002026122800000012 /* PluginHostCapabilities.swift in Sources */,
+				E50300002026122800000013 /* PluginActionDispatcher.swift in Sources */,
 				C11026122200000000000011 /* CLISocketPath.swift in Sources */,
 				C11026122200000000000012 /* CLIProtocol.swift in Sources */,
 				C11026122200000000000013 /* LocalAPIService.swift in Sources */,
@@ -3857,6 +4104,12 @@
 				7320DBFE9273492893EEC965 /* QueryError+AbortError.swift in Sources */,
 				2D50D9DFE53E4B05967F6EF3 /* RemoteModelsSheet.swift in Sources */,
 				FD4F6D43C70B476BB5E7DFC9 /* ServiceDetailView.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B11 /* PluginFilePicker.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B12 /* PluginOptionsView.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B13 /* PluginInstallView.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B14 /* PluginManagerView.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B15 /* PluginHostUIBridge.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B16 /* PluginMarketplaceView.swift in Sources */,
 				1145A450726A467480BCCC2F /* ServiceTabViewModel.swift in Sources */,
 				0A1189A22F700001005C51D /* ServiceTabListViews.swift in Sources */,
 				66B17678203F47FDADECDAC9 /* HTTPServiceSettings.swift in Sources */,
@@ -4021,6 +4274,19 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E50100002026122800000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E50100002026122800000021 /* PluginXPCProtocol.swift in Sources */,
+				E50100002026122800000022 /* PluginWireModels.swift in Sources */,
+				E50100002026122800000023 /* PluginRunnerMain.swift in Sources */,
+				E50100002026122800000024 /* PluginWebAPIBootstrap.swift in Sources */,
+				E50300002026122800000017 /* PluginHostNamespaceBootstrap.swift in Sources */,
+				E50100002026122800000025 /* PluginJSRuntime.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -4033,6 +4299,11 @@
 			isa = PBXTargetDependency;
 			target = C11026122200000000000040 /* EasydictCLI */;
 			targetProxy = C11026122200000000000044 /* PBXContainerItemProxy */;
+		};
+		E50100002026122800000045 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E50100002026122800000040 /* PluginRunner */;
+			targetProxy = E50100002026122800000044 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -4340,6 +4611,39 @@
 			};
 			name = Release;
 		};
+		E50100002026122800000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PluginRunner/PluginRunner.entitlements;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = PluginRunner/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.izual.Easydict.PluginRunner;
+				PRODUCT_MODULE_NAME = PluginRunner;
+				PRODUCT_NAME = PluginRunner;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = xpc;
+			};
+			name = Debug;
+		};
+		E50100002026122800000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PluginRunner/PluginRunner.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = PluginRunner/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.izual.Easydict.PluginRunner;
+				PRODUCT_MODULE_NAME = PluginRunner;
+				PRODUCT_NAME = PluginRunner;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = xpc;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -4375,6 +4679,15 @@
 			buildConfigurations = (
 				C99EEB2D2385796900FEE666 /* Debug */,
 				C99EEB2E2385796900FEE666 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E50100002026122800000050 /* Build configuration list for PBXNativeTarget "PluginRunner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E50100002026122800000051 /* Debug */,
+				E50100002026122800000052 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

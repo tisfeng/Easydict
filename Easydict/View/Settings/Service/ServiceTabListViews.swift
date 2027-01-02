@@ -21,6 +21,8 @@ struct ServiceListItem: Identifiable {
     let requirement: ServiceAPIKeyRequirement
     let isStream: Bool
     let createsNewInstance: Bool
+    var isPlugin: Bool = false
+    var isPluginUnavailable: Bool = false
 }
 
 // MARK: - ServiceItems
@@ -76,18 +78,36 @@ struct ServiceItemView: View {
         let toggleName = shortID.isEmpty ? name : name + " " + shortID
         return HStack(spacing: 4) {
             HStack {
-                ServiceIcon(type: item.type, iconSize: 18, containerSize: 22)
+                ServiceIconView(type: item.type, iconSize: 18, containerSize: 22)
+                    .opacity(item.isPluginUnavailable ? 0.5 : 1)
                 if isHTTP, item.type == .customOpenAI {
                     CustomServiceInstanceName(id: item.id, name: name, shortID: shortID)
                 } else {
-                    Text(verbatim: name).lineLimit(1)
+                    Text(verbatim: name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(item.isPluginUnavailable ? .secondary : .primary)
                 }
             }
             .layoutPriority(1)
 
             Spacer(minLength: 4)
 
-            ServiceRequirementBadge(requirement: item.requirement, isSelected: isSelected)
+            if item.isPluginUnavailable {
+                PluginBadge(
+                    titleKey: "plugin.unavailable.badge",
+                    tint: .orange,
+                    isSelected: isSelected
+                )
+            } else if item.isPlugin {
+                PluginBadge(
+                    titleKey: "plugin.service.badge",
+                    tint: .secondary,
+                    isSelected: isSelected
+                )
+            } else {
+                ServiceRequirementBadge(requirement: item.requirement, isSelected: isSelected)
+            }
 
             // Magnet can trigger a SwiftUI List(selection:) edge case where the
             // first click on an unselected row selects the row before Toggle sees it.
@@ -102,6 +122,7 @@ struct ServiceItemView: View {
                     .allowsHitTesting(false)
             }
             .buttonStyle(.borderless)
+            .disabled(item.isPluginUnavailable)
             .frame(width: 40, alignment: .center)
             .help(toggleLabel)
             .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + toggleName))
@@ -181,7 +202,7 @@ struct ServiceListControls: View {
                 symbol: .plus,
                 label: "setting.service.button.add"
             ) {
-                isShowingAddServiceSheet = true
+                activeSheet = .addService
             }
 
             Divider()
@@ -206,15 +227,60 @@ struct ServiceListControls: View {
                 .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .sheet(isPresented: $isShowingAddServiceSheet) {
-            AddServiceSheet(availableServiceItems: availableItems(), addServices: addServices)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .addService:
+                AddServiceSheet(
+                    availableServiceItems: availableItems(),
+                    addServices: addServices,
+                    onInstallPlugin: {
+                        activeSheet = nil
+                        DispatchQueue.main.async {
+                            if let url = PluginFilePicker.pickPackageOrFolder() {
+                                activeSheet = .installPlugin(url)
+                            }
+                        }
+                    },
+                    onManagePlugins: {
+                        activeSheet = nil
+                        DispatchQueue.main.async {
+                            activeSheet = .managePlugins
+                        }
+                    }
+                )
                 .environment(\.locale, locale)
+            case .managePlugins:
+                PluginManagerView()
+                    .environment(\.locale, locale)
+            case let .installPlugin(url):
+                PluginInstallView(sourceURL: url)
+                    .environment(\.locale, locale)
+            }
         }
     }
 
     // MARK: Private
 
-    @State private var isShowingAddServiceSheet = false
+    private enum ActiveSheet: Identifiable {
+        case addService
+        case managePlugins
+        case installPlugin(URL)
+
+        // MARK: Internal
+
+        var id: String {
+            switch self {
+            case .addService:
+                "addService"
+            case .managePlugins:
+                "managePlugins"
+            case let .installPlugin(url):
+                "installPlugin:\(url.path)"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveSheet?
     @Environment(\.locale) private var locale
 }
 
@@ -257,19 +323,60 @@ private struct ServiceListControlButton: View {
     }
 }
 
-// MARK: - ServiceIcon
+// MARK: - ServiceIconView
 
-struct ServiceIcon: View {
-    let type: ServiceType
+struct ServiceIconView: View {
+    // MARK: Lifecycle
+
+    init(icon: ServiceIcon, iconSize: CGFloat, containerSize: CGFloat) {
+        self.icon = icon
+        self.iconSize = iconSize
+        self.containerSize = containerSize
+    }
+
+    init(type: ServiceType, iconSize: CGFloat, containerSize: CGFloat) {
+        if let pluginID = type.pluginID {
+            self.icon = PluginManager.shared.serviceIcon(for: pluginID)
+        } else {
+            self.icon = .asset(type.rawValue)
+        }
+        self.iconSize = iconSize
+        self.containerSize = containerSize
+    }
+
+    // MARK: Internal
+
+    let icon: ServiceIcon
     let iconSize: CGFloat
     let containerSize: CGFloat
 
     var body: some View {
-        Image(type.rawValue)
-            .resizable()
-            .scaledToFit()
+        iconContent
             .frame(width: iconSize, height: iconSize)
             .frame(width: containerSize, height: containerSize)
+    }
+
+    // MARK: Private
+
+    @ViewBuilder
+    private var iconContent: some View {
+        switch icon {
+        case let .asset(name):
+            Image(name)
+                .resizable()
+                .scaledToFit()
+        case let .plugin(url):
+            let pixelSize = max(16, Int(ceil(iconSize * 2)))
+            Image(nsImage: ServiceIcon.plugin(url).resolveNSImage(maxPixelSize: pixelSize))
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        case let .system(symbolName):
+            Image(systemSymbol: SFSymbol(rawValue: symbolName))
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

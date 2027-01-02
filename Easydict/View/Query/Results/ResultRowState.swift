@@ -8,6 +8,7 @@
 
 import AppKit
 import Defaults
+import NaturalLanguage
 
 /// Window-local state for a service. Table rows may be recycled while a query is still running.
 @MainActor
@@ -36,6 +37,7 @@ final class ResultRowState {
     private(set) var showReplacement = false
     private(set) var dictionaryFailed = false
     private(set) var addedToAnki = false
+    private(set) var isRunningPluginAction = false
     let player = PronunciationPlayer()
 
     var result: QueryResult { service.result }
@@ -69,6 +71,32 @@ final class ResultRowState {
         return ceil(min(maximum, document.scrollHeight))
     }
 
+    static func classifyQueryType(text: String, hasDictionaryEntry: Bool = false) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "sentence" }
+        if trimmed.contains(where: \.isNewline) {
+            return "paragraph"
+        }
+        if hasDictionaryEntry {
+            return "word"
+        }
+        let sentencePunctuation = CharacterSet(charactersIn: ".!?。！？,，;；:")
+        if trimmed.rangeOfCharacter(from: sentencePunctuation) != nil {
+            return "sentence"
+        }
+        if trimmed.contains(where: \.isWhitespace) {
+            return "sentence"
+        }
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = trimmed
+        var wordCount = 0
+        tokenizer.enumerateTokens(in: trimmed.startIndex ..< trimmed.endIndex) { _, _ in
+            wordCount += 1
+            return wordCount <= 1
+        }
+        return wordCount <= 1 ? "word" : "sentence"
+    }
+
     /// Services can reset and reuse the same result object even for identical queries.
     func synchronize() {
         let current = service.updateResultLock.withLock { result.revision }
@@ -85,6 +113,7 @@ final class ResultRowState {
         markdownOverride = nil
         pendingCopy = false
         addedToAnki = false
+        isRunningPluginAction = false
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
         showReplacement = actions.contains(result.queryModel.actionType) && EventMonitor.shared.isSelectedTextEditable
     }
@@ -164,6 +193,75 @@ final class ResultRowState {
                 onChange?()
             }
             AppToast.banner(message, kind: success ? .success : .error, near: point)
+        }
+    }
+
+    func makePluginActionContext() -> PluginActionContext {
+        let queryText = result.queryText.isEmpty ? result.queryModel.queryText : result.queryText
+        let fromCode = result.from == .auto ? "auto" : result.from.code
+        let toLanguage = result.to == .auto ? result.queryModel.queryTargetLanguage : result.to
+        let toCode = toLanguage == .auto ? "en" : toLanguage.code
+        let hasDictionaryEntry = result.dictionaryEntry != nil || result.isDictionaryDefinition
+        let queryType = Self.classifyQueryType(text: queryText, hasDictionaryEntry: hasDictionaryEntry)
+        let isWord = queryType == "word"
+        let query = PluginTranslateQuery(
+            text: queryText,
+            from: fromCode,
+            to: toCode,
+            context: PluginQueryContext(
+                isWord: isWord,
+                appLocale: Locale.current.identifier
+            )
+        )
+        let rawTranslated = result.translatedText ?? result.copiedText
+        let snapshot: PluginActionResultSnapshot? = rawTranslated.flatMap { text in
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? nil
+                : PluginActionResultSnapshot(
+                    text: text,
+                    detectedLanguage: result.from == .auto ? nil : result.from.code,
+                    serviceType: service.serviceType().rawValue
+                )
+        }
+        return PluginActionContext(query: query, result: snapshot, queryType: queryType)
+    }
+
+    func availablePluginActions() -> [PluginMatchedAction] {
+        PluginActionDispatcher.shared.availableActions(for: makePluginActionContext())
+    }
+
+    func executePluginAction(_ matched: PluginMatchedAction) {
+        guard !isRunningPluginAction else { return }
+        isRunningPluginAction = true
+        onChange?()
+
+        let context = makePluginActionContext()
+        let point = NSEvent.mouseLocation
+        let currentResult = result
+        let currentRevision = revision
+
+        Task { @MainActor [weak self, weak currentResult] in
+            defer {
+                if let self, currentResult === self.result, currentRevision == self.revision, self.isCurrent {
+                    self.isRunningPluginAction = false
+                    self.onChange?()
+                }
+            }
+            do {
+                let outcome = try await PluginActionDispatcher.shared.execute(
+                    pluginID: matched.pluginID,
+                    actionID: matched.action.id,
+                    context: context
+                )
+                if let message = outcome.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !message.isEmpty {
+                    AppToast.banner(message, kind: outcome.ok ? .success : .error, near: point)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                AppToast.banner(error.localizedDescription, kind: .error, near: point)
+            }
         }
     }
 

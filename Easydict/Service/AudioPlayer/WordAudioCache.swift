@@ -143,7 +143,34 @@ enum WordAudioCache {
         return try await Audio(asset: localAsset(cached), source: provider)
     }
 
+    /// Never hand a plugin URL to AVFoundation or the shared download session.
+    static func pluginAsset(source: String, serviceType: ServiceType, policy: PluginNetworkPolicy) async throws
+        -> Audio {
+        guard let url = URL(string: source) else { throw URLError(.badURL) }
+        try policy.validate(url: url, method: "GET")
+        try policy.validateResolvedDestination(for: url)
+        let cached = fileURL(source, language: .auto, accent: nil, serviceType: serviceType)
+        let cacheHit = FileManager.default.fileExists(atPath: cached.path)
+        if !cacheHit {
+            let response = try await pluginTransport.send(
+                URLRequest(url: url, timeoutInterval: AppConstants.networkTimeoutInterval),
+                policy: policy, maxResponseBytes: PluginXPCConstants.maxHTTPResponseBytes
+            )
+            try Task.checkCancellation()
+            guard (200 ..< 300).contains(response.status),
+                  let data = Data(base64Encoded: response.bodyBase64),
+                  let audio = try? AVAudioPlayer(data: data), audio.prepareToPlay() else {
+                throw URLError(.cannotDecodeContentData)
+            }
+            try data.write(to: cached, options: .atomic)
+        }
+        let provider = serviceType.rawValue
+        return try await Audio(asset: localAsset(cached), source: cacheHit ? "\(provider) | cache" : provider)
+    }
+
     // MARK: Private
+
+    private static let pluginTransport = URLSessionPluginHTTPTransport()
 
     private static func localAsset(_ url: URL) async throws -> AVURLAsset {
         try Task.checkCancellation()

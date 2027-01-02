@@ -42,6 +42,8 @@ class ServiceTabViewModel: ObservableObject {
 
     @Published private(set) var selectedService: QueryService?
 
+    @Published private(set) var selectedUnavailablePluginItem: ServiceListItem?
+
     @Published private(set) var windowType: QueryWindowType
 
     @Published private(set) var selectedItems: Set<ServiceTabSelection> = [
@@ -197,6 +199,7 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func setServiceEnabled(_ enabled: Bool, for item: ServiceListItem) {
+        guard !item.isPluginUnavailable else { return }
         let previousEnabledTypeIds = serviceStore.enabledServiceTypeIDs(windowType)
         if selectedService?.serviceTypeWithUniqueIdentifier() == item.id {
             selectedService?.enabled = enabled
@@ -208,6 +211,14 @@ class ServiceTabViewModel: ObservableObject {
                 enabled,
                 serviceTypeId: item.id,
                 windowType: windowType
+            )
+        }
+
+        if item.type.isPlugin {
+            try? PluginManager.shared.syncEnabledState(
+                forServiceType: item.type,
+                enabledInWindow: enabled,
+                serviceStore: serviceStore
             )
         }
 
@@ -266,7 +277,24 @@ class ServiceTabViewModel: ObservableObject {
         -> [ServiceListItem] {
         serviceTypeIds.compactMap { typeId in
             guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: typeId) else {
-                return nil
+                // Keep unavailable/uninstalled plugin IDs in window lists as placeholders so
+                // reordering or editing other services never silently drops their saved order.
+                let identifier = ServiceIdentifier(typeId)
+                guard !forAddition, identifier.serviceType.isPlugin else {
+                    return nil
+                }
+                let fallbackName = identifier.serviceType.pluginID ?? typeId
+                return ServiceListItem(
+                    id: typeId,
+                    type: identifier.serviceType,
+                    name: fallbackName,
+                    enabled: false,
+                    requirement: .none,
+                    isStream: false,
+                    createsNewInstance: false,
+                    isPlugin: true,
+                    isPluginUnavailable: true
+                )
             }
             let createsNewInstance = forAddition
                 && metadata.allowsMultipleInstances
@@ -276,16 +304,25 @@ class ServiceTabViewModel: ObservableObject {
                 serviceId: metadata.uuid,
                 windowType: windowType
             )
+            let isEnabled: Bool
+            if let pluginID = metadata.serviceType.pluginID {
+                isEnabled = (info?.enabled == true)
+                    && (PluginManager.shared.plugin(id: pluginID)?.enabled == true)
+            } else {
+                isEnabled = info?.enabled == true
+            }
             return ServiceListItem(
                 id: typeId,
                 type: metadata.serviceType,
                 name: createsNewInstance
                     ? I18nHelper.localizedString("service.configuration.custom_openai.create")
                     : metadata.title,
-                enabled: info?.enabled == true,
+                enabled: isEnabled,
                 requirement: metadata.apiKeyRequirement,
                 isStream: metadata.isStream,
-                createsNewInstance: createsNewInstance
+                createsNewInstance: createsNewInstance,
+                isPlugin: metadata.serviceType.isPlugin,
+                isPluginUnavailable: false
             )
         }
     }
@@ -293,12 +330,20 @@ class ServiceTabViewModel: ObservableObject {
     private func updateSelectedService() {
         guard case let .service(serviceID) = selectedItem else {
             selectedService = nil
+            selectedUnavailablePluginItem = nil
             return
         }
-        guard serviceItems.contains(where: { $0.id == serviceID }) else {
+        guard let matchedItem = serviceItems.first(where: { $0.id == serviceID }) else {
             selectedService = nil
+            selectedUnavailablePluginItem = nil
             return
         }
+        if matchedItem.isPluginUnavailable {
+            selectedService = nil
+            selectedUnavailablePluginItem = matchedItem
+            return
+        }
+        selectedUnavailablePluginItem = nil
         selectedService = serviceStore.service(serviceID, windowType: windowType)
     }
 

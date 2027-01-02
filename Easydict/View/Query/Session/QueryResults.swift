@@ -82,7 +82,9 @@ final class QueryResults {
         let plan = QueryPlan(rows: rows, reusing: combined)
         first = plan.first
         if let reused = plan.reused { QueryUsageStore.shared.increaseQueryService(reused.service) }
-        for row in plan.requests { start(row) }
+        for row in plan.requests {
+            start(row, invocationSource: row.wasManuallyExpanded ? .manualQuery : .automaticQuery)
+        }
         QueryUsageStore.shared.increaseQueryCount(model.inputText)
     }
 
@@ -105,11 +107,14 @@ final class QueryResults {
         return model.canQueryText
     }
 
-    func start(_ row: ResultRowState) {
+    func start(_ row: ResultRowState, invocationSource: PluginInvocationSource = .manualQuery) {
         let service = row.service
         let active = row.result.isLoading || (service.isStream() && !row.result.isStreamFinished)
         guard service.enabledQuery, model.canQueryText, contains(row),
               !(active && row.result.queryText == model.queryText) else { return }
+        if let pluginService = service as? PluginQueryService {
+            pluginService.invocationSource = invocationSource
+        }
         let query = model.queryText
         let growth: ResultGrowth = service.deliversIncrementalTextResults ? .incremental : .batch
         let record = config.enableQueryRecords

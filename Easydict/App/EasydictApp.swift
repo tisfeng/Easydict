@@ -79,6 +79,16 @@ struct EasydictApp: App {
                     ) { _ in
                         openSettings()
                     }
+                    .onReceive(
+                        NotificationCenter.default.publisher(
+                            for: Notification.Name.openPluginPackage,
+                            object: nil
+                        )
+                        .receive(on: DispatchQueue.main)
+                    ) { _ in
+                        Defaults[.settingsSelectedTab] = SettingsTab.service.rawValue
+                        openSettings()
+                    }
             } icon: {
                 Image(menuBarIcon.rawValue)
                     .resizable()
@@ -141,6 +151,8 @@ struct EasydictApp: App {
     @MainActor
     private static func performPostLaunchTasks() {
         _ = AppUpdater.shared
+        PluginManager.shared.loadInstalledPlugins()
+        PluginHostUIBridge.shared.start()
         StreamSubscriptions.shared.reload()
         _ = httpCLIObservation // Initial emission also configures window services.
         _ = configurationObserver

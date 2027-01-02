@@ -48,4 +48,15 @@ public struct ServiceType: RawRepresentable, Hashable, Sendable {
     public static let antigravityCLI = Self(rawValue: "AntigravityCLI")
 
     public let rawValue: String
+
+    /// Whether this service type identifies a dynamically loaded JavaScript plugin.
+    public var isPlugin: Bool {
+        rawValue.hasPrefix("plugin.")
+    }
+
+    /// Extracts the plugin identifier from a `plugin.<id>` service type.
+    public var pluginID: String? {
+        guard isPlugin else { return nil }
+        return String(rawValue.dropFirst("plugin.".count))
+    }
 }

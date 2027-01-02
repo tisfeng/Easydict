@@ -158,3 +158,82 @@ extension AppPathManager {
         cachesDirectory.appendingPathComponent("MMLogs", isDirectory: true)
     }
 }
+
+// MARK: - Plugins
+
+extension AppPathManager {
+    /// Root directory containing installed plugin packages (`Plugins/<plugin-id>/`).
+    var pluginsDirectory: URL {
+        appSupportDirectory.appendingPathComponent("Plugins", isDirectory: true)
+    }
+
+    /// Directory containing a specific installed plugin's unpacked files.
+    func pluginDirectory(for pluginID: String) -> URL {
+        pluginsDirectory.appendingPathComponent(pluginID, isDirectory: true)
+    }
+
+    /// Root directory containing plugin-managed persistent data (`PluginData/<plugin-id>/`).
+    var pluginDataDirectory: URL {
+        appSupportDirectory.appendingPathComponent("PluginData", isDirectory: true)
+    }
+
+    /// Persistent data directory for a specific plugin.
+    func pluginDataDirectory(for pluginID: String) -> URL {
+        pluginDataDirectory.appendingPathComponent(pluginID, isDirectory: true)
+    }
+
+    /// Non-secret user options JSON file for a specific plugin.
+    func pluginOptionsFileURL(for pluginID: String) -> URL {
+        pluginDataDirectory(for: pluginID).appendingPathComponent("options.json", isDirectory: false)
+    }
+
+    /// Isolated KV storage JSON file for a specific plugin (`PluginData/<plugin-id>/storage.json`).
+    func pluginStorageFileURL(for pluginID: String) -> URL {
+        pluginDataDirectory(for: pluginID).appendingPathComponent("storage.json", isDirectory: false)
+    }
+
+    /// Directory storing the installed plugin registry metadata.
+    var pluginRegistryDirectory: URL {
+        appSupportDirectory.appendingPathComponent("PluginRegistry", isDirectory: true)
+    }
+
+    /// Registry index file (`PluginRegistry/installed.json`).
+    var pluginRegistryFileURL: URL {
+        pluginRegistryDirectory.appendingPathComponent("installed.json", isDirectory: false)
+    }
+
+    /// Disposable cache directory for plugins (`cache/plugins/`).
+    var pluginCacheDirectory: URL {
+        cacheDirectory.appendingPathComponent("plugins", isDirectory: true)
+    }
+
+    /// Log directory for plugins (`logs/plugins/`).
+    var pluginLogsDirectory: URL {
+        logsDirectory.appendingPathComponent("plugins", isDirectory: true)
+    }
+
+    /// Returns `true` if `pluginID` is safe to use as a single path component without traversal.
+    static func isSafePluginID(_ pluginID: String) -> Bool {
+        guard !pluginID.isEmpty,
+              pluginID.count <= 64,
+              !pluginID.contains(".."),
+              !pluginID.contains("/"),
+              !pluginID.contains("\\"),
+              !pluginID.contains("#"),
+              pluginID != ".",
+              let first = pluginID.first,
+              first.isASCII, first.isLetter || first.isNumber
+        else {
+            return false
+        }
+        return pluginID.allSatisfy { char in
+            char.isASCII && (char.isLetter || char.isNumber || char == "." || char == "-" || char == "_")
+        }
+    }
+
+    /// Log file URL for a specific plugin (`logs/plugins/<plugin-id>.log`).
+    func pluginLogFileURL(for pluginID: String) -> URL {
+        let safeID = Self.isSafePluginID(pluginID) ? pluginID : "_invalid"
+        return pluginLogsDirectory.appendingPathComponent("\(safeID).log", isDirectory: false)
+    }
+}

@@ -76,6 +76,17 @@ final class VocabularyNotebookService {
         appendQueue.sync {}
     }
 
+    /// Synchronously appends a single vocabulary entry to the configured (or overridden) directory.
+    /// Used by controlled plugin host capabilities (`easydict.vocabulary.add`).
+    func appendEntry(_ entry: VocabularyEntry, to directoryURL: URL? = nil) throws {
+        let targetDirectory = directoryURL ?? AppPathManager.current.vocabularyDirectory(
+            customPath: Defaults[.vocabularyNotebookDirectory]
+        )
+        try appendQueue.sync {
+            try Self.append(entry, to: targetDirectory)
+        }
+    }
+
     // MARK: Private
 
     /// File name of the JSONL notebook in the selected directory.
