@@ -14,6 +14,7 @@ import Testing
 
 /// Behavior tests for ``MarkdownRenderer``.
 @Suite("Markdown Renderer", .tags(.markdown, .unit))
+@MainActor
 struct MarkdownRendererTests {
     // MARK: Internal
 
@@ -139,12 +140,162 @@ struct MarkdownRendererTests {
     @Test("Supported delimiters typeset fractions and retain TeX source", arguments: [
         #"$\frac{1}{2}$"#, #"\(\frac{1}{2}\)"#, #"$$\frac{1}{2}$$"#, #"\[\frac{1}{2}\]"#,
         #"$$\begin{align*}x &= 1 \\ y &= 2\end{align*}$$"#,
+        "\\begin{equation}\n\\frac{1}{2}\n\\end{equation}",
+        #"\begin{align*}x &= 1 \\ y &= 2\end{align*}"#,
     ])
     func mathematicalDelimiters(source: String) throws {
+        #expect(MarkdownBlockParser().containsMath(source))
         let result = renderer.render(source)
         let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
         #expect(attachment.bounds.height > baseSize)
         #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
+    }
+
+    @Test("Display equations accept Markdown escapes and common TeX commands")
+    func displayEquationCompatibility() throws {
+        let formulas = [
+            #"$$S = \left\\{ x \in \mathbb{R} \\;\middle|\\; x \text{ 满足 } x\_{1} < x < x\_{2} \right\\}$$"#,
+            #"$$y = \operatorname\*{arg\\,min}\_{x\in S} F(x)$$"#,
+            #"$$E = \sup\_{t\in\mathbb{R}} \big(F(t)\big)$$"#,
+            #"$$\\|u\_{k}\\|\_\infty < \gamma$$"#,
+        ]
+        let source = formulas.map { $0 + "\\" }.joined(separator: "\n")
+        let result = renderer.render(source)
+        let range = NSRange(location: 0, length: result.length)
+        var sources: [String] = []
+        result.enumerateAttribute(.markdownMathSource, in: range) { value, _, _ in
+            if let source = value as? String { sources.append(source) }
+        }
+        #expect(sources == formulas.map { $0 + "\\" })
+        #expect(result.string == Array(repeating: "\u{FFFC}", count: formulas.count).joined(separator: "\n"))
+
+        let escaped = try mathBounds(formulas[3])
+        let normal = try mathBounds(#"$$\|u_{k}\|_\infty < \gamma$$"#)
+        #expect(escaped.size == normal.size)
+    }
+
+    @Test("Nested aligned rows stay in one math block until the outer environment closes")
+    func nestedAlignedEnvironment() throws {
+        let partial = #"""
+        \begin{aligned}
+        a &= \begin{aligned}
+        b &= c
+        \end{aligned}
+        \\
+        d &= e
+        """#
+        let parser = MarkdownBlockParser()
+        let source = partial + "\n" + #"\end{aligned}"#
+        for (input, expected) in [(partial, ""), (source, source)] {
+            let blocks = parser.parse(input)
+            try #require(blocks.count == 1)
+            guard case let .math(latex, original) = blocks[0] else {
+                Issue.record("Expected one math block")
+                return
+            }
+            #expect(latex == expected)
+            #expect(original == input)
+        }
+    }
+
+    @Test("TeX comments cannot open or close an environment", arguments: [#"\begin{equation}"#, #"\end{equation}"#])
+    func environmentComments(marker: String) throws {
+        let equation = "\\begin{equation}\nx=1 % \(marker)\n\\end{equation}"
+        let blocks = MarkdownBlockParser().parse(equation + "\n## Explanation")
+        try #require(blocks.count == 2)
+        guard case let .math(latex, source) = blocks[0], case .heading(2, "Explanation") = blocks[1] else {
+            Issue.record("Expected an equation followed by a heading")
+            return
+        }
+        #expect(source == equation)
+        #expect(latex == "\\begin{equation}\nx=1 \n\\end{equation}")
+    }
+
+    @Test(
+        "Hard breaks and trailing comments stay outside the typeset equation",
+        arguments: ["\\", "% done", "  % done"]
+    )
+    func equationSuffix(suffix: String) throws {
+        let equation = #"\begin{equation}x_1\end{equation}"#
+        let source = equation + suffix
+        #expect(MarkdownBlockParser().containsMath(source))
+        let normal = try mathBounds(equation)
+        let withSuffix = try mathBounds(source)
+        #expect(withSuffix == normal)
+    }
+
+    @Test("Escaped underscores in identifiers remain literal", arguments: [#"\mathrm{id}"#, "{id}"])
+    func literalUnderscore(suffix: String) throws {
+        let literal = try mathBounds(#"$\mathrm{user}\_\#(suffix)$"#)
+        let grouped = try mathBounds(#"$\mathrm{user}{\_}\#(suffix)$"#)
+        let subscripted = try mathBounds(#"$\mathrm{user}_\#(suffix)$"#)
+        #expect(literal == grouped)
+        #expect(literal != subscripted)
+    }
+
+    @Test("A literal underscore and a Markdown-escaped index can share one equation")
+    func mixedUnderscores() throws {
+        let escaped = try mathBounds(#"$$\mathrm{user}\_{id}+x\_{1}$$"#)
+        let expected = try mathBounds(#"$$\mathrm{user}{\_}{id}+x_{1}$$"#)
+        #expect(escaped == expected)
+    }
+
+    @Test("Invisible sized delimiters disappear while evaluation bars remain")
+    func invisibleSizedDelimiters() throws {
+        let expected = try mathBounds(#"$$f(x)|_0^1$$"#)
+        let evaluation = try mathBounds(#"$$\bigl. f(x)\bigr|_0^1$$"#)
+        let spaced = try mathBounds(#"$$\Biggl . f(x)\Biggr |_0^1$$"#)
+        #expect(evaluation == expected)
+        #expect(spaced == expected)
+    }
+
+    @Test("Scripts inside operator names preserve source instead of becoming literal text")
+    func operatorNameScripts() {
+        for source in [#"$$\operatorname{log_2}x$$"#, #"$$\operatorname*{arg^2}x$$"#] {
+            #expect(renderer.render(source).string == source)
+        }
+        #expect(renderer.render(#"$$\operatorname{log}_2 x$$"#).string == "\u{FFFC}")
+    }
+
+    @Test("Display equations retain non-Latin text within LaTeX text groups")
+    func nonLatinMathText() throws {
+        let result = renderer.render(#"$$\text{内解析，且}$$"#)
+        let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        #expect(attachment.bounds.width > baseSize * 3)
+    }
+
+    @Test("Tildes in non-Latin text groups render as nonbreaking spaces")
+    func nonbreakingMathSpaces() throws {
+        let tilde = try mathBounds(#"$$\text{当~x~成立时}$$"#)
+        let spaced = try mathBounds("$$\\text{当\u{00A0}x\u{00A0}成立时}$$")
+        #expect(tilde == spaced)
+    }
+
+    @Test("Inline math inside non-Latin text preserves the complete formula", arguments: [
+        #"$$\text{当 $x_1>0$ 时}$$"#,
+        #"$$\text{当 $x_{1}>0$ 时}$$"#,
+    ])
+    func nestedMathInText(source: String) {
+        #expect(renderer.render(source).string == source)
+    }
+
+    @MainActor
+    @Test("Math fences render in translation labels and preserve their source")
+    func mathFencesInTranslationResult() throws {
+        let fence = "```math\n" + #"\frac{1}{2}"# + "\n```"
+        let source = "Result:\n" + fence + "\nEnd."
+        #expect(MarkdownLabel.containsMath(source))
+
+        let label = TranslationResultLabel(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        label.text = source
+        let storage = try #require(label.textStorage)
+        let range = (storage.string as NSString).range(of: "\u{FFFC}")
+        try #require(range.location != NSNotFound)
+        #expect(storage.attribute(.attachment, at: range.location, effectiveRange: nil) is NSTextAttachment)
+        #expect(storage.attribute(.markdownMathSource, at: range.location, effectiveRange: nil) as? String == fence)
+
+        let incomplete = "```math\n" + #"\frac{1}{"#
+        #expect(renderer.render(incomplete).string == incomplete)
     }
 
     @MainActor
@@ -191,6 +342,17 @@ struct MarkdownRendererTests {
             lineSpacing: 4,
             paragraphSpacing: 0
         )
+    }
+
+    private func mathBounds(_ source: String) throws -> NSRect {
+        let result = renderer.render(source)
+        let attachment = try #require(result.attribute(
+            .attachment,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSTextAttachment)
+        #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
+        return attachment.bounds
     }
 
     private func font(in result: NSAttributedString, for token: String) throws -> NSFont {

@@ -12,6 +12,7 @@ import Foundation
 // MARK: - MarkdownRenderer
 
 /// Renders Markdown as native attributed text, including tables and mathematical attachments.
+@MainActor
 struct MarkdownRenderer {
     // MARK: Internal
 

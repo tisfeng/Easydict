@@ -90,6 +90,8 @@ Setup guides: [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydic
 
 AI results support Markdown. You can copy a result, retry a query, or collapse a result card. To save entries, turn on Favorites & History in Settings → General.
 
+Display equations support `$$`, `\[...\]`, `math` fences, and LaTeX environments such as `equation` and `align`. Copying a formula preserves its original LaTeX.
+
 ## Privacy
 
 - **Query history** is off by default. Turning on Favorites & History also records your queries.
