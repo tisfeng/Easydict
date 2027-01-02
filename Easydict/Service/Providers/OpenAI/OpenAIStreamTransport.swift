@@ -55,24 +55,31 @@ struct OpenAIStreamTransport: Sendable {
         try validate(response: response)
 
         var text = ""
+
+        func consume(_ data: Data) throws -> Bool {
+            let event = try decodeSSEEvent(data)
+            if let result = event.result {
+                let choice = result.choices.first
+                text += choice?.delta.content ?? ""
+                onResult(result)
+                // Some providers include the last text in the terminal chunk.
+                if choice?.finishReason == .length {
+                    throw QueryError(type: .outputLimitExceeded)
+                }
+            }
+            return event.done
+        }
+
         var parser = SSEEventParser()
         for try await byte in bytes {
             try Task.checkCancellation()
-            if let eventData = parser.append(byte) {
-                let event = try decodeSSEEvent(eventData)
-                if event.done { return text }
-                if let result = event.result {
-                    text += result.choices.first?.delta.content ?? ""
-                    onResult(result)
-                }
+            if let eventData = parser.append(byte), try consume(eventData) {
+                return text
             }
         }
 
         if let eventBuffer = parser.takePendingEvent() {
-            if let result = try decodeSSEEvent(eventBuffer).result {
-                text += result.choices.first?.delta.content ?? ""
-                onResult(result)
-            }
+            _ = try consume(eventBuffer)
         }
         return text
     }

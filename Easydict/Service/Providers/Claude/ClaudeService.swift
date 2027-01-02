@@ -299,7 +299,7 @@ public final class ClaudeService: StreamService {
         _ asyncBytes: URLSession.AsyncBytes,
         onDelta: (String) -> ()
     ) async throws {
-        try await SSEEventParser.consume(asyncBytes) { event in
+        try await SSEEventParser.consume(asyncBytes, deliverPendingEvent: true) { event in
             if let content = try ClaudeSSEParser.parseEvent(event) {
                 onDelta(content)
             }

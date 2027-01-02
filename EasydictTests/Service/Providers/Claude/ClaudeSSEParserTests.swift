@@ -32,4 +32,18 @@ struct ClaudeSSEParserTests {
             Issue.record("Unexpected error type: \(error)")
         }
     }
+
+    @Test("Reports a token limit but accepts a normal stop")
+    func checksMessageStopReason() throws {
+        let limit = """
+        event: message_delta
+        data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
+        """
+        let error = #expect(throws: QueryError.self) {
+            try ClaudeSSEParser.parseEvent(limit)
+        }
+        #expect(error?.type == .outputLimitExceeded)
+        let normal = limit.replacingOccurrences(of: "max_tokens", with: "end_turn")
+        #expect(try ClaudeSSEParser.parseEvent(normal) == nil)
+    }
 }

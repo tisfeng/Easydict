@@ -12,13 +12,21 @@ import Foundation
 struct SSEEventParser {
     // MARK: Internal
 
-    static func consume(_ bytes: URLSession.AsyncBytes, onEvent: (String) throws -> ()) async throws {
+    static func consume(
+        _ bytes: URLSession.AsyncBytes, deliverPendingEvent: Bool = false, onEvent: (String) throws -> ()
+    ) async throws {
         var parser = SSEEventParser()
         for try await byte in bytes {
             try Task.checkCancellation()
             if let frame = parser.append(byte), let event = String(data: frame, encoding: .utf8) {
                 try onEvent(event)
             }
+        }
+        // Some providers send the stop reason without a trailing blank line.
+        if deliverPendingEvent, let frame = parser.takePendingEvent(),
+           let event = String(data: frame, encoding: .utf8) {
+            try Task.checkCancellation()
+            try onEvent(event)
         }
     }
 

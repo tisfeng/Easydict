@@ -10,14 +10,18 @@ import Foundation
 
 // MARK: - ClaudeStreamDelta
 
-/// Represents a `content_block_delta` SSE event from the Anthropic Messages API.
-/// Contains incremental text content during streaming.
+/// Contains text from content blocks or a stop reason from a message delta.
 struct ClaudeStreamDelta: Codable {
     // MARK: - DeltaContent
 
     struct DeltaContent: Codable {
-        let type: String
+        enum CodingKeys: String, CodingKey {
+            case text
+            case stopReason = "stop_reason"
+        }
+
         let text: String?
+        let stopReason: String?
     }
 
     let type: String

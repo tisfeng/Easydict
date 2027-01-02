@@ -8,7 +8,7 @@
 
 import Foundation
 
-/// Resolve rendering policy once per update, including partial results with a terminal OCR error.
+/// Resolve rendering policy once per update, including partial results with a terminal error.
 struct ResultPresentation {
     // MARK: Lifecycle
 
@@ -31,7 +31,7 @@ struct ResultPresentation {
         }
         let showHeadword = (result.dictionaryEntry != nil || result.isDictionaryDefinition) && !result.queryText.isEmpty
             && result.queryFromLanguage.isShortWord(result.queryText)
-        let partial = result.isCombinedOCRFailure && canPlay
+        let partial = canPlay && (result.isCombinedOCRFailure || result.error?.type == .outputLimitExceeded)
         let failure = partial ? nil : error
         let entry = result.dictionaryEntry.map { WordEntry($0, sections: result.youdaoSections) }
         let hiddenSections = result.youdaoSections != nil && entry?.lines.isEmpty == true

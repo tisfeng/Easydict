@@ -49,6 +49,7 @@ public class QueryError: NSError, LocalizedError, @unchecked Sendable {
         case unsupportedQueryType // If query dict type but the service does not support it
         case unsupportedServiceType // HTTP request serviceType not supported
         case contentTypeMismatch // Response Content-Type is not text/event-stream
+        case outputLimitExceeded
 
         // MARK: Public
 
@@ -76,6 +77,8 @@ public class QueryError: NSError, LocalizedError, @unchecked Sendable {
                 I18nHelper.localizedString("error.unsupported_service_type")
             case .contentTypeMismatch:
                 I18nHelper.localizedString("error.content_type_mismatch")
+            case .outputLimitExceeded:
+                I18nHelper.localizedString("error.output_limit_exceeded")
             }
         }
     }

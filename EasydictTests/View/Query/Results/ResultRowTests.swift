@@ -33,6 +33,31 @@ struct ResultRowTests {
         #expect(row.consumeCompletion())
     }
 
+    @Test("A truncated stream preserves partial text and skips completion actions")
+    func truncatedStream() {
+        let service = OpenAIService()
+        let row = ResultRowState(service: service, onlyService: true)
+        row.beginRequest()
+        row.result.isStreamFinished = false
+        let error = QueryError(type: .outputLimitExceeded)
+        service.updateResultText(
+            "Partial text",
+            queryType: .translation,
+            result: row.result,
+            finished: true,
+            error: error
+        )
+
+        #expect(row.result.isStreamFinished)
+        #expect(!row.consumeCompletion())
+        guard case let .text(content) = ResultPresentation(row).body else {
+            Issue.record("Expected a translation with a warning")
+            return
+        }
+        #expect(content.translation == "Partial text")
+        #expect(content.warning == error.localizedDescription)
+    }
+
     @Test("Expand state waits for visible content and empty stream chunks keep loading")
     func expandStateAndEmptyStreamLoading() {
         let service = OpenAIService()

@@ -16,7 +16,7 @@ enum ClaudeSSEParser {
     ///
     /// - Parameter event: A normalized SSE event string.
     /// - Returns: The text delta for `content_block_delta` events, or `nil` for non-content events.
-    /// - Throws: `QueryError` when the event represents an Anthropic stream error.
+    /// - Throws: `QueryError` for an Anthropic stream error or a token limit.
     static func parseEvent(_ event: String) throws -> String? {
         let eventPrefix = "event:"
         let dataPrefix = "data:"
@@ -44,7 +44,7 @@ enum ClaudeSSEParser {
             throw QueryError(type: .api, errorDataMessage: streamError.error.message)
         }
 
-        guard eventType == "content_block_delta",
+        guard eventType == "content_block_delta" || eventType == "message_delta",
               let dataString = jsonDataString,
               let data = dataString.data(using: .utf8)
         else {
@@ -56,6 +56,12 @@ enum ClaudeSSEParser {
             return nil
         }
 
+        if eventType == "message_delta" {
+            if streamDelta.delta?.stopReason == "max_tokens" {
+                throw QueryError(type: .outputLimitExceeded)
+            }
+            return nil
+        }
         return streamDelta.delta?.text
     }
 

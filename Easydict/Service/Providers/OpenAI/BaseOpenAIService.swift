@@ -242,7 +242,7 @@ public class BaseOpenAIService: StreamService {
                 errorDataMessage: String(data: data, encoding: .utf8)
             )
         }
-        let chatResult = try JSONDecoder().decode(ChatResult.self, from: data)
+        let chatResult = try ChatResult.decodeCompleteResponse(from: data)
         guard let content = chatResult.choices.first?.message.content, !content.isEmpty else {
             throw QueryError(type: .noResult)
         }
@@ -366,6 +366,7 @@ public class BaseOpenAIService: StreamService {
             .unsupportedLanguage,
             .unsupportedQueryType,
             .api,
+            .outputLimitExceeded,
             .timeout,
         ]
         return preferredTypes.contains(retryError.type)
@@ -560,4 +561,17 @@ final class OpenAIStreamTaskControl: @unchecked Sendable {
 
     private let lock = NSLock()
     private var activeRequest: ActiveRequest?
+}
+
+// MARK: - ChatResult
+
+extension ChatResult {
+    /// Reject incomplete non-streaming responses before returning text or OCR results.
+    static func decodeCompleteResponse(from data: Data) throws -> ChatResult {
+        let result = try JSONDecoder().decode(ChatResult.self, from: data)
+        if result.choices.first?.finishReason == "length" {
+            throw QueryError(type: .outputLimitExceeded)
+        }
+        return result
+    }
 }
