@@ -104,7 +104,7 @@ final class QueryViewController: NSViewController {
 
     func updateQueryTextAndParagraphStyle(_ text: String, actionType: ActionType) {
         if actionType != .ocrQuery, actionType != .pasteboardOCR, actionType != .screenshotOCR {
-            session.ocr.cancelOCR()
+            session.cancelOCRForNonOCRUpdate()
             table.input.startLoadingAnimation(false)
             table.input.resetFormulaPreview()
             model.ocrImage = nil
@@ -235,7 +235,7 @@ final class QueryViewController: NSViewController {
         let info = note.userInfo
         let autoQuery = info?[UserInfoKey.autoQuery] as? Bool ?? false
         if let identifier = info?[UserInfoKey.serviceType] as? String, !identifier.isEmpty {
-            session.results.update(identifier, autoQuery: autoQuery)
+            session.updateService(identifier, autoQuery: autoQuery)
             return
         }
         let type = QueryWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? QueryWindowType.none.rawValue)

@@ -34,6 +34,7 @@ public enum ShortcutAction: String, Identifiable, CaseIterable {
     // In App shortcuts
     case clearInput
     case clearAll
+    case toggleAppendMode
     case replaceNewlineWithSpace
     case copy
     case copyFirstResult
@@ -152,6 +153,19 @@ extension ShortcutAction {
                     let message = isOn
                         ? String(localized: "shortcut.auto_select_text.on", bundle: I18nHelper.shared.localizedBundle)
                         : String(localized: "shortcut.auto_select_text.off", bundle: I18nHelper.shared.localizedBundle)
+                    AppToast.banner(message, kind: .info)
+                }
+            ),
+            .toggleAppendMode: .init(
+                title: "shortcut.append_mode.action.title",
+                icon: .textBadgePlus,
+                defaultsKey: .toggleAppendModeShortcut,
+                action: {
+                    let isOn = !Defaults[.enableAppendMode]
+                    Defaults[.enableAppendMode] = isOn
+                    let message = isOn
+                        ? String(localized: "shortcut.append_mode.toast.on", bundle: I18nHelper.shared.localizedBundle)
+                        : String(localized: "shortcut.append_mode.toast.off", bundle: I18nHelper.shared.localizedBundle)
                     AppToast.banner(message, kind: .info)
                 }
             ),

@@ -43,7 +43,7 @@ final class QueryResults {
         onReload?()
     }
 
-    func update(_ identifier: String, autoQuery: Bool) {
+    func update(_ identifier: String, autoQuery: Bool, startQuery: Bool = true) {
         guard let index = rows.firstIndex(where: { $0.service.serviceTypeWithUniqueIdentifier() == identifier })
         else { return }
         let old = rows[index]
@@ -59,7 +59,7 @@ final class QueryResults {
         if first === old { first = row }
         service.enabledQuery = true
         onReload?()
-        start(row)
+        if startQuery { start(row) }
     }
 
     func reset() {

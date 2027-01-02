@@ -86,7 +86,10 @@ final class ResultRowState {
         pendingCopy = false
         addedToAnki = false
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
-        showReplacement = actions.contains(result.queryModel.actionType) && EventMonitor.shared.isSelectedTextEditable
+        showReplacement = actions.contains(result.queryModel.actionType)
+            && !result.queryModel.isAppendedQuery
+            && !result.queryModel.isReplacementInvalidated
+            && EventMonitor.shared.isSelectedTextEditable
     }
 
     func beginRequest() {
@@ -127,6 +130,11 @@ final class ResultRowState {
 
     func disableReplacement() {
         showReplacement = false
+    }
+
+    func expandManually() {
+        isExpanded = true
+        wasManuallyExpanded = true
     }
 
     func toggleMarkdown() {

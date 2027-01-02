@@ -13,6 +13,8 @@ import Magnet
 // MARK: - ShortcutManager
 
 class ShortcutManager {
+    // MARK: Internal
+
     static let shared = ShortcutManager()
 
     var conflictingShortcutTitle = ""
@@ -21,11 +23,29 @@ class ShortcutManager {
         // Set default shortcuts for first launch
         if Defaults[.firstLaunch] {
             Defaults[.firstLaunch] = false
+            Defaults[.toggleAppendModeShortcutMigrated] = true
             setDefaultShortcutKeys()
+        } else {
+            migrateShortcutsIfNeeded()
         }
 
         // Bind global shortcut actions
         setupGlobalShortcutActions()
+    }
+
+    // MARK: Private
+
+    private func migrateShortcutsIfNeeded() {
+        guard !Defaults[.toggleAppendModeShortcutMigrated] else { return }
+        Defaults[.toggleAppendModeShortcutMigrated] = true
+        if Defaults[.toggleAppendModeShortcut] == nil,
+           let defaultKeyCombo = KeyCombo(key: .a, cocoaModifiers: [.command, .shift]),
+           !ShortcutManager.validateShortcutConfictBySavedShortcut(
+               defaultKeyCombo,
+               excluding: .toggleAppendMode
+           ) {
+            Defaults[.toggleAppendModeShortcut] = defaultKeyCombo
+        }
     }
 }
 

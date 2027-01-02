@@ -124,25 +124,47 @@ final class QueryWindowManager {
 
         selection.record(query, action: action)
         let controller = window.controller
-        if window.isPinned {
-            controller.updateQueryTextAndParagraphStyle(query, actionType: action)
+        let shouldAutoQuery = autoQuery ?? config.autoQuerySelectedText
+        let baseText = controller.session.committedInputText
+        if config.enableAppendMode, isSelection, !baseText.trim().isEmpty, QueryURL.isAppURLInput(query) {
+            if window.isPinned, window.isVisible {
+                selection.dismissIcon()
+                focus(window)
+            } else {
+                present(window, at: location, allowingGrowth: false)
+            }
+            return
+        }
+        let shouldAppend = config.enableAppendMode && isSelection && !query.isEmpty && !baseText.trim().isEmpty
+        let shouldSkipReset = window.isPinned
+            || (shouldAppend && window.isVisible && shouldAutoQuery)
+        let targetText = shouldAppend ? QuerySession.combinePreviousText(baseText, with: query) : query
+
+        if shouldSkipReset {
+            selection.dismissIcon()
+            controller.session.model.isAppendedQuery = shouldAppend
+            controller.session.model.isReplacementInvalidated = false
+            controller.updateQueryTextAndParagraphStyle(targetText, actionType: action)
             focus(window)
         } else {
             controller.reset()
+            controller.session.model.isAppendedQuery = shouldAppend
+            controller.session.model.isReplacementInvalidated = false
             let followsMouse = isSelection && !query.isEmpty && placement.followsMouse(type)
             if followsMouse, let screen = QueryWindowGeometry.mouseScreen {
                 placement.use(screen)
-                controller.updateQueryTextAndParagraphStyle(query, actionType: action)
+                controller.updateQueryTextAndParagraphStyle(targetText, actionType: action)
             } else {
                 controller.session.model.actionType = action
             }
             present(window, at: location, allowingGrowth: followsMouse)
-            if !followsMouse { controller.updateQueryTextAndParagraphStyle(query, actionType: action) }
+            if !followsMouse { controller.updateQueryTextAndParagraphStyle(targetText, actionType: action) }
         }
-        if autoQuery ?? config.autoQuerySelectedText {
-            controller.startQueryText(query, actionType: action)
-        } else if !query.isEmpty {
-            controller.session.detect()
+        if shouldAutoQuery {
+            controller.startQueryText(targetText, actionType: action)
+        } else {
+            if shouldAppend || !shouldSkipReset { controller.session.results.reset() }
+            if !targetText.isEmpty { controller.session.detect() }
         }
         if config.autoCopySelectedText { query.copyToPasteboard() }
     }
@@ -266,7 +288,11 @@ final class QueryWindowManager {
             window.resultGrowthAnchor = nil
             placement.use(target)
         }
-        window.controller.reset()
+        let preserveExistingAppendResults = config.enableAppendMode
+            && !window.controller.session.committedInputText.trim().isEmpty
+        if !preserveExistingAppendResults {
+            window.controller.reset()
+        }
         if screen != nil, window.isPinned, window.isVisible {
             focus(window)
         } else if let target {

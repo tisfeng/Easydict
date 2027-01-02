@@ -226,6 +226,7 @@ struct TranslationBehaviorSheet: View {
         Form {
             Section {
                 Toggle("setting.translation.clear_input_when_translating", isOn: $clearInput)
+                Toggle("setting.general.input.enable_append_mode", isOn: $enableAppendMode)
                 Toggle(
                     "setting.translation.keep_prev_result_when_selected_text_is_empty",
                     isOn: $keepPrevResultWhenEmpty
@@ -277,6 +278,7 @@ struct TranslationBehaviorSheet: View {
     @Default(.autoCopyFirstTranslatedText) private var autoCopyFirstTranslatedText
 
     @Default(.clearQueryWhenInputTranslate) private var clearInput
+    @Default(.enableAppendMode) private var enableAppendMode
     @Default(.keepPrevResultWhenSelectTranslateTextIsEmpty) private var keepPrevResultWhenEmpty
     @Default(.selectQueryTextWhenWindowActivate) private var selectQueryTextWhenWindowActivate
 
