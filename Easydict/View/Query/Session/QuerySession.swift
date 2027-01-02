@@ -288,7 +288,7 @@ final class QuerySession {
         let mode: ResultGrowth = combined?.deliversIncrementalOCRTranslation == false ? .batch : .incremental
         let progress: (String) -> () = { [weak self] text in
             guard let self, ocrRequestToken == requestToken else { return }
-            if hasAppendPrefix, QueryURL.isAppURLInput(text) { return }
+            if hasAppendPrefix, QueryURL.isOCRAppURL(text) { return }
             streamed = true
             onLoading?(false)
             if hasAppendPrefix, let prefix = ocrPrefixText, !prefix.isEmpty {
@@ -517,7 +517,7 @@ extension QuerySession {
             return
         }
         let ocrText = model.inputText
-        if appendContext != nil, ocrText.trim().isEmpty || QueryURL.isAppURLInput(ocrText) {
+        if appendContext != nil, ocrText.trim().isEmpty || QueryURL.isOCRAppURL(ocrText) {
             restoreIfAppending()
             return
         }
@@ -541,6 +541,9 @@ extension QuerySession {
                     isAppend: appendContext != nil
                 )
             }
+            return
+        }
+        if QueryURL.isOCRAppURL(ocrText) {
             return
         }
         guard autoQuery else {

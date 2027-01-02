@@ -85,6 +85,10 @@ enum QueryURL {
         isAppURL(text) || isAppURL(text.handlingInputText())
     }
 
+    static func isOCRAppURL(_ text: String) -> Bool {
+        matchesOCRAppURL(text) || matchesOCRAppURL(text.handlingInputText())
+    }
+
     static func text(from rawURL: String) -> String? {
         guard let separator = rawURL.range(of: "://query?text="),
               isAppScheme(String(rawURL[..<separator.lowerBound])) else { return nil }
@@ -101,5 +105,21 @@ enum QueryURL {
 
     private static func isAppScheme(_ scheme: String) -> Bool {
         ["easydict", "easydictd"].contains(scheme.lowercased())
+    }
+
+    private static func matchesOCRAppURL(_ text: String) -> Bool {
+        if isAppURL(text) { return true }
+        let cleaned = text.removeInvisibleChar().trim()
+        guard let colon = cleaned.firstIndex(of: ":"),
+              isAppScheme(String(cleaned[..<colon]).trim()) else { return false }
+        var index = cleaned.index(after: colon)
+        for _ in 0 ..< 2 {
+            while index < cleaned.endIndex, cleaned[index].isWhitespace {
+                index = cleaned.index(after: index)
+            }
+            guard index < cleaned.endIndex, cleaned[index] == "/" else { return false }
+            index = cleaned.index(after: index)
+        }
+        return true
     }
 }

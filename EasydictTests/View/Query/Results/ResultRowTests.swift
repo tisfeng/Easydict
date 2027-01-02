@@ -536,6 +536,19 @@ extension AppendModeOCRTests {
 
             finished = false
             session.recognize(
+                makePlanTestImage("easydict: //query?text=hello", width: 960),
+                action: .ocrQuery,
+                autoQuery: true
+            )
+            try await waitForCondition(iterations: 3000) { finished && !isLoading }
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(session.model.inputText == "Hello")
+            #expect(autoRow.result.translatedText == "[English] Hello")
+            #expect(autoService.recordedRequests.count == 1)
+            #expect(manualService.recordedRequests.isEmpty)
+
+            finished = false
+            session.recognize(
                 makePlanTestImage("easydictd://query?text=debug", width: 960),
                 action: .ocrQuery,
                 autoQuery: false
@@ -629,6 +642,35 @@ extension AppendModeOCRTests {
             session.start("External query", action: .invokeQuery)
             try? await Task.sleep(for: .milliseconds(100))
             #expect(manualService.recordedRequests.isEmpty)
+        }
+    }
+
+    @Test("OCR app URL check tolerates whitespace inside known app scheme separators without affecting regular text")
+    func ocrAppURLToleratesSeparatorWhitespaceOnlyForAppSchemes() {
+        let ocrAppURLs = [
+            "easydict://query?text=hello",
+            "easydict: //query?text=hello",
+            "easydict ://query?text=hello",
+            "easydict:/ /query?text=hello",
+            "easydict : / /query?text=hello",
+            "EasyDictD: //query?text=debug",
+        ]
+        for text in ocrAppURLs {
+            #expect(QueryURL.isOCRAppURL(text))
+        }
+        #expect(!QueryURL.isAppURL("easydict: //query?text=hello"))
+        #expect(!QueryURL.isAppURLInput("easydict: //query?text=hello"))
+
+        let regularTexts = [
+            "https://example.com",
+            "https: //example.com",
+            "easydict: hello",
+            "easydict: /path/to/file",
+            "Hello easydict: //query?text=hello",
+            "easydict: a // b",
+        ]
+        for text in regularTexts {
+            #expect(!QueryURL.isOCRAppURL(text))
         }
     }
 }
