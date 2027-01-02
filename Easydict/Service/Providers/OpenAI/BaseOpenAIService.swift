@@ -60,6 +60,12 @@ public class BaseOpenAIService: StreamService {
         }
     }
 
+    /// Reference to the in-flight non-streaming task so `cancelStream()` can cancel it.
+    /// Internal so the Responses transport in ResponsesAPI.swift shares the same slot.
+    var nonStreamingTask: Task<(), Never>?
+
+    let streamTaskControl = OpenAIStreamTaskControl()
+
     override func contentStreamTranslate(
         _ text: String,
         from: TranslationLanguage,
@@ -83,6 +89,13 @@ public class BaseOpenAIService: StreamService {
             return AsyncThrowingStream { continuation in
                 continuation.finish(throwing: error)
             }
+        }
+
+        // Responses wire format: same prompts as `input` items instead of chat
+        // `messages`. The endpoint must be the `/v1/responses` URL.
+        if openAIAPIType == .responses {
+            let messages = chatMessageDicts(chatQueryParam)
+            return responsesContentStream(messages: messages)
         }
 
         return contentStream(messages: chatHistory)
@@ -280,11 +293,6 @@ public class BaseOpenAIService: StreamService {
     /// Temporary override for streaming during validate retry. `nil` means use the persisted value.
     private var streamingOverride: Bool?
 
-    /// Reference to the in-flight non-streaming task so `cancelStream()` can cancel it.
-    private var nonStreamingTask: Task<(), Never>?
-
-    private let streamTaskControl = OpenAIStreamTaskControl()
-
     private func imageQuery(_ imageURL: String, prompt: String) -> ChatQuery {
         let message: OpenAIChatMessage = .user(.init(content: .contentParts([
             .text(.init(text: prompt)),
@@ -314,6 +322,34 @@ public class BaseOpenAIService: StreamService {
     private func failedContentStream(error: Error) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { continuation in
             continuation.finish(throwing: error)
+        }
+    }
+
+    /// Responses wire format transport. Reuses the shared request validation hook and
+    /// normalizes the endpoint suffix for the selected `OpenAIAPIType`.
+    private func responsesContentStream(messages: [ChatMessage])
+        -> AsyncThrowingStream<String, any Error> {
+        do {
+            let endpoint = try validateChatStreamRequest()
+            result.isStreamFinished = false
+
+            let url = normalizedRequestURL(endpoint: endpoint, apiType: openAIAPIType)
+            if usesStreamingTransport {
+                return responsesStreamTranslate(
+                    messages: messages,
+                    model: model,
+                    url: url,
+                    apiKey: apiKey
+                )
+            }
+            return responsesNonStreamingTranslate(
+                messages: messages,
+                model: model,
+                url: url,
+                apiKey: apiKey
+            )
+        } catch {
+            return failedContentStream(error: error)
         }
     }
 
@@ -469,6 +505,8 @@ public class BaseOpenAIService: StreamService {
         } else if Array(lowercasedParts.suffix(2)) == ["chat", "completions"] {
             parts.removeLast(2)
         } else if lowercasedParts.last == "completions" {
+            parts.removeLast()
+        } else if lowercasedParts.last == "responses" {
             parts.removeLast()
         } else if lowercasedParts.last == "models" {
             parts.removeLast()

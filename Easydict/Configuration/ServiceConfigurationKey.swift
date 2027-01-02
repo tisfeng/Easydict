@@ -59,5 +59,7 @@ enum ServiceConfigurationKey: String {
     case responseSpeed = "ResponseSpeed"
     case reasoningEffort = "ReasoningEffort"
     // Effort level for agent CLI services using raw String storage.
+    case apiType = "APIType"
+    case customHeaders = "CustomHeaders"
     case cliEffort = "CLIEffort"
 }
