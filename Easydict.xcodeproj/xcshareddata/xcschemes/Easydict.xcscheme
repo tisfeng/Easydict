@@ -82,7 +82,7 @@
          <AdditionalOption
             key = "MallocScribble"
             value = ""
-            isEnabled = "YES">
+            isEnabled = "NO">
          </AdditionalOption>
          <AdditionalOption
             key = "PrefersMallocStackLoggingLite"
@@ -92,7 +92,7 @@
          <AdditionalOption
             key = "MallocStackLogging"
             value = ""
-            isEnabled = "YES">
+            isEnabled = "NO">
          </AdditionalOption>
       </AdditionalOptions>
    </LaunchAction>
