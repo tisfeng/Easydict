@@ -97,7 +97,7 @@
     优先复用本次验证已脱敏的对比截图；若缺少修改前截图，可在独立 worktree 或临时 checkout `base` 截取（不污染当前工作树），无法截取时如实说明缺口。
   - **新增界面或入口**：注明新增并附 After 实测截图。
   - **时序变化**：动画、流式输出、手势或多步交互优先用短录屏或 GIF。仅时序变化可单用录屏或 GIF，静态界面也有变化时仍须附图。环境受限无法取得必要媒体时说明原因并标记缺口。
-  - 上传前逐项检查隐私。本地附件依赖 gh 能按正文相对路径替换引用，缺少此能力时先在网页上传再用 URL。
+  - 上传前逐项检查隐私。优先复用有效 HTTPS 链接，缺少链接时优先用 gh 上传。
 - **交付核验**：在最终 PR 渲染页展开折叠内容，核实演示位置、表格、每张图的加载和视频播放，对照上述范围确认内容仍符合当前 head。复用旧图也须核实。链接存在、上传成功或 `needs_media=false` 均不能证明覆盖完整。
   - 缺失、打不开、过时、覆盖不足或无法核实时，按 `needs_media=true` 报告部分完成，列明缺口和原因。已有 PR 严守[媒体修改权限](#已有-pr-更新与漂移检查)，无权补图时保留原文。
 - **CLI 参数**：完整差异涉及 UI 时，`plan` 和 `apply` 均传 `--ui-change`，已知缺口同时传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。自定义正文和 `--update-existing` 下这些标记只影响核验提示和结果，不改正文，也不授予媒体修改权限。以下附件参数仅用于新建时的默认模板。
@@ -108,7 +108,10 @@
 - **建后补传与部分失败恢复**：
   - `pr_verification.status` 仅代表 PR 核验。附件部分失败或复用未上传时，`needs_media=true`，
     `pr_verification.attachments_status` 分别为 `partial_failure` 或 `skipped_reused_pr`。先核对已有附件，再按需补传。
-  - 禁止直接运行 `gh pr edit --attach`（会写回旧正文）；须先 `gh pr view` 确认无人并发修改，在 GitHub 网页上传附件取得 URL 后，使用 `gh pr edit <number> --repo <repo> --body-file <file>` 更新正文，并核实渲染页图片/视频可正常加载播放。
+  - 更新已有 PR 时从最新 `inspect` 正文开始，保留现有链接、勾选和手工编辑。把脱敏文件和正文放在工作树外同一目录，每个附件引用一次，如 `![设置](./after.png)`、`![查询](./word.png)`。视频用独占段落的 `![](./demo.mp4)`。
+  - 在 `plan` 和 `apply` 同传 `--update-existing --body-file /tmp/demo/body.md --allow-media-change --attach ./after.png --attach ./word.png` 和[并发锁](#并发防覆盖与已知边界)。最多 50 个文件，使用简单文件名。核对 `body_diff` 和 `attachments`，有附件时 `expected_new_body_sha256` 同时锁定正文、有序路径和文件摘要。
+  - 脚本检查本机 [gh pr edit 的 --attach 支持](https://cli.github.com/manual/gh_pr_edit)，始终同时传完整 `--body-file`，禁止裸追加。旧 gh、权限不足或引用格式不支持时，优先复用 URL，确需上传才在授权范围内用网页取得 HTTPS URL。重新读取 PR，按普通正文更新流程预览并执行，不传 `--attach`。
+  - 即使 gh 报错也可能已部分写入。脚本回读并仅接受指定位置的附件替换。遇到 `attachment_warning` 或结果不明时重新 `inspect`，保留成功链接，仅按核实后的 `missing_attachments` 或实际缺口重新预览补传一次。全部生效则只复验。并发改动或无法判断时停止，不重放旧正文。
   - 若 `apply` 部分上传失败并返回已创建 PR URL 与 `attachment_warning`，禁止重复新建 PR，先读回同一 PR 再补传缺失项。
 
 ## 已有 PR 更新与漂移检查
@@ -137,18 +140,18 @@
 - 更新模式的正文修改统一使用单一入口 `--body-file <path|->`（支持 `-` 从 stdin 读入，保留原文换行；省略 `--body-file` 表示仅推代码或仅改标题，不动正文；禁用新建模式的分节/媒体拼装参数）。
   - 调用方应基于 `inspect` 读出的远程 `body` 做最小局部编辑，完整保留未改动节区与维护者备注。
 - 默认严格保护远程媒体（比较时容许 CRLF 和 LF 的差异，写回沿用远端媒体节原始换行）：逐字节保留远程 `效果演示 / Demo`、`截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、对比表格、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。
-  - 仅在用户明确要求或本轮增量引起 UI 实际变动、原有对比/截图已过时需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
+  - 仅在用户明确要求或本轮增量引起 UI 实际变动、原有对比/截图已过时需补图/换图时，按[验证附件交付](#验证附件交付)显式传 `--allow-media-change` 并预览确认。
 - 仅当 `title` 或规范化后的 `body`（忽略 CRLF 与末尾单个换行）存在实质漂移时，`plan --update-existing` 生成 `body_diff` 并在 `apply --update-existing` 中调用 `gh pr edit --repo <repo>`（仅传发生变化的 `--title` / `--body-file`）。
-  - 无实质漂移时仅快进推送代码，不动正文。
+  - 补传例外：远端仍有失败的本地引用时，即使文本相同也需带完整正文执行附件替换。无附件且无实质漂移时仅快进推送代码，不动正文。
 
 ### 并发防覆盖与已知边界
 
-- `plan --update-existing` 可传入 `inspect` 得到的 `--expected-pr-updated-at` 与 `--expected-pr-body-sha256` 及早拦截并发编辑。
+- `plan --update-existing` 传入 `inspect` 得到的 `--expected-pr-updated-at` 与 `--expected-pr-body-sha256` 及早拦截并发编辑（使用 `--attach` 时必传，其他情况可选）。
 - `apply --update-existing` 强制校验 `--expected-head-sha`、`--expected-base-sha`、`--expected-pr-updated-at`、`--expected-pr-body-sha256`（可选传 `--expected-pr-title`，传 `--body-file` 时加 `--expected-new-body-sha256`）。
 - 推送前同时校验同分支无其他未漂移检查的兄弟 PR 或同 base 重复 PR。
 - 推送前先校验 `updatedAt`、原始 `body_sha256`、实时 base SHA 与原 `title`。
 - 由于 `git push` 会刷新 GitHub 的 `updatedAt`，发生分支推送后、调用 `gh pr edit` 前再次 `gh pr view` 确认 `headRefOid` 已推进至目标 SHA 且实时 base SHA、原始 `body_sha256`、标题与草稿未变（未推代码时同时要求 `updatedAt` 仍严格未变）。
-- `gh pr edit --body-file` 不提供服务端条件原子写，最后一次读取与写入之间仍有极短竞态窗口。编辑命令报错也可能已写入，须先回读。
+- `gh pr edit --body-file` 不提供服务端条件原子写，最后一次读取与写入之间仍有竞态窗口，上传耗时会延长该窗口。编辑命令报错也可能已写入，须先回读。
 
 ### Agent 恢复
 

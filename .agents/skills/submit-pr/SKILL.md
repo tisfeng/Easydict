@@ -44,6 +44,7 @@ PR 正文默认使用自带[固定模板](assets/pull_request_template.md)；若
      按相同参数加 `--expected-plan-sha256 <plan_sha256>` 运行 `apply`，指纹变化时停止并重新预览。
    - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护。\
      有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止）。\
+     获准补图或换图时优先按[附件流程](references/workflow.md#验证附件交付)在预览和执行中同传 `--allow-media-change --attach ./after.png`，复用已有 URL。\
      再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。\
      仅已有开放 PR 可在 base 领先或合并冲突时快进推送或只改描述。\
      按目标仓库实时分支引用判断 base 漂移（PR 的 `baseRefOid` 仅作元数据），按唯一 merge-base 核对完整差异，按旧远程 head 核对增量，报告 base 是否已包含在本地 HEAD 及 GitHub 合并状态。\

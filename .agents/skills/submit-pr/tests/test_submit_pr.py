@@ -63,6 +63,22 @@ def seed_repo(root: Path) -> tuple[Path, Path, str, str]:
 
 
 class SubmitPRTests(unittest.TestCase):
+    def test_update_attachment_scope_and_exact_readback(self) -> None:
+        args = make_args(True, body_file="body.md", attach=["./a.png"])
+        with self.assertRaisesRegex(sp.SubmitPRError, "--allow-media-change"):
+            sp.validate_update_flags(args)
+        args.allow_media_change = True
+        with self.assertRaisesRegex(sp.SubmitPRError, "from inspect"):
+            sp.validate_update_flags(args)
+        body = "- [x] kept\n\n![A](./a.png)\n\n![](./demo.mp4)"
+        uploads = {"./demo.mp4": "video", "./a.png": "image"}
+        url = "https://github.com/user-attachments/assets/"
+        remote = body.replace("./a.png", url + "abc").replace("![](./demo.mp4)", url + "def")
+        self.assertEqual(sp.verify_update_uploads(body, remote, uploads), [])
+        for changed in (remote.replace("[x]", "[ ]"), remote.replace("github.com", "example.org"), remote + " extra"):
+            with self.assertRaisesRegex(sp.SubmitPRError, "unexpected"):
+                sp.verify_update_uploads(body, changed, uploads)
+
     def test_condense_verification_without_rewriting_legacy_sections(self) -> None:
         history = [
             "✅ abc1234 构建通过", "✅ def5678 再次构建", "✅ 静态检查", "✅ 单测",
@@ -417,9 +433,19 @@ class SubmitPRTests(unittest.TestCase):
                             tip = git(repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "advance again")
                             git(repo, "push", "origin", f"{tip}:refs/heads/main")
                     return res
+                if cmd == ["gh", "pr", "edit", "--help"]:
+                    return subprocess.CompletedProcess(cmd, 0, "  --attach file" if not state.get("legacy") else "--body-file", "")
                 if cmd[:3] == ["gh", "pr", "edit"]:
                     state["edits"] = int(state["edits"]) + 1
                     pr["body"] = Path(cmd[cmd.index("--body-file") + 1]).read_bytes().decode("utf-8")
+                    paths = [Path(cmd[i + 1]) for i, flag in enumerate(cmd) if flag == "--attach"]
+                    for i, path in enumerate(paths):
+                        self.assertEqual(path.parent, Path(cmd[cmd.index("--body-file") + 1]).parent)
+                        self.assertEqual(path.read_bytes(), path.name.encode())
+                        if i:
+                            raise sp.SubmitPRError("upload interrupted")
+                        url = "https://github.com/user-attachments/assets/" + path.stem
+                        pr["body"] = str(pr["body"]).replace("./" + path.name, url)
                     if "--title" in cmd:
                         pr["title"] = cmd[cmd.index("--title") + 1]
                     pr["updatedAt"] = "2026-12-11T08:05:05Z"
@@ -544,6 +570,44 @@ class SubmitPRTests(unittest.TestCase):
                 with self.assertRaisesRegex(sp.SubmitPRError, "body changed concurrently"):
                     sp.apply_command(make_args(True, command="apply", body_file=str(bf), **lock_kwargs(plan2)), repo)
                 self.assertEqual(state["edits"], 3)
+                # Retry a partial edit from the latest remote body, without another text change.
+                state["mutate_on_push"] = None
+                refs = ["./after.png", "./word.png"]
+                for ref in refs:
+                    (bf.parent / ref).write_bytes(Path(ref).name.encode())
+                bf.write_text(str(pr["body"]) + "\n![A](./after.png) | ![B](./word.png)\n")
+                options = dict(body_file=str(bf), attach=refs, allow_media_change=True,
+                               expected_pr_body_sha256=sp.body_fingerprint(pr["body"]), expected_pr_updated_at=pr["updatedAt"])
+                state["legacy"] = True
+                with self.assertRaisesRegex(sp.SubmitPRError, "HTTPS"):
+                    sp.plan_command(make_args(True, **options), repo)
+                state["legacy"] = False
+                with self.assertRaisesRegex(sp.SubmitPRError, "no --attach: ./word.png"):
+                    sp.plan_command(make_args(True, **(options | {"attach": refs[:1]})), repo)
+                preview = sp.plan_command(make_args(True, **options), repo)
+                edit = make_args(True, command="apply", **(options | lock_kwargs(preview)))
+                (bf.parent / refs[0]).write_bytes(b"changed")
+                with self.assertRaisesRegex(sp.SubmitPRError, "changed after preview"):
+                    sp.apply_command(edit, repo)
+                self.assertEqual(state["edits"], 3)
+                (bf.parent / refs[0]).write_bytes(b"after.png")
+                partial = sp.apply_command(edit, repo)
+                self.assertEqual(partial["missing_attachments"], ["./word.png"])
+                self.assertTrue(partial["needs_media"])
+                self.assertIn("upload interrupted", partial["attachment_warning"])
+                with self.assertRaisesRegex(sp.SubmitPRError, "body changed concurrently"):
+                    sp.apply_command(edit, repo)
+                bf.write_text(str(pr["body"]))
+                options["attach"] = refs[1:]
+                options.update(expected_pr_body_sha256=partial["pr_body_sha256"], expected_pr_updated_at=partial["pr_updated_at"])
+                retry = sp.plan_command(make_args(True, **options), repo)
+                self.assertFalse(retry["has_body_drift"])
+                done = sp.apply_command(make_args(True, command="apply", **(options | lock_kwargs(retry))), repo)
+                self.assertEqual(done["pr_verification"]["attachments_status"], "uploaded")
+                self.assertEqual(state["edits"], 5)
+                self.assertIn("kept.png", pr["body"])
+                self.assertIn("assets/after", pr["body"])
+                self.assertIn("assets/word", pr["body"])
                 sibling = git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "other contributor")
                 git(repo, "push", "origin", f"{sibling}:refs/heads/feat/demo")
                 pr["headRefOid"] = sibling

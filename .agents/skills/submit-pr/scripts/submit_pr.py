@@ -1299,6 +1299,10 @@ def validate_update_flags(args: argparse.Namespace) -> None:
     pr_num = getattr(args, "pr", None)
     allow_media = bool(getattr(args, "allow_media_change", False))
     allow_stale = bool(getattr(args, "allow_stale_references", False))
+    if getattr(args, "attach", None) and not (update_existing and allow_media and body_file and body_file != "-"):
+        raise SubmitPRError("--attach requires --update-existing --allow-media-change and a local --body-file")
+    if getattr(args, "attach", None) and not (args.expected_pr_body_sha256 and args.expected_pr_updated_at):
+        raise SubmitPRError("--attach requires --expected-pr-body-sha256 and --expected-pr-updated-at from inspect")
 
     if not update_existing:
         used = [
@@ -1768,9 +1772,73 @@ def inspect_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]
     return out
 
 
+def prepare_update_uploads(
+    args: argparse.Namespace, repo_root: Path, permission: str | None, remote: str, body: str, stage: Path | None,
+) -> dict[str, str]:
+    """Freeze explicit sibling files only. Never discover uploads from remote Markdown."""
+    if len(args.attach) > 50:
+        raise SubmitPRError("at most 50 files can be attached")
+    help_text = run_command(["gh", "pr", "edit", "--help"], cwd=repo_root).stdout
+    if not re.search(r"^\s*--attach\b", help_text, re.M) or permission not in UPLOAD_PERMISSIONS:
+        raise SubmitPRError(f"gh pr edit --attach unavailable (viewerPermission={permission}); use HTTPS media URLs")
+    tokens = _extract_media_tokens(body)
+    for kind, ref in tokens - _extract_media_tokens(remote):
+        path = Path(ref)
+        if (kind == "img" and ref == f"./{path.name}" and path.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS
+                and ref not in args.attach):
+            raise SubmitPRError(f"new local media reference has no --attach: {ref}")
+    uploads: dict[str, str] = {}
+    for ref in args.attach:
+        path = Path(args.body_file).parent / ref
+        ext = path.suffix.lower()
+        if ref != f"./{path.name}" or re.search(r"[\s()<>#?\\%]", ref) or ext not in IMAGE_EXTS | VIDEO_EXTS:
+            raise SubmitPRError("--attach expects ./filename.ext beside --body-file")
+        if ref in uploads or tokens["img", ref] != 1 or body.count(ref) != 1 or f"]({ref})" not in body:
+            raise SubmitPRError(f"expected one visible Markdown image reference for {ref}")
+        if ext in VIDEO_EXTS and not re.search(rf"(?:\A|\n\n)!\[\]\({re.escape(ref)}\)(?:\n\n|\n?\Z)", normalize_newlines(body)):
+            raise SubmitPRError(f"place ![]({ref}) in a standalone paragraph for video playback")
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise SubmitPRError(f"expected a nonempty regular file for {ref}")
+        try:
+            if stage:
+                path = Path(shutil.copyfile(path, stage / path.name))
+            with path.open("rb") as stream:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            uploads[ref] = digest.hexdigest()
+        except OSError as err:
+            raise SubmitPRError(f"cannot prepare {ref}: {err}") from err
+    return uploads
+
+
+def verify_update_uploads(body: str, actual: str, uploads: dict[str, str]) -> list[str]:
+    """Accept only in-place asset substitutions, including an unchanged failed upload."""
+    slots = {f"![]({ref})" if Path(ref).suffix.lower() in VIDEO_EXTS else ref: ref for ref in uploads}
+    expected = normalize_newlines(body)
+    observed = normalize_newlines(actual)
+    missing = []
+    for slot in sorted(slots, key=expected.index):
+        prefix, _, expected = expected.partition(slot)
+        if not observed.startswith(prefix):
+            raise SubmitPRError("unexpected PR body change during attachment upload; re-run inspect")
+        observed = observed[len(prefix):]
+        if observed.startswith(slot):
+            missing.append(slots[slot])
+            observed = observed[len(slot):]
+        elif asset := re.match(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", observed):
+            observed = observed[asset.end():]
+        else:
+            raise SubmitPRError(f"unexpected replacement for {slots[slot]}; re-run inspect")
+    if not bodies_equal(expected, observed):
+        raise SubmitPRError("unexpected PR body change after attachment upload; re-run inspect")
+    return missing
+
+
 def build_update_plan(
     args: argparse.Namespace, repo_root: Path, context: RepositoryContext, protected: set[str],
     *, include_remote: bool, status_text: str | None = None, validated: set[str],
+    stage: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     common, pr, commits, files = _collect_update_state(
         args, repo_root, context, protected,
@@ -1839,6 +1907,11 @@ def build_update_plan(
         "files": files,
         "proposed_drift_signals": drift_signals,
     }
+    if getattr(args, "attach", None):
+        uploads = prepare_update_uploads(args, repo_root, context.base_viewer_permission, snap["body"], proposed_body, stage)
+        plan["attachments"] = uploads
+        plan["expected_new_body_sha256"] = body_fingerprint(proposed_body + "\0" + json.dumps(uploads))
+        plan["has_substantive_drift"] = True
     return plan, pr
 
 
@@ -1940,7 +2013,7 @@ def _ensure_no_stale_sibling_prs(
         )
 
 
-def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
+def apply_update_existing(args: argparse.Namespace, repo_root: Path, stage: Path) -> dict[str, Any]:
     missing_locks = [
         flag for flag, val in (
             ("--expected-head-sha", getattr(args, "expected_head_sha", None)),
@@ -1968,7 +2041,7 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         ["git", "fetch", "--no-tags", context.base_remote, f"refs/heads/{context.base_branch}:refs/remotes/{context.base_remote}/{context.base_branch}"],
         cwd=repo_root,
     )
-    plan, pr = build_update_plan(args, repo_root, context, protected, include_remote=True, status_text="", validated=validated)
+    plan, pr = build_update_plan(args, repo_root, context, protected, include_remote=True, status_text="", validated=validated, stage=stage)
     if plan["base_sha"] != args.expected_base_sha:
         raise SubmitPRError(f"base moved after preview: expected {args.expected_base_sha}, got {plan['base_sha']}")
     if plan["head_sha"] != args.expected_head_sha:
@@ -2003,7 +2076,9 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
     pr_number = plan["pr_number"]
     repository = plan["repository"]
     has_title_drift = plan["has_title_drift"]
-    has_body_drift = plan["has_body_drift"]
+    uploads = plan.get("attachments", {})
+    has_body_drift = plan["has_body_drift"] or bool(uploads)
+    warning = ""
     orig_title = plan["remote_pr"]["title"]
     push_note = f"branch push {push_action} (head_sha={plan['head_sha']}), PR edit aborted before updating PR #{pr_number}"
 
@@ -2030,25 +2105,28 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
             require_updated_at=(push_action == "reused"),
             context_note=push_note,
         )
-        with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
-            cmd = ["gh", "pr", "edit", str(pr_number), "--repo", repository]
-            if has_title_drift:
-                cmd.extend(("--title", plan["title"]))
-            if has_body_drift:
-                body_path = Path(tmpdir) / "body.md"
-                body_path.write_bytes(plan["body"].encode("utf-8"))
-                cmd.extend(("--body-file", str(body_path)))
-            try:
-                run_command(cmd, cwd=repo_root)
-            except SubmitPRError as err:
-                raise SubmitPRError(f"{push_note}: {err}") from err
+        cmd = ["gh", "pr", "edit", str(pr_number), "--repo", repository]
+        if has_title_drift:
+            cmd.extend(("--title", plan["title"]))
+        if has_body_drift:
+            body_path = stage / "body.md"
+            body_path.write_bytes(plan["body"].encode("utf-8"))
+            cmd.extend(("--body-file", str(body_path)))
+            for ref in uploads:
+                cmd.extend(("--attach", str(stage / ref)))
+        try:
+            run_command(cmd, cwd=repo_root)
+        except SubmitPRError as err:
+            warning = str(err)
         try:
             pr = fetch_pr_view(repo_root, repository, pr_number)
         except SubmitPRError as err:
             raise SubmitPRError(
                 f"branch push {push_action} (head_sha={plan['head_sha']}) and gh pr edit executed for PR #{pr_number}, "
-                f"but post-edit verification read failed: {err}"
+                f"but post-edit verification read failed: {err}\n{warning}"
             ) from err
+        if warning and (not uploads or bodies_equal(pr.get("body") or "", plan["remote_pr"]["body"])):
+            raise SubmitPRError(f"branch push {push_action}, PR #{pr_number} edit failed; inspect before retry: {warning}")
         pr_action = "updated"
     else:
         try:
@@ -2061,10 +2139,22 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         pr_action = "reused"
 
     remote_base_tip(repo_root, plan, check=True, note=f"PR #{pr_number} final verification: ")
+    extra: dict[str, Any] = {}
+    verification: dict[str, Any] = {}
+    if uploads:
+        try:
+            missing = verify_update_uploads(plan["body"], pr.get("body") or "", uploads)
+        except SubmitPRError as err:
+            raise SubmitPRError(f"branch push {push_action}, PR #{pr_number}: {err}\n{warning}") from err
+        verification["attachments_status"] = "partial_failure" if missing or warning else "uploaded"
+        extra["missing_attachments"] = missing
+        if missing or warning:
+            extra["attachment_warning"] = warning or "gh left local attachment references in the PR body"
+            plan["needs_media"] = True
     verify_pr(
         pr, plan,
         require_head_sha=True,
-        check_body=True,
+        check_body=not uploads,
         exact_trailing=True,
     )
     return {
@@ -2095,7 +2185,9 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         "pr_url": pr.get("url"),
         "pr_updated_at": pr.get("updatedAt"),
         "pr_body_sha256": body_fingerprint(pr.get("body") or ""),
+        **extra,
         "pr_verification": {
+            **verification,
             "status": "passed",
             "state": pr.get("state"),
             "title": pr.get("title"),
@@ -2109,7 +2201,8 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     if run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.strip():
         raise SubmitPRError("apply requires a clean working tree; commit staged content and preserve unstaged/untracked files")
     if getattr(args, "update_existing", False):
-        return apply_update_existing(args, repo_root)
+        with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
+            return apply_update_existing(args, repo_root, Path(tmpdir))
 
     if not args.expected_plan_sha256:
         raise SubmitPRError("creation requires --expected-plan-sha256 from plan")
@@ -2252,6 +2345,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--pr", type=int)
         sub.add_argument("--body-file")
         sub.add_argument("--allow-media-change", action="store_true")
+        sub.add_argument("--attach", action="append", default=[], help="Update only: ./filename beside --body-file (repeatable)")
         sub.add_argument("--allow-stale-references", action="store_true")
         sub.add_argument("--expected-pr-updated-at")
         sub.add_argument("--expected-pr-body-sha256")
