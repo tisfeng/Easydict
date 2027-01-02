@@ -14,7 +14,7 @@
 - **新建预览**：需要选取候选名时，`plan` 通过一次只读 `git ls-remote` 核对字面名和后缀候选，不 fetch。
   本地缺少判断祖先所需的远端提交时，先报告缺口。新建或幂等复用的 `apply` 必传 `--expected-plan-sha256 <plan_sha256>`，
   单独传 `--expected-head-sha` 已不足够。指纹锁定两端仓库、remote、分支与提交、标题、正文、草稿状态、Issue 策略及附件类型和描述。
-  预览与创建使用同一份正文，包含本地附件的临时相对引用和显式补传提示。本地附件内容另行核实。执行时重新核查，目标变化或改选后缀时停止，重新预览后再执行。
+  预览正文包含本地附件的临时相对引用。指纹同时锁定上传仓库、附件内容摘要及复用链接。执行时重新核查，目标变化或改选后缀时停止，重新预览后再执行。
 - **范围校验**：`apply` 要求工作树完全干净，fetch 精确 base 后要求 `base..HEAD` 提交非空。新建及未找到开放 PR 时还要求 base 为 HEAD 祖先，已有开放 PR 按下文校验；调用方须自行确认语义范围正确。
 
 ## 标题、正文与关联证据
@@ -103,16 +103,23 @@
 - **CLI 参数**：完整差异涉及 UI 时，`plan` 和 `apply` 均传 `--ui-change`，已知缺口同时传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。自定义正文和 `--update-existing` 下这些标记只影响核验提示和结果，不改正文，也不授予媒体修改权限。以下附件参数仅用于新建时的默认模板。
   - 前后对比图传 `--compare '场景描述' BEFORE_URL AFTER_URL` 或 `--compare-file '场景描述' BEFORE_PATH AFTER_PATH`（每组占 1 个演示槽位，超过 3 组时按组折叠）。
   - 已有 HTTPS URL 传 `--screenshot '描述' URL` / `--video '描述' URL`（GitHub 视频 URL 独占段落以触发内嵌播放器）。
-  - 本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（展开后总附件数不超过 50，同类描述互异，文件非空且对 base 仓库有写权限；无写权限时先在网页上传再传 URL）。
+  - 本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（展开后总附件数不超过 50，同类描述互异，文件非空）。先核对[附件上传仓库与恢复](#附件上传仓库与恢复)。
   - 当 `--ui-change` 缺少 Before/After 对比且非录屏/缺口状态时，`plan` 通过 `quality_warnings` 给出软提醒。
 - **建后补传与部分失败恢复**：
   - `pr_verification.status` 仅代表 PR 核验。附件部分失败或复用未上传时，`needs_media=true`，
     `pr_verification.attachments_status` 分别为 `partial_failure` 或 `skipped_reused_pr`。先核对已有附件，再按需补传。
   - 更新已有 PR 时从最新 `inspect` 正文开始，保留现有链接、勾选和手工编辑。把脱敏文件和正文放在工作树外同一目录，每个附件引用一次，如 `![设置](./after.png)`、`![查询](./word.png)`。视频用独占段落的 `![](./demo.mp4)`。
   - 在 `plan` 和 `apply` 同传 `--update-existing --body-file /tmp/demo/body.md --allow-media-change --attach ./after.png --attach ./word.png` 和[并发锁](#并发防覆盖与已知边界)。最多 50 个文件，使用简单文件名。核对 `body_diff` 和 `attachments`，有附件时 `expected_new_body_sha256` 同时锁定正文、有序路径和文件摘要。
-  - 脚本检查本机 [gh pr edit 的 --attach 支持](https://cli.github.com/manual/gh_pr_edit)，始终同时传完整 `--body-file`，禁止裸追加。旧 gh、权限不足或引用格式不支持时，优先复用 URL，确需上传才在授权范围内用网页取得 HTTPS URL。重新读取 PR，按普通正文更新流程预览并执行，不传 `--attach`。
+  - 编辑时始终传完整 `--body-file`，禁止裸追加。携带附件时 `expected_new_body_sha256` 还锁定 PR 身份、分支、原 head、目标标题、草稿状态、上传仓库与复用链接。
   - 即使 gh 报错也可能已部分写入。脚本回读并仅接受指定位置的附件替换。遇到 `attachment_warning` 或结果不明时重新 `inspect`，保留成功链接，仅按核实后的 `missing_attachments` 或实际缺口重新预览补传一次。全部生效则只复验。并发改动或无法判断时停止，不重放旧正文。
   - 若 `apply` 部分上传失败并返回已创建 PR URL 与 `attachment_warning`，禁止重复新建 PR，先读回同一 PR 再补传缺失项。
+
+### 附件上传仓库与恢复
+
+1. 有可用 HTTPS 链接时直接复用。只有获准上传且已脱敏的本地附件才进入下述流程。新建默认模板和更新共用同一选择规则。只读 `plan` 展示 `upload_target` 和每个临时引用对应的 SHA-256（`attachments`），不上传。复用已有 PR 时不补传。
+2. 上游可写时，`method=gh` 使用 [gh pr create](https://cli.github.com/manual/gh_pr_create) 或 [gh pr edit](https://cli.github.com/manual/gh_pr_edit) 的 `--attach`。仅当上游权限为 READ 或 TRIAGE 且跨仓时，才检查 `public_head_fork`。通过 [GitHub GraphQL](https://docs.github.com/en/graphql/reference/objects#repository) 核对 `viewer.login`、两仓的 `nameWithOwner`、`databaseId`、`visibility` 和 `viewerPermission`。两仓必须公开、未归档且未禁用，head 必须是登录用户所有、可写且 `parent.databaseId` 等于上游 ID 的直接 fork。不得另找仓库、创建 fork 或把私有及权限不明的内容转存公开仓库。
+3. `apply` 重新计算指纹，上传前用同一凭据核实 fork，上传前后检查目标分支和开放 PR，更新时还核对原正文及标题。脚本仅在内存中使用 [gh auth token](https://cli.github.com/manual/gh_auth_token) 的 github.com 凭据。按 GitHub CLI v2.108.0 的 [postAsset](https://github.com/cli/cli/blob/v2.108.0/internal/attachments/client.go#L105-L150) 和 [UserAssetUploadPrefix](https://github.com/cli/cli/blob/v2.108.0/internal/ghinstance/host.go#L93-L99)，向 `https://uploads.github.com/user-attachments/assets` POST 原始文件，查询参数为 `name`、`content_type`、`repository_id`（fork 数字 ID），仅采用响应中的 GitHub 附件 `url`。这是内部接口，兼容性可能变化。不向 fork 提交附件或另发评论。
+4. fork 路径每成功一项即向 stderr 输出 `--reuse-asset SHA256 URL`。失败时保留回执，先核对分支推送情况与远端 PR，禁止直接重试。未写入 PR 时保留原文件参数，在新一轮 `plan` 和 `apply` 同传已核实的回执（每项一次），脚本跳过相同内容。已写入的链接沿用远端正文。PR 写入失败不会撤回已公开的附件。无可用路径、旧 gh 或接口不支持时，按授权在网页取得 HTTPS URL，重新预览并用链接提交。更新时从最新正文开始，不传本地附件参数。
 
 ## 已有 PR 更新与漂移检查
 

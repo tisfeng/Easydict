@@ -231,13 +231,13 @@ class SubmitPRTests(unittest.TestCase):
             self.assertIn("![Query Window - After](attachments/attachment-2.jpg)", file_body)
             expanded = sp.expand_attachment_files(sp.prepare_content(file_args).media_files)
             self.assertEqual([f.label for f in expanded], ["Query Window - Before", "Query Window - After"])
-            sp.validate_attachments(expanded, "WRITE")
+            sp.validate_attachments(expanded)
             # Identical before/after path is rejected at prepare_content (plan) time and validate_attachments.
             with self.assertRaisesRegex(sp.SubmitPRError, "differ"):
                 sp.prepare_content(make_args(media_files=[sp.MediaAttachment("compare", "Dup", str(before_f), str(before_f))]))
             same_file = sp.expand_attachment_files([sp.MediaAttachment("compare", "Dup", str(before_f), str(before_f))])
             with self.assertRaisesRegex(sp.SubmitPRError, "twice"):
-                sp.validate_attachments(same_file, "WRITE")
+                sp.validate_attachments(same_file)
 
     def test_body_media_forbid_and_branch_guards(self) -> None:
         # Render + issue_policy=forbid in body and title.
@@ -250,16 +250,15 @@ class SubmitPRTests(unittest.TestCase):
             with self.assertRaises(sp.SubmitPRError):
                 sp.render_pr_body(sp.prepare_content(bad))
 
-        # Protected branch & empty/READ attachment checks.
+        # Protected branch and empty attachment checks.
         ctx = sp.RepositoryContext("o/r", "origin", "main", "o/r", "origin", "https://github.com/o/r.git", "main", "main", "WRITE")
         with self.assertRaises(sp.SubmitPRError):
             sp.preflight_branch_safety(ctx, make_args(head_branch="feat/x"), validated=set())
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / "e.png"
             empty.write_bytes(b"")
-            for perm in ("READ", "WRITE"):
-                with self.assertRaises(sp.SubmitPRError):
-                    sp.validate_attachments([sp.MediaAttachment("screenshot", "E", str(empty))], perm)
+            with self.assertRaisesRegex(sp.SubmitPRError, "empty"):
+                sp.validate_attachments([sp.MediaAttachment("screenshot", "E", str(empty))])
 
             # Flag separation + CRLF/media parsing + protected media rejections + explicit override.
             for bad_args in (make_args(body_file="/tmp/x"), make_args(pr=7), make_args(True, manual_verification="x"), make_args(True, changes="x"), make_args(True, allow_media_change=True)):
@@ -305,6 +304,8 @@ class SubmitPRTests(unittest.TestCase):
                 return list(prs) if cmd[2] == "list" else prs[0]
 
             def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+                if cmd == ["gh", "pr", "create", "--help"]:
+                    return subprocess.CompletedProcess(cmd, 0, "  --attach file", "")
                 if cmd[:3] == ["gh", "pr", "create"]:
                     prs.append({
                         "number": 7, "url": "https://github.com/acme/project/pull/7", "state": "OPEN", "baseRefName": "main",
@@ -374,6 +375,116 @@ class SubmitPRTests(unittest.TestCase):
                 self.assertTrue(reused["needs_media"])
                 self.assertEqual(reused["pr_verification"]["attachments_status"], "skipped_reused_pr")
                 self.assertEqual((res["branch_action"], git(repo, "branch", "--show-current")), ("created", ""))
+
+    def test_public_fork_requires_confirmed_visibility_owner_and_parent(self) -> None:
+        context = sp.RepositoryContext("up/p", "upstream", "main", "me/p", "origin", "", "main", None, "READ")
+        active = dict(visibility="PUBLIC", isArchived=False, isDisabled=False)
+        base = dict(active, nameWithOwner="up/p", databaseId=11, viewerPermission="READ")
+        head = dict(active, nameWithOwner="me/p", databaseId=22, viewerPermission="WRITE", isFork=True, parent={"databaseId": 11})
+        data = dict(viewer={"login": "me"}, base=base, head=head)
+        with patch.object(sp, "github_post", return_value={"data": data}):
+            self.assertEqual(sp.public_fork_target(context, "test")["repository_id"], 22)
+            for obj, changes in (
+                (base, dict(visibility="PRIVATE")), (base, dict(viewerPermission=None)),
+                (head, dict(visibility="INTERNAL")), (head, dict(viewerPermission="READ")),
+                (head, dict(parent={"databaseId": 12})), (head, dict(isFork=False)),
+                (head, dict(isArchived=True)), (head, dict(databaseId=None)), (data, dict(viewer={"login": "other"})),
+            ):
+                with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaisesRegex(sp.SubmitPRError, "HTTPS"):
+                    sp.public_fork_target(context, "test")
+
+    def test_fork_create_resume_and_concurrent_edit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            repo, bare, base, head = seed_repo(root)
+            pr = dict(number=7, url="https://github.com/up/p/pull/7", state="OPEN", baseRefName="main", baseRefOid=base,
+                      headRefName="feat/demo", headRefOid=head, headRepositoryOwner={"login": "me"}, headRepository={"name": "p"},
+                      isDraft=False, isCrossRepository=True, closingIssuesReferences=[], title="feat(cli): lean pr",
+                      updatedAt="2027-01-01T00:00:00Z", commits=[], files=[])
+            target = dict(method="public_head_fork", repository="me/p", repository_id=22, viewer="me", base="up/p", base_id=11)
+            asset = "https://github.com/user-attachments/assets/"
+            writes = []
+            receipts = io.StringIO()
+            def read(cmd, *, cwd):
+                if cmd[:3] == ["gh", "repo", "view"]:
+                    fork = cmd[3] == "me/p"
+                    return dict(nameWithOwner=cmd[3], defaultBranchRef={"name": "main"}, isFork=fork,
+                                parent={"name": "p", "owner": {"login": "up"}} if fork else None,
+                                viewerPermission="WRITE" if fork else "READ")
+                if cmd[:2] == ["gh", "api"]:
+                    return [{"number": 7, "base": {"ref": "main"}, "head": {"sha": head, "repo": {"full_name": "me/p"}}}] if writes else []
+                self.assertEqual(cmd[:3], ["gh", "pr", "view"])
+                return dict(pr)
+
+            def run(cmd, *, cwd, check=True):
+                if cmd[0] == "git":
+                    return subprocess.run(cmd, cwd=cwd, check=check, capture_output=True, text=True)
+                self.assertIn(cmd[2], ("create", "edit"))
+                self.assertNotIn("--attach", cmd)
+                writes.append(cmd[2])
+                pr["body"] = Path(cmd[cmd.index("--body-file") + 1]).read_text()
+                return subprocess.CompletedProcess(cmd, 0, pr["url"], "")
+
+            stack.enter_context(patch.object(sp, "inspect_remotes", return_value=({"origin": "up/p"}, {"origin": "me/p"}, {"origin": str(bare)})))
+            stack.enter_context(patch.object(sp, "run_json", side_effect=read))
+            stack.enter_context(patch.object(sp, "run_command", side_effect=run))
+            stack.enter_context(patch.object(sp, "github_token", return_value="test"))
+            stack.enter_context(patch.object(sp, "public_fork_target", return_value=target))
+            post = stack.enter_context(patch.object(sp, "github_post", side_effect=[
+                {"url": asset + "a"}, sp.SubmitPRError("HTTP 415"), {"url": asset + "b"}]))
+            stack.enter_context(patch("sys.stderr", receipts))
+            a, b = root / "a.png", root / "b.png"
+            a.write_bytes(b"a")
+            b.write_bytes(b"b")
+            args = make_args(media_files=[sp.MediaAttachment("compare", "UI", str(a), str(b))])
+            plan = sp.plan_command(args, repo)
+            self.assertEqual(plan["upload_target"], target)
+            post.assert_not_called()
+            args.expected_plan_sha256 = plan["plan_sha256"]
+            with patch.dict(target, repository_id=33), self.assertRaisesRegex(sp.SubmitPRError, "changed after preview"):
+                sp.apply_command(args, repo)
+            a.write_bytes(b"changed")
+            with self.assertRaisesRegex(sp.SubmitPRError, "changed after preview"):
+                sp.apply_command(args, repo)
+            a.write_bytes(b"a")
+            post.assert_not_called()
+            with self.assertRaisesRegex(sp.SubmitPRError, "HTTP 415"):
+                sp.apply_command(args, repo)
+            self.assertFalse(writes)
+            receipt = receipts.getvalue().split("--reuse-asset ")[1].split()
+            self.assertEqual(receipt, [plan["attachments"]["attachments/attachment-1.png"], asset + "a"])
+            args.reuse_asset = [receipt]
+            args.expected_plan_sha256 = sp.plan_command(args, repo)["plan_sha256"]
+            self.assertEqual(sp.apply_command(args, repo)["pr_verification"]["body_checked"], "full")
+            self.assertIn(asset + "a", pr["body"])
+            self.assertIn(asset + "b", pr["body"])
+            self.assertEqual(sp.apply_command(args, repo)["pr_action"], "reused")
+            self.assertEqual(post.call_count, 3)
+
+            body = root / "body.md"
+            pr["body"] += "\n- [x] checked\n"
+            body.write_text(pr["body"] + "\n![new](./a.png)\n")
+            update = make_args(True, body_file=str(body), attach=["./a.png"], allow_media_change=True,
+                               expected_pr_updated_at=pr["updatedAt"], expected_pr_body_sha256=sp.body_fingerprint(pr["body"]))
+            update.__dict__.update(lock_kwargs(sp.plan_command(update, repo)))
+            def upload(token, path, stream, *, size):
+                self.assertIn("repository_id=22", path)
+                self.assertIn("content_type=image%2Fpng", path)
+                self.assertEqual((stream.read(), size), (b"a", 1))
+                pr["body"] += "new note"
+                return {"url": asset + "c"}
+            post.side_effect = upload
+            with self.assertRaisesRegex(sp.SubmitPRError, "body changed concurrently"):
+                sp.apply_command(update, repo)
+            self.assertEqual(writes, ["create"])
+            body.write_text(pr["body"] + "\n![new](./a.png)\n")
+            update.expected_pr_body_sha256 = sp.body_fingerprint(pr["body"])
+            update.reuse_asset = [receipts.getvalue().rsplit("--reuse-asset ", 1)[1].split()]
+            update.__dict__.update(lock_kwargs(sp.plan_command(update, repo)))
+            self.assertEqual(sp.apply_command(update, repo)["pr_verification"]["attachments_status"], "uploaded")
+            self.assertIn("[x] checked\nnew note", pr["body"])
+            self.assertIn(asset + "c", pr["body"])
+            self.assertEqual(writes, ["create", "edit"])
 
     def test_update_existing_drift_locks_pagination_and_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

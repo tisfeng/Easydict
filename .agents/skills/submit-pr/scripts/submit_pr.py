@@ -11,7 +11,9 @@ from dataclasses import dataclass, replace
 import difflib
 from functools import lru_cache
 import hashlib
+import http.client
 import json
+import mimetypes
 import os
 from pathlib import Path
 import re
@@ -21,7 +23,7 @@ import sys
 import tempfile
 import time
 from typing import Any, Iterator, Sequence
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "assets" / "pull_request_template.md"
@@ -608,7 +610,11 @@ def github_repo_info(repo_root: Path, repository: str) -> RepositoryInfo:
     default_branch = (payload.get("defaultBranchRef") or {}).get("name") if isinstance(payload, dict) else None
     if not isinstance(canonical, str) or not isinstance(default_branch, str):
         raise SubmitPRError(f"cannot resolve GitHub repository metadata: {repository}")
-    parent = (payload.get("parent") or {}).get("nameWithOwner")
+    parent_info = payload.get("parent") or {}
+    parent = parent_info.get("nameWithOwner")
+    owner = (parent_info.get("owner") or {}).get("login")
+    if not parent and owner and parent_info.get("name"):
+        parent = f"{owner}/{parent_info['name']}"
     perm = payload.get("viewerPermission")
     return RepositoryInfo(
         canonical, default_branch, bool(payload.get("isFork")),
@@ -910,7 +916,7 @@ def parse_status(status_text: str) -> dict[str, list[str]]:
 
 def build_plan(
     args: argparse.Namespace, repo_root: Path, context: RepositoryContext, protected: set[str],
-    *, status_text: str | None = None, content: PRContent | None = None, validated: set[str],
+    *, status_text: str | None = None, content: PRContent | None = None, validated: set[str], stage: Path | None = None,
 ) -> dict[str, Any]:
     content = content or prepare_content(args)
     body = render_pr_body(content)
@@ -930,9 +936,14 @@ def build_plan(
     }
     if content.media_files:
         plan["pending_media"] = [{"kind": i.kind, "label": i.label} for i in content.media_files]
+        expanded = expand_attachment_files(content.media_files)
+        validate_attachments(expanded)
+        sources = {attachment_path(i, item.source): Path(item.source) for i, item in enumerate(expanded, 1)}
+        prepare_uploads(plan, args, repo_root, context, sources, stage)
     # Exclude transient worktree status and branch action from the approved target.
     fields = ("repository", "base_remote", "base", "base_sha", "head_repository", "head_remote",
-              "head_branch", "head_sha", "title", "body", "draft", "issue_policy", "pending_media", "needs_media")
+              "head_branch", "head_sha", "title", "body", "draft", "issue_policy", "pending_media", "needs_media",
+              "upload_target", "attachments", "reused_assets")
     plan["plan_sha256"] = body_fingerprint(json.dumps({k: plan.get(k) for k in fields}, sort_keys=True))
     return plan
 
@@ -1294,6 +1305,8 @@ def _read_body_file(path_str: str) -> str:
 
 
 def validate_update_flags(args: argparse.Namespace) -> None:
+    if getattr(args, "reuse_asset", None) and not (args.media_files or args.attach):
+        raise SubmitPRError("--reuse-asset requires local attachments")
     update_existing = bool(getattr(args, "update_existing", False))
     body_file = getattr(args, "body_file", None)
     pr_num = getattr(args, "pr", None)
@@ -1633,9 +1646,7 @@ def _verify_pr_concurrency(
         )
 
 
-def validate_attachments(files: Sequence[MediaAttachment], viewer_perm: str | None) -> None:
-    if viewer_perm is not None and viewer_perm not in UPLOAD_PERMISSIONS:
-        raise SubmitPRError(f"gh pr create --attach requires write access (viewerPermission={viewer_perm})")
+def validate_attachments(files: Sequence[MediaAttachment]) -> None:
     if len({Path(i.source).resolve() for i in files}) != len(files):
         raise SubmitPRError("the same file cannot be attached twice")
     for item in files:
@@ -1772,36 +1783,97 @@ def inspect_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]
     return out
 
 
-def prepare_update_uploads(
-    args: argparse.Namespace, repo_root: Path, permission: str | None, remote: str, body: str, stage: Path | None,
-) -> dict[str, str]:
-    """Freeze explicit sibling files only. Never discover uploads from remote Markdown."""
-    if len(args.attach) > 50:
-        raise SubmitPRError("at most 50 files can be attached")
-    help_text = run_command(["gh", "pr", "edit", "--help"], cwd=repo_root).stdout
-    if not re.search(r"^\s*--attach\b", help_text, re.M) or permission not in UPLOAD_PERMISSIONS:
-        raise SubmitPRError(f"gh pr edit --attach unavailable (viewerPermission={permission}); use HTTPS media URLs")
-    tokens = _extract_media_tokens(body)
-    for kind, ref in tokens - _extract_media_tokens(remote):
-        path = Path(ref)
-        if (kind == "img" and ref == f"./{path.name}" and path.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS
-                and ref not in args.attach):
-            raise SubmitPRError(f"new local media reference has no --attach: {ref}")
+ASSET_URL = r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+"
+UPLOAD_FALLBACK = "stop uploading; reuse verified HTTPS URLs or obtain them on the GitHub web page"
+
+
+def github_token(repo_root: Path) -> str:
+    # Keep stdout out of command diagnostics even when gh exits unsuccessfully.
+    if os.environ.get("GH_HOST", "github.com").lower() != "github.com":
+        raise SubmitPRError(f"public fork uploads require GH_HOST=github.com; {UPLOAD_FALLBACK}")
+    result = run_command(["gh", "auth", "token", "--hostname", "github.com"], cwd=repo_root, check=False)
+    if result.returncode or not result.stdout.strip():
+        raise SubmitPRError(f"cannot authenticate to github.com; {UPLOAD_FALLBACK}")
+    return result.stdout.strip()
+
+
+def github_post(token: str, path: str, payload: Any, *, size: int | None = None) -> dict[str, Any]:
+    """Use fixed TLS hosts without following redirects or echoing headers/error bodies."""
+    upload = size is not None
+    host = "uploads.github.com" if upload else "api.github.com"
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "submit-pr",
+               "Content-Type": "application/octet-stream" if upload else "application/json"}
+    if upload:
+        headers["Content-Length"] = str(size)
+    conn = http.client.HTTPSConnection(host, timeout=COMMAND_TIMEOUT_SECONDS)
+    try:
+        conn.request("POST", path, payload, headers)
+        response = conn.getresponse()
+        if not 200 <= response.status < 300:
+            raise SubmitPRError(f"{host} returned HTTP {response.status}; {UPLOAD_FALLBACK}")
+        data = json.load(response)
+        if not isinstance(data, dict) or data.get("errors"):
+            raise SubmitPRError(f"unexpected response from {host}; {UPLOAD_FALLBACK}")
+        return data
+    except (OSError, ValueError, http.client.HTTPException) as err:
+        raise SubmitPRError(f"{host} request failed ({type(err).__name__}); {UPLOAD_FALLBACK}") from None
+    finally:
+        conn.close()
+
+
+def public_fork_target(context: RepositoryContext, token: str) -> dict[str, Any]:
+    """Bind the upload credential to the authenticated owner and direct public fork."""
+    query = """query($bo:String!, $bn:String!, $ho:String!, $hn:String!) {
+      viewer { login }
+      base: repository(owner:$bo,name:$bn) { ...Repo }
+      head: repository(owner:$ho,name:$hn) { ...Repo isFork parent { databaseId } }
+    }
+    fragment Repo on Repository { nameWithOwner databaseId visibility viewerPermission isArchived isDisabled }"""
+    bo, bn = context.base_repository.split("/")
+    ho, hn = context.head_repository.split("/")
+    request = {"query": query, "variables": {"bo": bo, "bn": bn, "ho": ho, "hn": hn}}
+    data = github_post(token, "/graphql", json.dumps(request).encode()).get("data")
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), dict) for k in ("viewer", "base", "head")):
+        raise SubmitPRError(f"incomplete GitHub repository metadata; {UPLOAD_FALLBACK}")
+    base, head = data["base"], data["head"]
+    viewer = data["viewer"].get("login")
+    for repo, name in ((base, context.base_repository), (head, context.head_repository)):
+        if (repo.get("nameWithOwner") != name or repo.get("visibility") != "PUBLIC"
+                or type(repo.get("databaseId")) is not int or repo["databaseId"] <= 0
+                or repo.get("isArchived") is not False or repo.get("isDisabled") is not False):
+            raise SubmitPRError(f"cannot confirm active public repository {name}; {UPLOAD_FALLBACK}")
+    if (not context.cross_repository or viewer != ho or head.get("isFork") is not True
+            or not isinstance(head.get("parent"), dict) or head["parent"].get("databaseId") != base["databaseId"]
+            or base["databaseId"] == head["databaseId"] or base.get("viewerPermission") not in ("READ", "TRIAGE")
+            or head.get("viewerPermission") not in UPLOAD_PERMISSIONS):
+        raise SubmitPRError(f"cannot confirm viewer-owned writable public head fork; {UPLOAD_FALLBACK}")
+    return {"method": "public_head_fork", "repository": context.head_repository, "repository_id": head["databaseId"],
+            "base": context.base_repository, "base_id": base["databaseId"], "viewer": viewer}
+
+
+def prepare_uploads(
+    plan: dict[str, Any], args: argparse.Namespace, repo_root: Path, context: RepositoryContext,
+    sources: dict[str, Path], stage: Path | None,
+) -> None:
+    permission = context.base_viewer_permission
+    if permission in UPLOAD_PERMISSIONS:
+        action = "edit" if args.update_existing else "create"
+        help_text = run_command(["gh", "pr", action, "--help"], cwd=repo_root).stdout
+        if not re.search(r"^\s*--attach\b", help_text, re.M):
+            raise SubmitPRError(f"gh pr {action} --attach unavailable; {UPLOAD_FALLBACK}")
+        target = {"method": "gh", "repository": context.base_repository}
+    elif context.cross_repository and permission in ("READ", "TRIAGE"):
+        target = public_fork_target(context, github_token(repo_root))
+    else:
+        raise SubmitPRError(f"no confirmed upload permission (viewerPermission={permission}); {UPLOAD_FALLBACK}")
     uploads: dict[str, str] = {}
-    for ref in args.attach:
-        path = Path(args.body_file).parent / ref
-        ext = path.suffix.lower()
-        if ref != f"./{path.name}" or re.search(r"[\s()<>#?\\%]", ref) or ext not in IMAGE_EXTS | VIDEO_EXTS:
-            raise SubmitPRError("--attach expects ./filename.ext beside --body-file")
-        if ref in uploads or tokens["img", ref] != 1 or body.count(ref) != 1 or f"]({ref})" not in body:
-            raise SubmitPRError(f"expected one visible Markdown image reference for {ref}")
-        if ext in VIDEO_EXTS and not re.search(rf"(?:\A|\n\n)!\[\]\({re.escape(ref)}\)(?:\n\n|\n?\Z)", normalize_newlines(body)):
-            raise SubmitPRError(f"place ![]({ref}) in a standalone paragraph for video playback")
-        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
-            raise SubmitPRError(f"expected a nonempty regular file for {ref}")
+    for ref, path in sources.items():
+        if plan["body"].count(ref) != 1 or f"]({ref})" not in plan["body"]:
+            raise SubmitPRError(f"ambiguous attachment reference: {ref}")
         try:
             if stage:
-                path = Path(shutil.copyfile(path, stage / path.name))
+                (stage / ref).parent.mkdir(exist_ok=True)
+                path = Path(shutil.copyfile(path, stage / ref))
             with path.open("rb") as stream:
                 digest = hashlib.sha256()
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -1809,7 +1881,69 @@ def prepare_update_uploads(
             uploads[ref] = digest.hexdigest()
         except OSError as err:
             raise SubmitPRError(f"cannot prepare {ref}: {err}") from err
-    return uploads
+    reused = {}
+    for digest, url in getattr(args, "reuse_asset", None) or []:
+        if (target["method"] != "public_head_fork" or digest not in uploads.values()
+                or digest in reused or not re.fullmatch(ASSET_URL, url)):
+            raise SubmitPRError("invalid or unmatched --reuse-asset SHA256 URL for public fork upload")
+        reused[digest] = url
+    plan.update(upload_target=target, attachments=uploads, reused_assets=reused)
+
+
+def upload_fork_media(repo_root: Path, context: RepositoryContext, plan: dict[str, Any], stage: Path) -> str:
+    """Upload only after approval. Emit each receipt before the next fallible operation."""
+    token = github_token(repo_root)
+    target = plan["upload_target"]
+    if public_fork_target(context, token) != target:
+        raise SubmitPRError("public fork upload target changed; re-run plan")
+    urls = dict(plan["reused_assets"])
+    body = plan["body"]
+    for ref, digest in plan["attachments"].items():
+        if digest not in urls:
+            path = stage / ref
+            mime = mimetypes.guess_type(path.name)[0]
+            if not mime or not mime.startswith(("image/", "video/")):
+                raise SubmitPRError(f"unsupported attachment {ref}; {UPLOAD_FALLBACK}")
+            query = urlencode({"name": path.name, "content_type": mime, "repository_id": target["repository_id"]})
+            try:
+                with path.open("rb") as stream:
+                    response = github_post(token, "/user-attachments/assets?" + query, stream, size=path.stat().st_size)
+            except (SubmitPRError, OSError) as err:
+                raise SubmitPRError(f"upload stopped at {ref}; keep previous receipts and re-plan: {err}") from err
+            url = response.get("url")
+            if not isinstance(url, str) or not re.fullmatch(ASSET_URL, url):
+                raise SubmitPRError(f"invalid upload URL for {ref}; {UPLOAD_FALLBACK}")
+            urls[digest] = url
+            print(f"uploaded {ref}: --reuse-asset {digest} {url}", file=sys.stderr, flush=True)
+        slot = f"![]({ref})" if Path(ref).suffix.lower() in VIDEO_EXTS else ref
+        body = body.replace(slot, urls[digest])
+    return body
+
+
+def update_sources(args: argparse.Namespace, remote: str, body: str) -> dict[str, Path]:
+    """Freeze explicit sibling files only. Never discover uploads from remote Markdown."""
+    if len(args.attach) > 50:
+        raise SubmitPRError("at most 50 files can be attached")
+    tokens = _extract_media_tokens(body)
+    for kind, ref in tokens - _extract_media_tokens(remote):
+        path = Path(ref)
+        if (kind == "img" and ref == f"./{path.name}" and path.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS
+                and ref not in args.attach):
+            raise SubmitPRError(f"new local media reference has no --attach: {ref}")
+    sources: dict[str, Path] = {}
+    for ref in args.attach:
+        path = Path(args.body_file).parent / ref
+        ext = path.suffix.lower()
+        if ref != f"./{path.name}" or re.search(r"[\s()<>#?\\%]", ref) or ext not in IMAGE_EXTS | VIDEO_EXTS:
+            raise SubmitPRError("--attach expects ./filename.ext beside --body-file")
+        if ref in sources or tokens["img", ref] != 1:
+            raise SubmitPRError(f"expected one visible Markdown image reference for {ref}")
+        if ext in VIDEO_EXTS and not re.search(rf"(?:\A|\n\n)!\[\]\({re.escape(ref)}\)(?:\n\n|\n?\Z)", normalize_newlines(body)):
+            raise SubmitPRError(f"place ![]({ref}) in a standalone paragraph for video playback")
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise SubmitPRError(f"expected a nonempty regular file for {ref}")
+        sources[ref] = path
+    return sources
 
 
 def verify_update_uploads(body: str, actual: str, uploads: dict[str, str]) -> list[str]:
@@ -1826,7 +1960,7 @@ def verify_update_uploads(body: str, actual: str, uploads: dict[str, str]) -> li
         if observed.startswith(slot):
             missing.append(slots[slot])
             observed = observed[len(slot):]
-        elif asset := re.match(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", observed):
+        elif asset := re.match(ASSET_URL, observed):
             observed = observed[asset.end():]
         else:
             raise SubmitPRError(f"unexpected replacement for {slots[slot]}; re-run inspect")
@@ -1908,9 +2042,10 @@ def build_update_plan(
         "proposed_drift_signals": drift_signals,
     }
     if getattr(args, "attach", None):
-        uploads = prepare_update_uploads(args, repo_root, context.base_viewer_permission, snap["body"], proposed_body, stage)
-        plan["attachments"] = uploads
-        plan["expected_new_body_sha256"] = body_fingerprint(proposed_body + "\0" + json.dumps(uploads))
+        prepare_uploads(plan, args, repo_root, context, update_sources(args, snap["body"], proposed_body), stage)
+        locked = [plan[k] for k in ("repository", "head_repository", "pr_number", "base", "head_branch", "title",
+                                   "draft", "remote_head_sha", "upload_target", "attachments", "reused_assets")]
+        plan["expected_new_body_sha256"] = body_fingerprint(proposed_body + "\0" + json.dumps(locked))
         plan["has_substantive_drift"] = True
     return plan, pr
 
@@ -2082,29 +2217,33 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path, stage: Path
     orig_title = plan["remote_pr"]["title"]
     push_note = f"branch push {push_action} (head_sha={plan['head_sha']}), PR edit aborted before updating PR #{pr_number}"
 
-    if has_title_drift or has_body_drift:
-        try:
-            if push_action != "reused":
-                wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"])
-            # Polling can take seconds. Refresh both snapshots immediately before editing.
-            remote_base_tip(repo_root, plan, check=True)
-            latest = fetch_pr_view(repo_root, repository, pr_number)
-        except SubmitPRError as err:
-            raise SubmitPRError(f"{push_note}: {err}") from err
-        if latest.get("state") != "OPEN":
-            raise SubmitPRError(f"{push_note}: PR state is {latest.get('state')!r}")
-        if latest.get("headRefOid") != plan["head_sha"]:
-            raise SubmitPRError(f"{push_note}: remote PR headRefOid is {latest.get('headRefOid')!r}, expected {plan['head_sha']!r}")
-        if latest.get("baseRefName") != plan["base"] or latest.get("headRefName") != plan["head_branch"] or bool(latest.get("isDraft")) != plan["draft"]:
-            raise SubmitPRError(f"{push_note}: PR base/head/draft metadata changed concurrently")
+    fork_upload = plan.get("upload_target", {}).get("method") == "public_head_fork"
+
+    def check_edit_target() -> None:
+        remote_base_tip(repo_root, plan, check=True)
+        latest = fetch_pr_view(repo_root, repository, pr_number)
+        if latest.get("number") != pr_number:
+            raise SubmitPRError("PR number changed concurrently")
+        verify_pr(latest, {**plan, "title": orig_title}, check_body=False)
         _verify_pr_concurrency(
             latest,
             expected_updated_at=args.expected_pr_updated_at,
             expected_body_sha256=args.expected_pr_body_sha256,
             expected_title=orig_title,
             require_updated_at=(push_action == "reused"),
-            context_note=push_note,
+            context_note="pre-edit",
         )
+
+    if has_title_drift or has_body_drift:
+        try:
+            if push_action != "reused":
+                wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"])
+            check_edit_target()
+            if fork_upload:
+                plan["body"] = upload_fork_media(repo_root, context, plan, stage)
+                check_edit_target()
+        except SubmitPRError as err:
+            raise SubmitPRError(f"{push_note}: {err}") from err
         cmd = ["gh", "pr", "edit", str(pr_number), "--repo", repository]
         if has_title_drift:
             cmd.extend(("--title", plan["title"]))
@@ -2112,8 +2251,9 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path, stage: Path
             body_path = stage / "body.md"
             body_path.write_bytes(plan["body"].encode("utf-8"))
             cmd.extend(("--body-file", str(body_path)))
-            for ref in uploads:
-                cmd.extend(("--attach", str(stage / ref)))
+            if not fork_upload:
+                for ref in uploads:
+                    cmd.extend(("--attach", str(stage / ref)))
         try:
             run_command(cmd, cwd=repo_root)
         except SubmitPRError as err:
@@ -2141,7 +2281,11 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path, stage: Path
     remote_base_tip(repo_root, plan, check=True, note=f"PR #{pr_number} final verification: ")
     extra: dict[str, Any] = {}
     verification: dict[str, Any] = {}
-    if uploads:
+    if fork_upload:
+        verification["attachments_status"] = "uploaded"
+        if warning:
+            extra["attachment_warning"] = warning
+    elif uploads:
         try:
             missing = verify_update_uploads(plan["body"], pr.get("body") or "", uploads)
         except SubmitPRError as err:
@@ -2154,7 +2298,7 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path, stage: Path
     verify_pr(
         pr, plan,
         require_head_sha=True,
-        check_body=not uploads,
+        check_body=fork_upload or not uploads,
         exact_trailing=True,
     )
     return {
@@ -2200,10 +2344,13 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     validate_update_flags(args)
     if run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.strip():
         raise SubmitPRError("apply requires a clean working tree; commit staged content and preserve unstaged/untracked files")
-    if getattr(args, "update_existing", False):
-        with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
+        if getattr(args, "update_existing", False):
             return apply_update_existing(args, repo_root, Path(tmpdir))
+        return apply_create(args, repo_root, Path(tmpdir))
 
+
+def apply_create(args: argparse.Namespace, repo_root: Path, stage: Path) -> dict[str, Any]:
     if not args.expected_plan_sha256:
         raise SubmitPRError("creation requires --expected-plan-sha256 from plan")
     content = prepare_content(args)
@@ -2214,7 +2361,7 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
 
     # Fetch base first so ensure_commit_range sees the exact remote base.
     run_command(["git", "fetch", "--no-tags", context.base_remote, f"refs/heads/{context.base_branch}:refs/remotes/{context.base_remote}/{context.base_branch}"], cwd=repo_root)
-    plan = build_plan(args, repo_root, context, protected, status_text="", content=content, validated=validated)
+    plan = build_plan(args, repo_root, context, protected, status_text="", content=content, validated=validated, stage=stage)
     if args.expected_head_sha and plan["head_sha"] != args.expected_head_sha:
         raise SubmitPRError(f"HEAD changed after preview: expected {args.expected_head_sha}, got {plan['head_sha']}")
 
@@ -2241,13 +2388,12 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
                 "use inspect and --update-existing to run drift check before pushing new commits"
             )
         verify_pr(open_prs[0], plan, require_head_sha=False, check_body=True, ignore_media_section=bool(files))
-    elif files:
-        validate_attachments(files, context.base_viewer_permission)
 
     branch_action = ensure_local_branch(repo_root, plan["current_branch"], plan["head_branch"], plan["head_sha"])
     push_action = push_head_branch(repo_root, context, plan["head_branch"], plan["head_sha"])
 
     warning = ""
+    fork_upload = plan.get("upload_target", {}).get("method") == "public_head_fork" and not open_prs
     if open_prs:
         pr = open_prs[0]
         pr_action = "reused"
@@ -2255,34 +2401,47 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
             pr = run_json(["gh", "pr", "view", str(pr["number"]), "--repo", plan["repository"], "--json", PR_JSON_FIELDS], cwd=repo_root)
         verify_pr(pr, plan, require_head_sha=True, check_body=True, ignore_media_section=bool(files))
     else:
-        with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
-            body_file = Path(tmpdir) / "body.md"
-            body_file.write_text(plan["body"], encoding="utf-8")
-            cmd = [
-                "gh", "pr", "create", "--repo", plan["repository"], "--base", plan["base"],
-                "--head", plan["head_query"], "--title", plan["title"], "--body-file", str(body_file),
-                *(["--draft"] if plan["draft"] else []),
-            ]
-            attach_dir = Path(tmpdir) / "attachments"
-            if files:
-                attach_dir.mkdir()
+        if fork_upload:
+            def check_create_target() -> None:
+                remote_base_tip(repo_root, plan, check=True)
+                ref = f"refs/heads/{plan['head_branch']}"
+                if git_out(repo_root, "ls-remote", "--heads", context.head_push_url, ref) != f"{plan['head_sha']}\t{ref}":
+                    raise SubmitPRError("remote head moved; re-run inspect/plan")
+                if _list_all_open_prs_for_head(repo_root, plan) != all_open:
+                    raise SubmitPRError("open PRs changed; re-run inspect/plan")
+
+            try:
+                check_create_target()
+                plan["body"] = upload_fork_media(repo_root, context, plan, stage)
+                check_create_target()
+            except SubmitPRError as err:
+                raise SubmitPRError(f"branch push {push_action}, PR creation aborted: {err}") from err
+        body_file = stage / "body.md"
+        body_file.write_text(plan["body"], encoding="utf-8")
+        cmd = [
+            "gh", "pr", "create", "--repo", plan["repository"], "--base", plan["base"],
+            "--head", plan["head_query"], "--title", plan["title"], "--body-file", str(body_file),
+            *(["--draft"] if plan["draft"] else []),
+        ]
+        if not fork_upload:
             for idx, item in enumerate(files, start=1):
-                staged = Path(tmpdir) / attachment_path(idx, item.source)
-                shutil.copyfile(item.source, staged)
+                staged = stage / attachment_path(idx, item.source)
                 cmd.extend(("--attach", f"{staged}#{item.label}" if item.kind == "screenshot" else str(staged)))
-            res = run_command(cmd, cwd=repo_root, check=not files)
+        res = run_command(cmd, cwd=repo_root, check=not files)
         url = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ""
         if not re.fullmatch(rf"https://github\.com/{re.escape(plan['repository'])}/pull/[1-9]\d*", url):
             raise SubmitPRError(f"gh pr create did not return a PR URL: {res.stderr.strip()}")
         if res.returncode != 0:
             warning = res.stderr.strip() or f"gh pr create exited {res.returncode}; check attachments"
         pr = run_json(["gh", "pr", "view", url, "--repo", plan["repository"], "--json", PR_JSON_FIELDS], cwd=repo_root)
-        verify_pr(pr, plan, require_head_sha=True, check_body=True, ignore_media_section=bool(files))
+        verify_pr(pr, plan, exact_trailing=fork_upload, ignore_media_section=bool(files) and not fork_upload)
+        if fork_upload:
+            remote_base_tip(repo_root, plan, check=True)
         pr_action = "created"
 
     verification: dict[str, Any] = {
         "status": "passed", "state": pr.get("state"), "title": pr.get("title"),
-        "head_sha": pr.get("headRefOid"), "body_checked": "non_media_sections" if files else "full",
+        "head_sha": pr.get("headRefOid"), "body_checked": "non_media_sections" if files and not fork_upload else "full",
     }
     if files:
         verification["attachments_status"] = (
@@ -2346,6 +2505,8 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--body-file")
         sub.add_argument("--allow-media-change", action="store_true")
         sub.add_argument("--attach", action="append", default=[], help="Update only: ./filename beside --body-file (repeatable)")
+        sub.add_argument("--reuse-asset", action="append", nargs=2, metavar=("SHA256", "URL"),
+                         help="Reuse a verified public fork upload receipt (repeatable)")
         sub.add_argument("--allow-stale-references", action="store_true")
         sub.add_argument("--expected-pr-updated-at")
         sub.add_argument("--expected-pr-body-sha256")
