@@ -16,12 +16,25 @@ extension Defaults.Keys {
 // MARK: - Pronunciation
 
 struct Pronunciation {
+    // MARK: Lifecycle
+
+    // Snapshot once so a pending download, fallback or later sentence keeps the same settings.
+    init(text: String, language: TranslationLanguage, accent: String?, rate: Double? = nil, voice: MiliVoice? = nil) {
+        self.text = text
+        self.language = language
+        self.accent = accent
+        self.rate = Float(min(max(rate ?? Defaults[.speechRate], 0.6), 1.6))
+        self.voice = voice ?? Defaults[.offlineVoice]
+    }
+
+    // MARK: Internal
+
     let text: String
     let language: TranslationLanguage
     let accent: String?
 
-    // Snapshot once so a pending download, fallback or later sentence keeps the same rate.
-    let rate = Float(min(max(Defaults[.speechRate], 0.6), 1.6))
+    let rate: Float
+    let voice: MiliVoice
 
     var rateLabel: String { String(format: "%.1fx", rate) }
 

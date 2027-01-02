@@ -39,7 +39,16 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 ## OCR and text to speech
 
 - **OCR**: Apple Vision reads text and QR codes on your Mac by default. To extract formulas as editable LaTeX, open Settings → Screenshot and choose a configured service such as OpenAI, Codex, Claude, Gemini, DeepSeek, or a custom OpenAI service. The selected model must accept images. Remote services receive your screenshot.
-- **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
+
+## Speech
+
+Open **Settings → Translation → Speech** and click the speaker beside a voice to preview it without changing your default service. [Listen to Suqing read Chinese and English](https://github.com/user-attachments/assets/8d2c8291-068b-4dca-8ed0-5a481feb6034).
+
+- **Offline speech** uses the built-in mili-tts model by default. It reads Mandarin, US English, or both in one sentence. Choose Suqing (the default), Linxi, or Luchuan. The main model takes about 5 MB on disk, loads on demand, and is released after playback.
+- **Default and fallback services** can be Offline AI Speech, Apple, Youdao, Bing, Google, or Baidu. For example, if Youdao fails before playback, Suqing can read the passage instead. Easydict skips mili-tts for British English and unsupported languages. Online services receive the text they read.
+- **English words** can use a separate service. Try Youdao for individual words and Suqing for sentences, or choose **Use Default Service**. You can also choose an accent, turn on automatic word playback, and adjust the speech rate from 0.6× to 1.6× across services.
+
+![Speech settings with Youdao as the default and Offline AI Speech as the fallback](/demos/speech-settings.png)
 
 ## Service settings
 

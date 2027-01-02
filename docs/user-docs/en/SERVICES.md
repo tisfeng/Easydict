@@ -37,7 +37,9 @@ Create custom instances in a window list. Grant access separately to `CustomOpen
 | --- | --- | --- |
 | Apple Dictionary | No key | Queries dictionaries enabled in the macOS Dictionary app. |
 | MDict | No key | Queries user-imported MDX/MDD dictionaries directly. |
-| Youdao | No key | Online dictionary lookup and the default TTS service. |
+| Youdao | No key | Online dictionary and speech. You can select it just for individual English words. |
+
+Choose a default and fallback under Settings → Translation → Speech. The built-in mili-tts model is for speech only. You don’t need to add it to a query window.
 
 ## AI translation
 

@@ -46,12 +46,16 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
         language: TranslationLanguage,
         accent: String?,
         explicitService: TTSServiceType? = nil,
+        rate: Double? = nil,
+        voice: MiliVoice? = nil,
         lookup: ((ServiceType) -> QueryService?)? = nil
     ) {
         let preferred = AppConfiguration.shared.pronunciation == .uk ? "uk" : "us"
         let request = Pronunciation(
             text: text, language: language,
-            accent: language == .english ? (accent ?? preferred) : nil
+            accent: language == .english ? (accent ?? preferred) : nil,
+            rate: rate,
+            voice: voice
         )
         start(request, explicitService: explicitService, lookup: lookup)
     }
@@ -161,7 +165,7 @@ final class PronunciationPlayer: NSObject, ObservableObject, AVSpeechSynthesizer
             stop()
         }
         pcm = playback
-        let voice = Defaults[.offlineVoice]
+        let voice = request.voice
         audioSource = "mili-tts | \(voice.rawValue)"
         let description = "\(audioSource) | \(request.logDescription)"
         logInfo("[TTS] Synthesizing | \(audioSource)")

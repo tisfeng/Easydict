@@ -103,8 +103,12 @@ struct SpeakCommand: ParsableCommand {
         commandName: "speak",
         abstract: "Speak text aloud using Easydict's text-to-speech (TTS) engine.",
         discussion: """
+        Without -s, use the app's speech preferences. With -s mili-tts, language detection and
+        speech stay on your Mac. Apple speech handles unsupported languages and British English.
+
         EXAMPLES:
           edict speak "Hello, world!"
+          edict speak "你好，Easydict" -s mili-tts --voice suqing --rate 0.8
           edict speak -i speech.txt --lang en
           edict speak "ephemeral" --lang en -s youdao --accent us
           edict tts --clipboard --no-wait
@@ -120,14 +124,27 @@ struct SpeakCommand: ParsableCommand {
 
     @Option(name: [.short, .long], help: "Language BCP-47 code (default: auto-detected).") var lang: String?
 
-    @Option(name: [.short, .long], help: "TTS service ID (offline, apple, youdao, google, bing, baidu).")
+    @Option(name: [.short, .long], help: "TTS service ID (mili-tts, apple, youdao, google, bing, baidu).")
     var service: String?
 
     @Option(name: .long, help: "Optional pronunciation accent (for example: us, uk).") var accent: String?
 
+    @Option(name: .long, help: "Speech rate for this request (0.6–1.6, defaults to the app setting).") var rate: Double?
+
+    @Option(name: .long, help: "Voice for this request with -s mili-tts: suqing, linxi, or luchuan.") var voice: String?
+
     @Flag(name: .long, help: "Return immediately without waiting for playback to finish.") var noWait = false
 
     @Flag(name: .long, help: "Output structured JSON.") var json = false
+
+    func validate() throws {
+        if let rate, !CLISpeakPayload.rateRange.contains(rate) {
+            throw ValidationError("--rate must be between 0.6 and 1.6.")
+        }
+        if voice != nil, service?.lowercased() != CLISpeakPayload.miliService {
+            throw ValidationError("--voice requires -s mili-tts.")
+        }
+    }
 
     func run() throws {
         let client = global.makeClient()
@@ -137,6 +154,8 @@ struct SpeakCommand: ParsableCommand {
             language: lang,
             serviceType: service,
             accent: accent,
+            rate: rate,
+            voice: voice,
             wait: !noWait
         )
 

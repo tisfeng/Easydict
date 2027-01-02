@@ -331,7 +331,7 @@ final class LocalAPIService: @unchecked Sendable {
         if ttsOnly, !ocrOnly {
             let offline = TTSServiceType.offline
             services.append(CLIServiceInfo(
-                id: offline.rawValue, serviceType: offline.rawValue, uuid: "",
+                id: CLISpeakPayload.miliService, serviceType: CLISpeakPayload.miliService, uuid: "",
                 name: String(localized: offline.localizedStringResource),
                 isStream: false, allowsMultipleInstances: false, enabled: true,
                 supportsOCR: false, supportsTTS: true

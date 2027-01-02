@@ -65,9 +65,18 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 ## OCR and text to speech
 
 - **OCR**: Apple Vision recognizes text and QR codes on your Mac by default. In Settings → Screenshot, you can choose a configured service with an image-capable model, such as OpenAI, Codex, Claude, Gemini, DeepSeek, or a custom OpenAI service. These models can extract formulas as editable LaTeX. If you choose a remote service, Easydict sends the screenshot to that service.
-- **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
 Silent Screenshot OCR automatically detects the language of the text in the image. For example, you can capture Chinese text even when the translation window is set to English. OCR in the translation window still uses the source language selected in the language bar.
+
+## Speech
+
+Open **Settings → Translation → Speech** and click the speaker beside a voice to preview it without changing your default service. [Listen to Suqing read Chinese and English](https://github.com/user-attachments/assets/8d2c8291-068b-4dca-8ed0-5a481feb6034).
+
+- **Offline speech** uses the built-in mili-tts model by default. It reads Mandarin, US English, or both in one sentence. Choose Suqing (the default), Linxi, or Luchuan. The main model takes about 5 MB on disk, loads on demand, and is released after playback.
+- **Default and fallback services** can be Offline AI Speech, Apple, Youdao, Bing, Google, or Baidu. For example, if Youdao fails before playback, Suqing can read the passage instead. Easydict skips mili-tts for British English and unsupported languages. Online services receive the text they read.
+- **English words** can use a separate service. Try Youdao for individual words and Suqing for sentences, or choose **Use Default Service**. You can also choose an accent, turn on automatic word playback, and adjust the speech rate from 0.6× to 1.6× across services.
+
+![Speech settings with Youdao as the default and Offline AI Speech as the fallback](../../../website/public/demos/speech-settings.png)
 
 ## Service settings
 

@@ -171,10 +171,14 @@ easydict selected-text
 
 调用 Easydict 的朗读引擎播放语音，支持按 `Ctrl+C` 中断播放。
 
+不指定服务时，沿用应用里的英语单词、默认和备用朗读设置。用 `-s mili-tts` 时，语言识别与合成都在本机完成，英式英语及其他不支持的语言交给 Apple 朗读。`--voice` 和 `--rate` 只影响本次朗读，省略时沿用应用设置。
+
 | 参数 | 说明 |
 | --- | --- |
 | `-l, --lang <code>` | 朗读语言代码（默认自动检测） |
-| `-s, --service <id\|name>` | 指定朗读服务（如 `apple`、`youdao`、`google`、`bing`、`baidu`） |
+| `-s, --service <id\|name>` | 指定朗读服务（如 `mili-tts`、`apple`、`youdao`、`google`、`bing`、`baidu`） |
+| `--rate <倍速>` | 所有服务均支持 0.6–1.6 倍速 |
+| `--voice <音色>` | 仅配合 `-s mili-tts` 使用，支持 `suqing`（苏晴）、`linxi`（林溪）、`luchuan`（陆川） |
 | `--accent <accent>` | 可选口音（如 `us`、`uk`） |
 | `-i, --input <path>` | 从 UTF-8 文本文件读取 |
 | `--clipboard` / `--selected` | 从剪贴板或选中文本读取 |
@@ -185,6 +189,9 @@ easydict selected-text
 
 ```sh
 easydict speak "Hello, world!"
+edict speak "你好，Easydict" -s mili-tts --voice suqing --rate 0.8
+edict tts "Good morning." -s mili-tts -l en --accent us --voice linxi
+edict services --tts
 easydict speak "ephemeral" -l en -s youdao --accent us
 easydict tts --clipboard --no-wait
 ```

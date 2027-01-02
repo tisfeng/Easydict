@@ -127,10 +127,17 @@ Reads the currently selected text from the frontmost application (requires Acces
 
 ### `speak` (alias `tts`) — Text-to-speech
 
-Speaks text aloud using Easydict's TTS configuration. Supports `-i/--input`, `-l/--lang`, `-s/--service` (`apple`/`youdao`/`google`/`bing`/`baidu`), `--accent`, `--clipboard`, `--selected`, `--no-wait`, and `--json`.
+Speaks text aloud using Easydict's TTS configuration. Supports `-i/--input`, `-l/--lang`, `-s/--service` (`mili-tts`/`apple`/`youdao`/`google`/`bing`/`baidu`), `--accent`, `--clipboard`, `--selected`, `--no-wait`, and `--json`.
+
+Omit `-s` to use the app’s English word, default, and fallback preferences. With `-s mili-tts`, language detection and speech synthesis stay on your Mac. Apple handles British English and unsupported languages. `--voice` and `--rate` override app settings for this request only.
+
+All services support `--rate` (0.6–1.6). Use `--voice` with `-s mili-tts` to select `suqing`, `linxi`, or `luchuan`. List speech services with `services --tts`.
 
 ```sh
 edict speak "Hello, world!"
+edict speak "你好，Easydict" -s mili-tts --voice suqing --rate 0.8
+edict tts "Good morning." -s mili-tts -l en --accent us --voice linxi
+edict services --tts
 edict speak "ephemeral" -l en -s youdao --accent us
 ```
 

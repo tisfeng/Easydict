@@ -101,6 +101,8 @@ struct CLIServerTests {
         #expect(ttsServicesResponse.type == .result)
         #expect(!(ttsServicesResponse.services ?? []).isEmpty)
         #expect((ttsServicesResponse.services ?? []).allSatisfy { $0.supportsTTS == true })
+        #expect(ttsServicesResponse.services?.contains { $0.id == "mili-tts" && $0.enabled } == true)
+        #expect(servicesResponse.services?.contains { $0.id == "mili-tts" } == false)
 
         // 2b. Languages list request
         let languagesResponse = try sendRequest(CLIRequest(cmd: .languages), to: socketPath)
@@ -345,6 +347,15 @@ struct CLIServerTests {
         let speech = CLISpeakPayload(text: "Hello", language: "en", serviceType: "DeepL", wait: false)
         let response = try sendRequest(CLIRequest(cmd: .speak, speak: speech), to: socketPath)
         #expect(response.error?.code == .unsupportedService)
+
+        for invalid in [
+            CLISpeakPayload(text: "Hello", language: "en", serviceType: "mili-tts", rate: 2, wait: true),
+            CLISpeakPayload(text: "Hello", language: "en", serviceType: "mili-tts", voice: "unknown", wait: false),
+            CLISpeakPayload(text: "Hello", language: "en", serviceType: "youdao", voice: "suqing", wait: false),
+        ] {
+            let result = try sendRequest(CLIRequest(cmd: .speak, speak: invalid), to: socketPath)
+            #expect(result.error?.code == .invalidInput)
+        }
     }
 
     @Test("CLIServer still returns response when client half-closes write side with SHUT_WR")
