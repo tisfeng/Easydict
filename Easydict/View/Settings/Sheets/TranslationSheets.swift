@@ -289,8 +289,15 @@ struct SpeechSettingsSheet: View {
                 } header: {
                     Text("setting.speech.offline.header")
                 } footer: {
-                    Text("setting.speech.offline.description")
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("setting.speech.offline.description")
+                        if defaultTTSServiceType == .offline {
+                            Text("setting.speech.offline.fallback_service")
+                        } else {
+                            Text("setting.speech.offline.default_service")
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .onDisappear { preview.stop() }
             }

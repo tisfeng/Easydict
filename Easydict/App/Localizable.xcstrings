@@ -50797,91 +50797,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird verwendet, wenn die Offline-Stimme nicht verfügbar ist."
+            "value" : "Wenn die Offline-Stimme nicht verfügbar ist oder die Sprache nicht unterstützt, wird der Ersatzdienst verwendet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Used when offline speech is unavailable."
+            "value" : "The fallback service is used automatically if offline speech is unavailable or doesn’t support the language."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se usa cuando la voz sin conexión no está disponible."
+            "value" : "Se usa el servicio alternativo si la voz sin conexión no está disponible o no admite el idioma."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilisé si la voix hors ligne est indisponible."
+            "value" : "Le service de secours prend le relais si la voix hors ligne est indisponible ou ne prend pas en charge la langue."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usato quando la voce offline non è disponibile."
+            "value" : "Se la voce offline non è disponibile o non supporta la lingua, viene usato il servizio alternativo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフラインで読み上げられない場合に使用します。"
+            "value" : "オフライン音声が使えない場合や言語が未対応の場合は、代替の読み上げサービスを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오프라인 음성을 사용할 수 없을 때 사용합니다."
+            "value" : "오프라인 음성을 사용할 수 없거나 해당 언어를 지원하지 않으면 대체 음성 서비스를 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usado quando a voz offline não está disponível."
+            "value" : "Se a voz offline estiver indisponível ou não oferecer suporte ao idioma, o serviço alternativo será usado."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Используется, когда озвучивание офлайн недоступно."
+            "value" : "Если озвучивание офлайн недоступно или язык не поддерживается, используется запасной сервис."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Použije sa, keď hlas offline nie je dostupný."
+            "value" : "Ak hlas offline nie je dostupný alebo nepodporuje daný jazyk, použije sa náhradná služba."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ใช้เมื่อเสียงออฟไลน์ไม่พร้อมใช้งาน"
+            "value" : "หากเสียงออฟไลน์ไม่พร้อมใช้งานหรือไม่รองรับภาษานี้ ระบบจะใช้บริการเสียงสำรองโดยอัตโนมัติ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çevrimdışı ses kullanılamadığında devreye girer."
+            "value" : "Çevrimdışı ses kullanılamıyorsa veya dili desteklemiyorsa yedek hizmet otomatik olarak kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "آف لائن آواز دستیاب نہ ہونے پر استعمال ہوتی ہے۔"
+            "value" : "آف لائن آواز دستیاب نہ ہو یا موجودہ زبان کی سہولت نہ ہو تو متبادل صوتی سروس خود بخود استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "离线语音不可用时，使用此服务朗读。"
+            "value" : "当离线语音不可用或不支持当前语言时，自动使用备用朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "離線語音無法使用時，改用此服務朗讀。"
+            "value" : "當離線語音無法使用或不支援目前的語言時，自動使用備用朗讀服務。"
           }
         }
       }
@@ -50980,96 +50980,284 @@
         }
       }
     },
-    "setting.speech.offline.description" : {
+    "setting.speech.offline.default_service" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (Basismodell ca. 5 MB) liest Mandarin, US-Englisch und gemischte Texte offline vor.\nFür britisches Englisch und andere Sprachen wird ein anderer Dienst verwendet."
+            "value" : "Für britisches Englisch und andere Sprachen wird automatisch der Standarddienst verwendet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (core model ~5 MB) reads Mandarin, US English and mixed text offline.\nBritish English and other languages use another speech service."
+            "value" : "British English and other languages automatically use the default speech service."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de unos 5 MB) lee en mandarín, inglés de EE. UU. o ambos sin conexión.\nPara el inglés británico y otros idiomas se usa otro servicio de voz."
+            "value" : "Para el inglés británico y otros idiomas se usa automáticamente el servicio de voz predeterminado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modèle de base d’environ 5 Mo) lit hors ligne le mandarin, l’anglais américain et les textes mixtes.\nUn autre service est utilisé pour l’anglais britannique et les autres langues."
+            "value" : "L’anglais britannique et les autres langues utilisent automatiquement le service vocal par défaut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modello base di circa 5 MB) legge offline in mandarino, inglese americano o entrambe le lingue.\nPer l’inglese britannico e le altre lingue viene usato un altro servizio."
+            "value" : "Per l’inglese britannico e le altre lingue viene usato il servizio vocale predefinito."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内蔵の [mili-tts](https://github.com/kevinzhow/mili-tts)（基本モデル約5 MB）は標準中国語、米国英語、両言語の混在文をオフラインで読み上げます。\nイギリス英語や他の言語には別のサービスを使用します。"
+            "value" : "イギリス英語や他の言語では、自動的にデフォルトの読み上げサービスを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 기본 모델(약 5MB)은 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 오프라인으로 읽습니다.\n영국식 영어와 다른 언어는 다른 서비스로 읽습니다."
+            "value" : "영국식 영어와 다른 언어에는 기본 음성 서비스를 자동으로 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de cerca de 5 MB) lê textos em mandarim, inglês americano ou ambos offline.\nPara inglês britânico e outros idiomas, outro serviço é usado."
+            "value" : "Para inglês britânico e outros idiomas, o serviço de voz padrão é usado automaticamente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (основная модель около 5 МБ) читает офлайн на китайском (путунхуа), американском английском и обоих языках сразу.\nДля британского английского и других языков используется другой сервис."
+            "value" : "Для британского английского и других языков автоматически используется сервис озвучивания по умолчанию."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (základný model asi 5 MB) číta offline v mandarínčine, americkej angličtine aj v oboch jazykoch naraz.\nPre britskú angličtinu a ďalšie jazyky sa použije iná služba."
+            "value" : "Pre britskú angličtinu a ostatné jazyky sa automaticky použije predvolená hlasová služba."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (โมเดลหลักประมาณ 5 MB) อ่านภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษาได้แบบออฟไลน์\nภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการอื่น"
+            "value" : "ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเสียงเริ่มต้นโดยอัตโนมัติ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (ana model yaklaşık 5 MB) Mandarin Çincesi, Amerikan İngilizcesi ve karma metinleri çevrimdışı okur.\nBritanya İngilizcesi ve diğer diller için başka bir hizmet kullanılır."
+            "value" : "Britanya İngilizcesi ve diğer diller için varsayılan seslendirme hizmeti otomatik olarak kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) کا بنیادی ماڈل تقریباً 5 MB ہے۔ یہ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں کے ملے جلے متن کو آف لائن پڑھتا ہے۔\nبرطانوی انگریزی اور دیگر زبانوں کے لیے دوسری سروس استعمال ہوتی ہے۔"
+            "value" : "برطانوی انگریزی اور دیگر زبانوں کے لیے ڈیفالٹ صوتی سروس خود بخود استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型约 5 MB，支持离线朗读普通话、美式英语和中英混合文本。\n选择英式发音或朗读其他语言时，会自动切换到其他朗读服务。"
+            "value" : "暂不支持英式英语及其他语言，朗读时将自动使用默认朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內建 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型約 5 MB，支援離線朗讀國語、美式英語和中英混合文字。\n選擇英式發音或朗讀其他語言時，會自動切換到其他朗讀服務。"
+            "value" : "暫不支援英式英語及其他語言，朗讀時會自動使用預設朗讀服務。"
+          }
+        }
+      }
+    },
+    "setting.speech.offline.description" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (Basismodell ca. 5 MB) liest Mandarin, US-Englisch und gemischte Texte offline vor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (core model ~5 MB) reads Mandarin, US English and mixed text offline."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de unos 5 MB) lee en mandarín, inglés de EE. UU. o ambos sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modèle de base d’environ 5 Mo) lit hors ligne le mandarin, l’anglais américain et les textes mixtes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modello base di circa 5 MB) legge offline in mandarino, inglese americano o entrambe le lingue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内蔵の [mili-tts](https://github.com/kevinzhow/mili-tts)（基本モデル約5 MB）は標準中国語、米国英語、両言語の混在文をオフラインで読み上げます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 기본 모델(약 5MB)은 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 오프라인으로 읽습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de cerca de 5 MB) lê textos em mandarim, inglês americano ou ambos offline."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (основная модель около 5 МБ) читает офлайн на китайском (путунхуа), американском английском и обоих языках сразу."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (základný model asi 5 MB) číta offline v mandarínčine, americkej angličtine aj v oboch jazykoch naraz."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (โมเดลหลักประมาณ 5 MB) อ่านภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษาได้แบบออฟไลน์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (ana model yaklaşık 5 MB) Mandarin Çincesi, Amerikan İngilizcesi ve karma metinleri çevrimdışı okur."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) کا بنیادی ماڈل تقریباً 5 MB ہے۔ یہ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں کے ملے جلے متن کو آف لائن پڑھتا ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型约 5 MB，支持普通话、美式英语和中英混读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型約 5 MB，支援國語、美式英語和中英混讀。"
+          }
+        }
+      }
+    },
+    "setting.speech.offline.fallback_service" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für britisches Englisch und andere Sprachen wird automatisch der Ersatzdienst verwendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "British English and other languages automatically use the fallback speech service."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para el inglés británico y otros idiomas se usa automáticamente el servicio de voz alternativo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’anglais britannique et les autres langues utilisent automatiquement le service vocal de secours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per l’inglese britannico e le altre lingue viene usato il servizio vocale alternativo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "イギリス英語や他の言語では、自動的に代替の読み上げサービスを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영국식 영어와 다른 언어에는 대체 음성 서비스를 자동으로 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para inglês britânico e outros idiomas, o serviço de voz alternativo é usado automaticamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для британского английского и других языков автоматически используется запасной сервис озвучивания."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre britskú angličtinu a ostatné jazyky sa automaticky použije náhradná hlasová služba."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเสียงสำรองโดยอัตโนมัติ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Britanya İngilizcesi ve diğer diller için yedek seslendirme hizmeti otomatik olarak kullanılır."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "برطانوی انگریزی اور دیگر زبانوں کے لیے متبادل صوتی سروس خود بخود استعمال ہوتی ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持英式英语及其他语言，朗读时将自动使用备用朗读服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫不支援英式英語及其他語言，朗讀時會自動使用備用朗讀服務。"
           }
         }
       }
