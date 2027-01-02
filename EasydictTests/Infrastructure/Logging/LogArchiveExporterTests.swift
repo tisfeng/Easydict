@@ -37,6 +37,33 @@ struct LogArchiveExporterTests {
         }
     }
 
+    @MainActor
+    @Test("Exports the Custom OpenAI effort stored under the instance's own key")
+    func exportsCustomOpenAIEffort() throws {
+        let type = ServiceType.customOpenAI
+        let id = UUID().uuidString
+        let metadata = try #require(QueryServiceFactory.shared.metadata(withTypeId: "\(type.rawValue)#\(id)"))
+        let legacy = serviceConfigurationKey(
+            .reasoningEffort,
+            serviceType: type,
+            id: id,
+            defaultValue: ReasoningEffort.off
+        )
+        let current = serviceConfigurationKey(
+            .openAIReasoningEffort,
+            serviceType: type,
+            id: id,
+            defaultValue: OpenAIReasoningEffort.default
+        )
+        defer { Defaults.reset(legacy, current) }
+
+        Defaults[legacy] = .high
+        #expect(DiagnosticSettings.Services.Options(metadata).effort == "default")
+
+        Defaults[current] = .max
+        #expect(DiagnosticSettings.Services.Options(metadata).effort == "max")
+    }
+
     @Test("Builds dot-separated archive base name", .tags(.utilities, .unit))
     func testBuildsDotSeparatedArchiveBaseName() throws {
         let exporter = LogArchiveExporter()

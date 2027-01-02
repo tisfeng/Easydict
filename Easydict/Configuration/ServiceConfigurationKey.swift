@@ -60,4 +60,7 @@ enum ServiceConfigurationKey: String {
     case reasoningEffort = "ReasoningEffort"
     // Effort level for agent CLI services using raw String storage.
     case cliEffort = "CLIEffort"
+    // OpenAI-compatible `reasoning_effort` level (`OpenAIReasoningEffort`), kept
+    // separate from the `reasoningEffort` slot for the same type-conflict reason.
+    case openAIReasoningEffort = "OpenAIReasoningEffort"
 }

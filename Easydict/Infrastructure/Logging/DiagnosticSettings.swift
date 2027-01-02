@@ -346,7 +346,11 @@ extension DiagnosticSettings {
                 } else {
                     self.apiKeyConfigured = !read(.apiKey, "").isEmpty
                     self.endpointConfigured = !read(.endpoint, "").isEmpty
-                    self.effort = read(.reasoningEffort, ReasoningEffort.off).rawValue
+                    if type == .customOpenAI {
+                        self.effort = read(.openAIReasoningEffort, OpenAIReasoningEffort.default).rawValue
+                    } else {
+                        self.effort = read(.reasoningEffort, ReasoningEffort.off).rawValue
+                    }
                 }
                 self.streaming = read(.enableStreaming, true)
                 self.customPrompt = read(.enableCustomPrompt, false)
