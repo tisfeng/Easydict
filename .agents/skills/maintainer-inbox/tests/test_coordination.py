@@ -141,6 +141,75 @@ class CoordinationTests(unittest.TestCase):
             sync.assert_called_once_with(self.db, [2])
         self.assertEqual(inbox.kv_get(self.db, "patrol")["deliveries"], [claimed])
 
+    def test_owner_goal_survives_ack_and_wait_until_manual_removal(self):
+        issue = make_item(3, comments=[dict(author={"login": "tisfeng", "__typename": "User"},
+                                            url="comment", body="开发 PR", updatedAt="1")])
+        issue["labels"] = [{"name": "P2"}, {"name": "in progress"}]
+        urgent = dict(make_item(1), labels=[{"name": "P0"}])
+        for item in (issue, urgent):
+            inbox._upsert_item(self.db, item, True)
+            inbox.kv_put(self.db, f"uiPending:{item['number']}", dict(reason="verify"))
+        req = dict(op="direction", number=3, version=inbox.discussion_version(issue), action="accepted")
+        workflow.run(self.db, req)
+        self.assertEqual(workflow.owner_priority(self.db), [])
+        with self.assertRaises(ValueError):
+            workflow.run(self.db, dict(req, ownerGoal="deliver-pr"))
+        workflow.run(self.db, dict(req, source="comment", ownerGoal="deliver-pr"))
+        workflow.run(self.db, dict(req, action="ack"))
+        change, = workflow.owner_queue(self.db)["ownerLabelChanges"]
+        self.assertEqual(change["op"], "label")
+        issue["labels"].append({"name": change["value"]})
+        inbox._upsert_item(self.db, issue, True)
+        with patch.object(workflow, "mode", return_value="quiet"):
+            self.assertEqual(workflow.audit(self.db)["verifyFirst"], [])
+        with patch.object(workflow, "mode", return_value="normal"):
+            self.assertEqual(workflow.audit(self.db)["verifyFirst"], [3, 1])
+        issue["labels"].pop()
+        inbox._upsert_item(self.db, issue, True)
+        self.assertEqual(workflow.owner_queue(self.db)["ownerPriority"], [])
+        self.assertEqual(workflow.owner_queue(self.db)["ownerLabelChanges"], [])
+
+    def test_cancellation_is_not_acceptance_and_invalidates_pending_label(self):
+        issue = make_item(8, comments=[dict(author={"login": "tisfeng", "__typename": "User"},
+                                            url="owner", body="撤销", updatedAt="1")])
+        inbox._upsert_item(self.db, issue, True)
+        inbox.kv_put(self.db, "ownerGoal:8", dict(goal="deliver-pr"))
+        change, = workflow.owner_queue(self.db)["ownerLabelChanges"]
+        workflow.run(self.db, dict(op="direction", number=8, version=change["version"], action="accepted",
+                                   source="owner", ownerGoal="cancel"))
+        self.assertEqual(inbox.attention(self.db, issue), "assessed")
+        with self.assertRaisesRegex(ValueError, "Owner priority changed"):
+            inbox.guard(self.db, issue, change)
+
+    def test_manual_label_prioritizes_without_granting_merge_or_overriding_hold(self):
+        pr = make_item(4, kind="pullRequest")
+        pr["labels"] = [{"name": inbox.OWNER_LABEL}]
+        inbox._upsert_item(self.db, pr, True)
+        self.assertEqual(workflow.owner_priority(self.db), [4])
+        self.assertIsNone(inbox.attention(self.db, pr))
+        inbox.kv_put(self.db, "manualHold:4", "label")
+        self.assertEqual(workflow.owner_priority(self.db), [])
+
+    def test_fix_receipt_cannot_retire_merge_goal_or_stale_head(self):
+        pr = make_item(4, kind="pullRequest")
+        pr["labels"] = [{"name": inbox.OWNER_LABEL}]
+        pr["comments"] = [dict(author={"login": "tisfeng", "__typename": "User"},
+                               url="fix", body="先修复", updatedAt="1")]
+        inbox._upsert_item(self.db, pr, True)
+        req = dict(op="owner-delivered", number=4, version=inbox.discussion_version(pr),
+                   head=pr["headRefOid"], evidence="verified")
+        inbox.kv_put(self.db, "ownerGoal:4", dict(goal="merge"))
+        workflow.run(self.db, dict(op="direction", number=4, version=req["version"], action="accepted",
+                                   source="fix", ownerGoal="fix"))
+        with self.assertRaises(ValueError):
+            workflow.run(self.db, req)
+        inbox.kv_put(self.db, "ownerGoal:4", dict(goal="fix"))
+        with self.assertRaises(ValueError):
+            workflow.run(self.db, dict(req, head="old"))
+        result = workflow.run(self.db, req)
+        self.assertEqual(result["ownerPriority"], [])
+        self.assertEqual(result["ownerLabelChanges"][0]["op"], "unlabel")
+
     def test_owner_edit_and_removal_require_reassessment(self):
         issue = make_item(3, comments=[dict(author={"login":"tisfeng", "__typename":"User"},
                                             url="comment", updatedAt="1")])

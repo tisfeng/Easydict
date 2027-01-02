@@ -133,7 +133,7 @@ class PRContent:
     @property
     def needs_media(self) -> bool:
         if self.body_override is not None:
-            return self.media_incomplete
+            return self.media_incomplete or body_needs_media(self.body_override, self.ui_change)
         return self.media_incomplete or bool(self.media_files) or (self.ui_change and not self.media)
 
 
@@ -932,7 +932,7 @@ def build_plan(
         plan["pending_media"] = [{"kind": i.kind, "label": i.label} for i in content.media_files]
     # Exclude transient worktree status and branch action from the approved target.
     fields = ("repository", "base_remote", "base", "base_sha", "head_repository", "head_remote",
-              "head_branch", "head_sha", "title", "body", "draft", "issue_policy", "pending_media")
+              "head_branch", "head_sha", "title", "body", "draft", "issue_policy", "pending_media", "needs_media")
     plan["plan_sha256"] = body_fingerprint(json.dumps({k: plan.get(k) for k in fields}, sort_keys=True))
     return plan
 
@@ -1349,8 +1349,6 @@ def validate_update_flags(args: argparse.Namespace) -> None:
             ("--issue", bool(args.issue)), ("--related-pr", bool(args.related_pr)),
             ("--screenshot/--video/--compare", bool(args.media)),
             ("--screenshot-file/--video-file/--compare-file", bool(args.media_files)),
-            ("--ui-change", bool(args.ui_change)),
-            ("--screenshots-incomplete/--media-incomplete", bool(args.screenshots_incomplete or args.media_incomplete)),
         ) if active
     ]
     if create_only:
@@ -1420,6 +1418,19 @@ def _extract_media_tokens(body: str) -> Counter[tuple[str, str]]:
     for url in re.findall(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", visible):
         tokens[("asset", url)] += 1
     return tokens
+
+
+def body_needs_media(body: str, ui_change: bool) -> bool:
+    """Detect obvious gaps only. Loading, coverage and relevance require visual review."""
+    if UI_SCREENSHOT_NOTICE in body or UI_MEDIA_NOTICE in body:
+        return True
+    if not ui_change:
+        return False
+    try:
+        return not _extract_media_tokens(body)
+    except SubmitPRError:
+        # Ambiguous markup needs review even when no body edit was requested.
+        return True
 
 
 def _preserve_media(remote_body: str, new_body: str) -> str:
@@ -1819,6 +1830,7 @@ def build_update_plan(
         "expected_new_body_sha256": body_fingerprint(proposed_body),
         "title": proposed_title,
         "body": proposed_body,
+        "needs_media": args.media_incomplete or args.screenshots_incomplete or body_needs_media(proposed_body, args.ui_change),
         "has_title_drift": has_title_drift,
         "has_body_drift": has_body_drift,
         "has_substantive_drift": has_title_drift or has_body_drift,
@@ -2078,6 +2090,7 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         "pr_action": pr_action,
         "title_updated": has_title_drift,
         "body_updated": has_body_drift,
+        "needs_media": plan["needs_media"],
         "pr_number": pr.get("number"),
         "pr_url": pr.get("url"),
         "pr_updated_at": pr.get("updatedAt"),
@@ -2192,9 +2205,14 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
         "branch_action": branch_action, "push_action": push_action, "pr_action": pr_action,
         "pr_number": pr.get("number"), "pr_url": pr.get("url"),
         "pr_verification": verification,
-        "needs_media": content.media_incomplete or bool(warning) or (bool(files) and pr_action == "reused")
-                       or (content.body_override is None and content.ui_change and not content.media and not files),
+        "needs_media": plan["needs_media"],
     }
+    if files:
+        # Only uploads can change the verified body. Keep explicit URL media types otherwise.
+        result["needs_media"] = (
+            content.media_incomplete or bool(warning) or pr_action == "reused"
+            or body_needs_media(pr.get("body") or "", content.ui_change and not content.media)
+        )
     if warning:
         result["attachment_warning"] = warning
     return result

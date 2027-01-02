@@ -64,6 +64,9 @@ def projection(db, item, now, *, decline=None):
                 continue
         elif not any(c["id"] == command and verb == "invite" for c, verb, _ in admission.commands(item, row["at"])):
             continue
+        # Older receipts predate role tracking or arrived before the direction was recorded.
+        if admission.collaboration_source(db, item, row):
+            continue
         expiry = datetime.fromisoformat(row["at"]) + timedelta(days=30)
         waiting.append(dict(login=row["login"], uid=row["uid"], command=command,
                             expires=expiry.isoformat(), receipt=receipt))
@@ -124,6 +127,10 @@ def record(db, item, plan):
     target = plan["target"]
     if core.classification(item)[0] != {target} or (not plan["prs"] and core.ui_labeled(item)):
         raise ValueError("Invitation status not confirmed")
+    # The owner goal is transient. Keep the confirmed role on the original grant.
+    for row, _ in list(grants(db, n)):
+        if not row.get("collaboration") and (source := admission.collaboration_source(db, item, row)):
+            kv_put(db, f"prGrant:{n}:{row['uid']}", dict(row, collaboration=source))
     # Preserve the evidence but never replay stale UI requests when a grant expires.
     previous = kv_get(db, f"uiPending:{n}")
     entry = dict(number=n, version=core.discussion_version(item), date=core.today(),

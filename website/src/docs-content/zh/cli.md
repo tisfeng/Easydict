@@ -68,9 +68,12 @@ done
 | `-o, --output <path>` | 将译文或 JSON 结果保存到指定文件 |
 | `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--copy` | 将译文同步复制到剪贴板 |
-| `--record` | 将本次翻译记入生词本 |
+| `--record` | 将本次翻译记入生词本。请先在“设置 → 通用 → 应用集成”中开启“生词本” |
 | `--favorite` / `--fav` | 将本次翻译直接保存到应用内收藏（单服务模式） |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
+
+生词本默认关闭。关闭时，即使传入 `--record` 也不会写入文件。正式版默认将记录追加到
+`~/Library/Application Support/com.izual.Easydict/Vocabulary/words.jsonl`。如果在“应用集成”中另选了目录，记录会写入该目录下的 `words.jsonl`。
 
 ```sh
 edict translate "Hello, world!" --to zh-Hans

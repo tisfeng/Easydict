@@ -6,7 +6,7 @@ import inbox as core
 import policy
 
 WORKFLOW = {name.casefold() for name in core.PR | core.ISSUE | core.PRIORITY | {
-    "P3", core.ADMITTED, core.INVITED, core.CONFLICT, core.UI_LABEL, core.coord.LABEL}}
+    "P3", core.ADMITTED, core.INVITED, core.CONFLICT, core.UI_LABEL, core.OWNER_LABEL, core.coord.LABEL}}
 FIELDS = "id number state headRefOid closedAt labels(first:100){totalCount nodes{id name}}"
 TERMINAL = {"MERGED", "CLOSED"}
 CHECK_ERRORS = (core.ApiError, ValueError, OSError, KeyError, TypeError, StopIteration)

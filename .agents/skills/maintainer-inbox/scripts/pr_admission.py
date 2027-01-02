@@ -193,6 +193,18 @@ def command_handled(db, comment):
     return bool(record)
 
 
+def collaboration_source(db, issue, grant):
+    """Only the exact, unedited instruction can pair an invitation with owner delivery."""
+    goal = kv_get(db, f"ownerGoal:{issue['number']}", {})
+    source = grant.get("collaboration")
+    if not source and goal.get("goal") == "deliver-pr" and not goal.get("outcome"):
+        source = goal.get("source")
+    if (source and source.get("kind") == "owner"
+            and any(c["id"] == grant["command"] and c.get("url") == source["url"] for c in issue["comments"])
+            and source in core.human_inputs(db, issue)):
+        return source
+
+
 def issue_plan(db, issue, p):
     if issue["state"] != "OPEN" or p["mode"] != "invite-only":
         return
@@ -213,7 +225,10 @@ def issue_plan(db, issue, p):
         if not user or user["type"] != "User":
             kv_put(db, key, dict(invalidTarget=c.get("body", "")))
             continue
-        return dict(op=verb, uid=user["id"], login=user["login"], command=c["id"], at=c["createdAt"])
+        plan = dict(op=verb, uid=user["id"], login=user["login"], command=c["id"], at=c["createdAt"])
+        if verb == "invite" and (source := collaboration_source(db, issue, plan)):
+            plan["collaboration"] = source
+        return plan
 
 
 def grant(db, issue, uid, now):
@@ -288,6 +303,9 @@ def decide(db, item, p):
 def message(plan):
     op = plan["op"]
     if op == "invite":
+        if plan.get("collaboration"):
+            return (f"@{plan['login']} 维护侧会先提交 PR，届时欢迎审阅和提出修改。"
+                    "如需另行提交修改，你也可以在 30 天内为这个 Issue 提交一个 PR。")
         if plan["command"].startswith("label:"):
             return (f"@{plan['login']} 欢迎提交 PR！请在 30 天内为这个 Issue 提交一个 PR，"
                     "在「关联 Issue」中填写本帖编号。提交前请阅读[贡献指南]"

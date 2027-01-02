@@ -220,7 +220,7 @@ final class QueryWindowManager {
         guard window.isVisible, closing.insert(window.windowType).inserted else { return }
         defer { closing.remove(window.windowType) }
         // A resign-key dismissal must not take focus back from the incoming panel.
-        let restoreFocus = window.isKeyWindow && settingsWindow == nil
+        let restoreFocus = window.isKeyWindow && !NSApp.isActive
         window.isPinned = false
         window.close()
         focusOrder.removeAll { $0 == window.windowType }
@@ -244,10 +244,6 @@ final class QueryWindowManager {
     private var closing: Set<QueryWindowType> = []
     private var lastApplication: NSRunningApplication?
     private var activationObserver: NSObjectProtocol?
-
-    private var settingsWindow: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" && $0.isVisible }
-    }
 
     private func rememberApplication() {
         let app = NSWorkspace.shared.frontmostApplication
@@ -289,7 +285,6 @@ final class QueryWindowManager {
         selection.dismissIcon()
         rememberApplication()
         guard !Screenshot.shared.isTakingScreenshot else { return }
-        settingsWindow?.close()
         placement.place(window, at: top, allowingGrowth: allowingGrowth)
         window.level = .modalPanel
         if let main = windows[.main], main !== window {

@@ -378,46 +378,70 @@ UI_QUEUE_LOCK_PATH = UI_QUEUE_PATH.with_suffix(".lock")
 
 
 def default_session() -> str | None:
-    for key in ("CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+    for key in ("EASYDICT_UI_SESSION", "EASYDICT_MAINTENANCE_TASK", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
         if value := (os.getenv(key) or "").strip():
             return value
     return None
 
 
-def ui_queue(path: Path, root: Path, session: str | None, command: str) -> int:
-    """Called under the shared command lock. A ticket survives individual CLI calls."""
+def ui_queue(path: Path, root: Path, session: str | None, command: str, priority=None, number=None) -> int:
+    """The first ticket is reserved, even for older clients without state fields."""
     tickets = json.loads(path.read_text()) if path.exists() else []
+    now = int(time.time())
     if command == "queue":
-        print(json.dumps(tickets))
+        print(json.dumps([dict(t, idleSeconds=max(0, now - t.get("lastActive", t["since"])))
+                          for t in tickets]))
         return 0
     if not session or not session.strip():
         return _err("Supply a unique --session for this validation.")
     owner = (str(root), session)
-    index = next((i for i, t in enumerate(tickets) if (t["root"], t["session"]) == owner), None)
+
+    def identity(t):
+        return t["root"], t["session"]
+
+    # Only unclaimed Easydict waiters expire. A holder may be in a long test
+    # or have settings to restore even when there is no running application.
+    if command in ("acquire", "release"):
+        tickets = [t for t in tickets if not (
+            t["app"] == DEBUG_BUNDLE_ID and t.get("state") == "queued"
+            and identity(t) != owner and now - t["lastActive"] > 900
+        )]
+    index = next((i for i, t in enumerate(tickets) if identity(t) == owner), None)
     if command == "acquire":
+        if index is not None and number is not None and tickets[index].get("number") != number:
+            return _err("A different task already uses this session. Supply a unique --session.")
         if index is None:
+            ticket = dict(app=DEBUG_BUNDLE_ID, root=str(root), session=session, since=now,
+                          priority=priority or "low", number=number, state="queued", lastActive=now)
+            # Keep the head and old clients' relative positions. Age waiters
+            # into high priority so interactive requests cannot starve them.
+            ranks = {"high": 0, "normal": 1, "low": 2}
             index = len(tickets)
-            tickets.append(dict(app=DEBUG_BUNDLE_ID, root=str(root), session=session, since=int(time.time())))
-        else:
-            print(json.dumps(dict(acquired=index == 0, ahead=index)))
-            return 75 if index else 0
+            for i in range(len(tickets) - 1, 0, -1):
+                other = tickets[i]
+                if (other.get("state") != "queued" or now - other["since"] >= 600
+                        or ranks.get(other.get("priority"), 0) <= ranks[ticket["priority"]]):
+                    break
+                index = i
+            tickets.insert(index, ticket)
+        tickets[index].update(lastActive=now, state="running" if index == 0 else "queued")
     elif command == "cancel":
-        if not index:
+        if index is None or tickets[index].get("state") != "queued" and not index:
             return _err("Only a waiting ticket can be cancelled.")
         tickets.pop(index)
-    elif index != 0:
+    elif index != 0 or tickets[0].get("state") == "queued" and command != "release":
         return _err("Acquire the UI session first. Inspect queue for ownership.")
     elif command == "release":
         if (root / STATE_RELATIVE_PATH).exists():
             return _err("Debug state remains. Complete cleanup before release.")
         tickets.pop(0)
     else:
-        return 0
+        tickets[0].update(lastActive=now, state="running")
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(tickets))
     temp.replace(path)
     if command == "acquire":
-        print(json.dumps(dict(acquired=index == 0, ahead=index)))
+        print(json.dumps(dict(acquired=index == 0, ahead=index, session=session)))
         return 75 if index else 0
     return 0
 
@@ -428,7 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--session", default=default_session())
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
-    for name in ("queue", "acquire", "cancel", "release", "stop"):
+    trigger = os.getenv("EASYDICT_MAINTENANCE_TRIGGER")
+    automatic = trigger != "manual" if trigger else os.getenv("EASYDICT_MAINTENANCE") == "1"
+    acquire = sub.add_parser("acquire")
+    acquire.add_argument("--priority", choices=("high", "normal", "low"), default="low" if automatic else "high")
+    acquire.add_argument("--number", type=int, help="Easydict issue or PR being verified")
+    for name in ("queue", "heartbeat", "cancel", "release", "stop"):
         sub.add_parser(name)
     lp = sub.add_parser("launch")
     lp.add_argument("--app-path")
@@ -449,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
             return False
         if os.getenv("EASYDICT_QUIET_HOURS") == "1":
             return True
-        if os.getenv("EASYDICT_MAINTENANCE") == "1":
+        if automatic:
             policy = tools_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
             if policy.is_file():
                 import runpy
@@ -466,8 +495,9 @@ def main(argv: list[str] | None = None) -> int:
         fcntl.flock(handle, fcntl.LOCK_EX)
         if quiet():
             return _err("Quiet hours: defer UI work and preserve session for later cleanup.")
-        result = ui_queue(queue, repo_root, args.session, args.command)
-        if result or args.command in ("queue", "acquire", "cancel", "release"):
+        result = ui_queue(queue, repo_root, args.session, args.command, getattr(args, "priority", None),
+                          getattr(args, "number", None))
+        if result or args.command in ("queue", "acquire", "heartbeat", "cancel", "release"):
             return result
         if args.command == "stop":
             return cmd_stop(repo_root)

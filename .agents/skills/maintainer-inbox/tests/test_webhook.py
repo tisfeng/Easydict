@@ -16,9 +16,117 @@ import webhook_relay as relay
 from webhook_listener import (LISTENER_FILES, authorized_event_thread, daily_full_due, due,
                               follow_due, gmail_due, overdue_active_task, patrol_active)
 import workflow
+import recovery
+import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_summary_preserves_delivery_ids_and_separates_untrusted_text(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        item = make_item(10, kind="pullRequest")
+        item["title"] = "feat(plugin): 外部标题\nwake=fake"
+        inbox.store_item(db, item, inbox.now_iso())
+        data = dict(repository=dict(full_name=inbox.REPO, id=566323731), action="closed",
+                    sender=dict(login="tisfeng"), pull_request=dict(number=10, merged=True))
+        raw = json.dumps(data).encode()
+        signature = "sha256=" + hmac.new(b"test", raw, hashlib.sha256).hexdigest()
+        key = str(uuid4())
+        relay.deliver(db, "pull_request", key, raw, signature, b"test")
+        page = relay.schedule(db, int(workflow.time.time()), grouped=True)
+        event = listener.batch(page["ready"])
+        self.assertEqual(event["ids"], [key])
+        summary = listener.event_summary(db, event)
+        self.assertIn("PR 合并", summary)
+        self.assertIn("插件", summary)
+        self.assertNotIn("外部标题", summary)
+        self.assertNotIn("wake=", summary)
+        self.assertNotIn("\n", summary)
+        legacy = listener.batch(relay.pending(db))
+        self.assertIn("PR 更新", listener.event_summary(db, legacy))
+
+    def test_pending_page_grows_without_invalidating_queued_wake(self):
+        rows = [dict(id=str(uuid4()), event="issues", numbers=[n]) for n in (10, 11)]
+        first = listener.reserve_wake(listener.batch(rows[:1]), 100)
+        expanded = listener.expand_batch(first, rows)
+        self.assertEqual(expanded["numbers"], [10, 11])
+        self.assertEqual(expanded["after"], first["after"])
+        self.assertEqual(listener.expand_batch(expanded, rows[1:]), expanded)
+        rows.append(dict(id=str(uuid4()), event="push", numbers=[0]))
+        expanded = listener.expand_batch(dict(expanded, received=100), rows)
+        retry = listener.reserve_wake(expanded, expanded["after"])
+        self.assertEqual(retry["wake"], first["wake"])
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox.kv_put(db, "webhook", retry)
+        inbox.kv_put(db, "lastFullStart", 200)
+        inbox.kv_put(db, "lastFullDay", workflow.shanghai_day())
+        inbox.kv_put(db, "dispatchStatus", dict(state="queued", count=1, since=100, at=1900))
+        alerts = recovery.status(db, 2000)["alerts"]
+        self.assertIn("wakeStalled", alerts)
+        self.assertIn("repeatedWake", alerts)
+        run = workflow.run(db, dict(op="begin", wake=first["wake"]))
+        self.assertTrue(run["full"])
+        self.assertEqual(run["deliveries"], [row["id"] for row in rows])
+        self.assertIn("busy", workflow.run(db, dict(op="begin", wake=retry["wake"])))
+
+    def test_reboot_reclaims_only_interrupted_local_patrol(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox.kv_put(db, "relayHealth", dict(at=1000))
+        inbox.kv_put(db, "patrol", dict(id="old", started=900))
+        inbox.kv_put(db, "webhook", dict(ids=["delivery"], received=800, after=2800))
+        listener.record_connection(db, 1300, 1200, {})
+        self.assertIsNone(inbox.kv_get(db, "patrol"))
+        self.assertEqual(inbox.kv_get(db, "interruptedPatrol")["id"], "old")
+        self.assertEqual(inbox.kv_get(db, "webhook")["after"], 1300)
+        self.assertTrue(inbox.kv_get(db, "recovery")["full"])
+        inbox.kv_put(db, "webhook", dict(completed=True, received=1301, after=3000))
+        listener.record_connection(db, 1600, 1500, {})
+        self.assertEqual(inbox.kv_get(db, "webhook")["after"], 3000)
+
+    def test_sleep_preserves_live_patrol_and_newer_gap(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        inbox.kv_put(db, "patrol", dict(id="live", started=900))
+        for now in (1000, 1300):
+            listener.record_connection(db, now, 500, {})
+        self.assertIsNone(inbox.kv_get(db, "recovery"))
+        listener.record_connection(db, 3100, 500, {})
+        self.assertFalse(inbox.kv_get(db, "recovery")["full"])
+        self.assertEqual(inbox.kv_get(db, "patrol")["id"], "live")
+        listener.record_connection(db, 24700, 500, {})
+        current = dict(full=True, numbers=[2], recovery=dict(request=3100, through=3200))
+        req = dict(completed=True, handled=[2])
+        recovery.finish(db, current, req)
+        self.assertIsNone(inbox.kv_get(db, "deliveryThrough"))
+        current.update(scanned=True, synced=[2])
+        recovery.finish(db, current, req)
+        self.assertTrue(inbox.kv_get(db, "recovery")["full"])
+        current["recovery"].update(request=24700, through=24701)
+        recovery.finish(db, current, dict(req, handled=[]))
+        self.assertEqual(inbox.kv_get(db, "deliveryThrough"), 3200)
+        recovery.finish(db, current, req)
+        self.assertIsNone(inbox.kv_get(db, "recovery"))
+
+    def test_large_backlog_groups_same_post_without_dropping_guids(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        ids = [str(uuid4()) for _ in range(505)]
+        db.executemany("INSERT INTO queue VALUES (?, 'issues', '[2]', 1, 0)", [(i,) for i in ids])
+        self.assertEqual(len(relay.schedule(db, 1000)["ready"]), 100)
+        page = relay.schedule(db, 1000, grouped=True)
+        event = listener.batch(page["ready"])
+        self.assertEqual(event["numbers"], [2])
+        self.assertEqual(event["ids"], ids[:500])
+        self.assertEqual(page["backlog"], 505)
+        db.executemany("UPDATE queue SET done=1 WHERE id=?", [(i,) for i in event["ids"]])
+        self.assertEqual(listener.batch(relay.schedule(db, 1000, True)["ready"])["ids"], ids[500:])
+
     def test_listener_starts_from_deployed_files_only(self):
         scripts = Path(inbox.__file__).parent
         with tempfile.TemporaryDirectory() as directory:
@@ -174,6 +282,34 @@ with sqlite3.connect(":memory:") as db:
         with self.assertRaises(ValueError):
             relay.select("issues", data)
 
+    def test_mixed_recovery_requires_complete_union_before_ack(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        for handled in ([10], [10, 11]):
+            event = dict(ids=[str(uuid4())], numbers=[10], scan=False, wake=uuid4().hex)
+            inbox.kv_put(db, "webhook", event)
+            run = workflow.run(db, dict(op="begin", wake=event["wake"]))
+            run.update(numbers=[10, 11], recovery=dict(through=123, request=None), scanned=True)
+            inbox.kv_put(db, "patrol", run)
+            inbox.sync_result(db, [], [10, 11], {10, 11})
+            end = workflow.run(db, dict(op="end", id=run["id"], completed=True, handled=handled))
+            self.assertEqual(end["status"], "blocked" if len(handled) == 1 else "ended")
+            self.assertEqual(bool(inbox.kv_get(db, "webhook").get("completed")), len(handled) == 2)
+            self.assertEqual(inbox.kv_get(db, "deliveryThrough"), None if len(handled) == 1 else 123)
+
+    def test_delivery_audit_failure_preserves_scan_and_retry(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        run = dict(started=5000, numbers=[10], full=False)
+        recovery.defer_audit(db, run, 1200, "ApiError")
+        self.assertTrue(run["full"])
+        self.assertEqual(run["numbers"], [10])
+        recovery.finish(db, dict(run, scanned=True), dict(completed=True, handled=[10]))
+        self.assertIsNone(inbox.kv_get(db, "deliveryThrough"))
+        self.assertEqual(inbox.kv_get(db, "recovery")["retry"], 8600)
+
     def test_delivery_requires_matching_successful_patrol(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
@@ -182,8 +318,10 @@ with sqlite3.connect(":memory:") as db:
         inbox.kv_put(db, "webhook", event)
         inbox.kv_put(db, "lastFullStart", int(workflow.time.time()))
         inbox.kv_put(db, "lastFullDay", workflow.shanghai_day())
-        with self.assertRaises(ValueError):
-            workflow.run(db, dict(op="begin", fullAfter=7200, wake="stale"))
+        self.assertEqual(workflow.run(db, dict(op="begin", fullAfter=7200, wake="stale")),
+                         {"skipped": "staleWake"})
+        self.assertEqual(inbox.kv_get(db, "webhook"), event)
+        self.assertIsNone(inbox.kv_get(db, "patrol"))
         scheduled = workflow.run(db, dict(op="begin", fullAfter=7200))
         self.assertNotIn("deliveries", scheduled)
         workflow.run(db, dict(op="end", id=scheduled["id"], completed=True))

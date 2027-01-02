@@ -32,6 +32,9 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 
 ## Review guidelines
 
+- 开发、`review`、`review-pr`、`submit-pr` 和自动维护共用[验证范围与交接](docs/agents/build-and-test.md#验证范围与交接)。本地开发提交前保留已验证快照，提交后、创建或更新 PR 前登记实测结果。接手时先核对已有证据，只补必要的缺项。
+- 多个功能用独立工作树，构建和不共享状态的测试可并行。操作桌面、Debug 和共享偏好必须先取得[桌面队列](.agents/scripts/README.md#debug-实例管理agent-debug-apppy)的使用权。
+
 - 提出、实现或审查新功能时，按[新功能的取舍](CONTRIBUTING.md#新功能的取舍)评估受益用户和对其他人的影响。新增常驻入口、设置项或改变默认行为时，检查必要性及更简洁的替代方案。
 - 仅影响旁白（VoiceOver）的变化暂不列为缺陷。
 

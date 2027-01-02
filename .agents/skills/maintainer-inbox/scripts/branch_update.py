@@ -76,8 +76,7 @@ def plan(db, rows):
 
     def priority(row):
         n = row["number"]
-        labels = {v["name"] for v in core.get_item(db, n)["labels"]}
-        return (sorted(labels & core.PRIORITY) or ["P3"], not core.kv_get(db, f"uiPending:{n}"), n)
+        return (core.queue_rank(db, core.get_item(db, n)), not core.kv_get(db, f"uiPending:{n}"), n)
 
     for group in ("eligible", "conflict"):
         if group in result:
@@ -266,6 +265,12 @@ def run(db, n, req):
         if planning:
             return dict(number=n, status="stale")
         raise ValueError("Stale branch update, rescan")
+    if operation == "update-branch" and pr["mergeStateStatus"] == "CLEAN":
+        import pr_review
+        if not pr_review.integration(head, base):
+            return dict(number=n, status="not_behind")
+        if not directed and not (req.get("impact") or "").strip():
+            raise ValueError("Explain why new CI is necessary")
     if dev.get("localConflict") and core.development_active(dev) and dev["localConflict"] != dict(head=head, base=base):
         raise ValueError("Manual conflict revisions changed")
     if not repairing and prior and prior["status"] == "updated" and prior["newHead"] == head and prior["base"] == base:

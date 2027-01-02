@@ -41,6 +41,47 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.object(flow, "mode", return_value="normal"):
             self.assertEqual(flow.audit(self.db)["verifyFirst"], [17])
 
+    def test_authorship_schedules_without_granting_authority(self):
+        for n, author, label in [(2, "alice", "P0"), (3, "tisfeng", "P2"), (4, "bob", inbox.OWNER_LABEL)]:
+            item = make_item(n)
+            item["author"]["login"] = author
+            item["labels"] = [{"name": label}]
+            inbox._upsert_item(self.db, item)
+            inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="verify"))
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [4, 3, 2])
+        edited = inbox.get_item(self.db, 3)
+        edited["body"] = "Edited description"
+        inbox._upsert_item(self.db, edited)
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [4, 3, 2])
+        self.assertFalse(inbox.owner_pending(self.db, inbox.get_item(self.db, 3)))
+        self.assertEqual(flow.owner_queue(self.db)["ownerLabelChanges"], [])
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_reuse_requires_local_evidence_for_the_current_candidate(self, _mode):
+        item = make_item(5, kind="pullRequest")
+        item["author"]["login"] = "tisfeng"
+        item.update(headRefOid="head", baseRefOid="base", baseRefName="dev")
+        inbox._upsert_item(self.db, item)
+        inbox.kv_put(self.db, "verifiedHead:head", dict(head="head", base="base", checks={"ui.play": "played"}))
+        item["body"] = "Updated demo"
+        inbox._upsert_item(self.db, item)
+        req = dict(op="ui-done", number=5, reason="checked playback", reuse=["ui.play"],
+                   version=inbox.discussion_version(item))
+        with self.assertRaises(ValueError):
+            flow.run(self.db, dict(req, reuse=["ui.missing"]))
+        flow.run(self.db, req)
+        self.assertEqual(flow.verification_states(self.db)[5], "reused")
+        item["baseRefOid"] = "moved"
+        inbox._upsert_item(self.db, item)
+        with self.assertRaises(ValueError):
+            flow.run(self.db, dict(req, version=inbox.discussion_version(item)))
+        for head in ["second", "third"]:
+            item["headRefOid"] = head
+            inbox._upsert_item(self.db, item, fetched=True)
+            self.assertEqual(inbox.local_verification(self.db, item)["match"], "impact_review")
+        item["author"]["login"] = "other"
+        self.assertIsNone(inbox.local_verification(self.db, item))
+
     @patch.object(flow, "mode", return_value="normal")
     def test_ui_pending_done_and_clear(self, _mode):
         self.invoke("ui-pending", reason="verify focus")
@@ -53,6 +94,49 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(inbox.kv_get(self.db, "uiResult:1")["outcome"], "verified")
         self.invoke("ui-clear")
         self.assertIsNone(inbox.kv_get(self.db, "uiResult:1"))
+
+    def test_ui_followup_tracks_labels_and_rejects_stale_write_after_cancellation(self):
+        self.invoke("ui-pending", reason="verify OCR")
+        add = flow.audit(self.db)["uiFollowup"][1]["label"]
+        self.assertEqual(add["op"], "label")
+        self.item["labels"].append(dict(name=inbox.UI_LABEL))
+        self.seed()
+        self.invoke("ui-done", outcome="cancelled", reason="scope changed")
+        remove = flow.audit(self.db)["uiFollowup"][1]["label"]
+        self.assertEqual(remove["op"], "unlabel")
+        self.invoke("ui-pending", reason="new candidate")
+        with self.assertRaisesRegex(ValueError, "UI queue changed"):
+            inbox.guard(self.db, self.item, remove)
+        inbox.kv_put(self.db, "manualHold:1", "label")
+        self.assertNotIn(1, flow.audit(self.db)["uiFollowup"])
+
+    def test_quiet_notice_and_first_complete_weekend_window(self):
+        item = make_item(2, kind="pullRequest")
+        pending = dict(since="2026-12-25T22:00:00+08:00", quiet=True)
+
+        def plan(stamp):
+            return flow.ui_followup(item, pending, True, flow.datetime.fromisoformat(stamp + "+08:00"))
+
+        notice = plan("2026-12-26T02:59")["quietNotice"]
+        self.assertIn("已加入验证队列", notice)
+        self.assertNotIn("03:00", notice)
+        item["comments"].append(dict(author={"__typename": "Bot", "login": inbox.comment_bot.SLUG}, body=notice))
+        self.assertNotIn("quietNotice", plan("2026-12-26T02:59"))
+        self.assertNotIn("overdueSince", plan("2026-12-26T08:59"))
+        self.assertIn("overdueSince", plan("2026-12-26T09:00"))
+        pending["progressAt"] = "2026-12-26T03:01:00+08:00"
+        self.assertNotIn("overdueSince", plan("2026-12-26T09:00"))
+        self.assertIn("overdueSince", plan("2026-12-27T09:00"))
+
+    def test_released_deferral_allows_a_full_window_before_reporting_delay(self):
+        for kind in ("issue", "pullRequest"):
+            self.item = make_item(1, kind=kind)
+            self.seed()
+            inbox.kv_put(self.db, "uiPending:1", dict(since="2025-01-02T12:00:00+08:00", retryAfter=1735891200))
+            self.invoke("ui-pending", reason="display available", advanced=kind == "issue")
+            pending = inbox.kv_get(self.db, "uiPending:1")
+            self.assertNotIn("retryAfter", pending)
+            self.assertNotIn("overdueSince", flow.audit(self.db)["uiFollowup"][1])
 
     def test_conflict_resumes_after_reassessment_without_reusing_review_thread(self):
         self.item = make_item(1, kind="pullRequest")
@@ -116,6 +200,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(report["conflictAlerts"][0]["blocker"], "display")
         self.assertEqual(report["conflictAlerts"][0]["tree"], "a" * 40)
         self.assertEqual(report["conflictReady"][0]["uiDeferredUntil"], deadline)
+        expired = inbox.kv_get(self.db, "uiPending:1")
+        expired.update(since="2025-01-02T12:00:00+08:00", retryAfter=1735891200)
+        inbox.kv_put(self.db, "uiPending:1", expired)
+        self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")
+        self.assertNotIn("overdueSince", flow.audit(self.db)["uiFollowup"][1])
         self.invoke("ui-pending", reason="display restored")
         self.assertFalse(flow.audit(self.db)["conflictAlerts"])
         self.invoke("ui-pending", reason="test picker", conflictTree="a" * 40, base="latest")
@@ -480,6 +569,49 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
         self.assertEqual(run("reserve")["dispatch"], "resume")
 
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+    def test_parallel_static_reviews_and_single_foreground_slot(self):
+        for n in range(2, 12):
+            inbox._upsert_item(self.db, make_item(n, kind="pullRequest"))
+        with patch.object(flow, "mode", return_value="quiet"):
+            self.invoke("ui-pending", reason="verify")
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                self.invoke("reserve", lane="ui")
+            for n in range(2, 10):
+                flow.run(self.db, dict(op="reserve", number=n, lane="static"))
+            with self.assertRaisesRegex(ValueError, "capacity"):
+                flow.run(self.db, dict(op="reserve", number=10, lane="static"))
+            with self.assertRaisesRegex(ValueError, "cannot approve"):
+                flow.run(self.db, dict(op="finish", number=2, result="pass", stage="merge"))
+        with patch.object(flow, "mode", return_value="normal"):
+            self.invoke("reserve", lane="ui")
+            self.invoke("bind", thread="ui", worktree="/ui", branch="fix/ui")
+            self.invoke("ui-pending", reason="different candidate")
+            with self.assertRaisesRegex(ValueError, "Candidate changed"):
+                self.invoke("ui-done", reason="original candidate")
+            pr = inbox.get_item(self.db, 10)
+            flow.run(self.db, dict(op="ui-pending", number=10, reason="layout", version=inbox.discussion_version(pr)))
+            with self.assertRaisesRegex(ValueError, "capacity"):
+                flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
+            flow.run(self.db, dict(op="reserve", number=11, role="development"))
+            self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=2))
+            self.invoke("cancel-reservation")
+            flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_ui_rotation_uses_wait_time_and_current_static_report(self, _mode):
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        inbox.kv_put(self.db, "uiPending:1", dict(since="2020-01-01T00:00:00+08:00"))
+        inbox.kv_put(self.db, "uiPending:2", dict(since=inbox.now_iso()))
+        inbox.kv_put(self.db, "reviewNote:2", dict(readyForUI=True, reviewed=inbox.review_input(pr)))
+        self.assertEqual(self.invoke("status")["dispatch"]["nextUI"], 2)
+        inbox.kv_put(self.db, "uiStreak", 3)
+        self.assertEqual(self.invoke("status")["dispatch"]["nextUI"], 1)
+        inbox.kv_put(self.db, "uiStreak", 0)
+        inbox._upsert_item(self.db, dict(pr, headRefOid="new"))
+        self.assertEqual(self.invoke("status")["dispatch"]["nextUI"], 1)
+
     def test_heavy_task_binding_and_capacity(self):
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
@@ -542,6 +674,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(self.invoke("status")["active"], [])
 
     def test_delivery_review_repair_and_recovery(self):
+        inbox.kv_put(self.db, "ownerGoal:1", dict(goal="deliver-pr"))
         pr = make_item(2, kind="pullRequest")
         inbox._upsert_item(self.db, pr)
         def review(op, **fields):
@@ -555,8 +688,10 @@ class MaintenanceWorkflow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
             self.assertEqual(self.invoke("status")["active"], [1])
+            self.assertIn(1, self.invoke("status")["ownerPriority"])
             info["head"]["repo"]["full_name"] = inbox.REPO
             self.invoke("handoff", **delivery)
+            self.assertNotIn(1, self.invoke("status")["ownerPriority"])
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
             self.assertEqual(self.invoke("status")["followups"]["2"]["stage"], "review")
@@ -824,7 +959,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         ]
         self.seed()
         with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
-            self.invoke("scan")
+            flow.scan(self.db)
             sync.assert_called_once_with(self.db, [1], all_holds=True)
         with self.assertRaises(ValueError):
             self.invoke("gate")
@@ -865,7 +1000,7 @@ class MaintenanceWorkflow(unittest.TestCase):
                     self.invoke("gate")
             with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
                 self.assertEqual(self.invoke("gate")["head"], "abc123")
-                check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None)
+                check.assert_called_once_with(self.db, 1, "def456", "abc123", credits=[], message=None, integration=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, headRefOid="new-head")])):
                 with self.assertRaisesRegex(ValueError, "activity changed"):
                     self.invoke("gate")
@@ -1161,24 +1296,46 @@ class MaintenancePolicy(unittest.TestCase):
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:102")["step"], "expired")
         self.assertFalse(inbox.development_active(inbox.kv_get(self.db, "prDevelopment:102")))
 
-    def test_merge_gate_rejects_live_no_bot_or_new_comment_with_same_shas(self):
-        pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False)
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+    def test_ci_pass_requires_public_outcome_before_automatic_merge(self):
+        pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False,
+                  commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)
         flow.run(self.db, dict(op="reserve", number=103))
         flow.run(self.db, dict(op="bind", number=103, thread="review"))
         flow.run(self.db, dict(op="finish", number=103, thread="review", result="pass",
-                               stage="merge", head=pr["headRefOid"], base=pr["baseRefOid"]))
-        ev = dict(number=103, version=inbox.discussion_version(pr), head=pr["headRefOid"], base=pr["baseRefOid"],
+                               stage="ci", head=pr["headRefOid"], base=pr["baseRefOid"]))
+        version = inbox.discussion_version(pr)
+        ev = dict(number=103, version=version, head=pr["headRefOid"], base=pr["baseRefOid"],
                   scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
                   independent_review="review", risk="docs", reason="checked", credits=[],
                   scores=dict.fromkeys(flow.pr_review.WEIGHTS, 4), alternative="retain old text",
                   blockers=[], **dict.fromkeys(flow.pr_review.WEIGHTS, "verified docs"))
+        inbox.record(self.db, "evidence", [dict(ev, risk="manual")])
+        self.assertEqual(flow.review_outcome(self.db, pr), "publish_and_request_owner")
+        pending = dict(pr, comments=[dict(author=dict(login="easydict-bot", __typename="Bot"),
+                                         body="<!-- easydict-outcome:pending -->" + flow.review_report.marker(pr))])
+        inbox.record(self.db, "evidence", [dict(ev, scenarios=[dict(status="pending")])])
+        self.assertIsNone(flow.review_outcome(self.db, pending))
+        inbox.record(self.db, "evidence", [dict(ev, scenarios=[dict(status="fail")])])
+        self.assertEqual(flow.review_outcome(self.db, pending), "publish_status")
         inbox.record(self.db, "evidence", [ev])
+        self.assertEqual(flow.progress(self.db)[103]["reviewOutcome"], "publish_and_check_merge")
+        self.assertIsNone(flow.review_outcome(self.db, dict(pr, body="changed")))
+        self.assertIsNone(flow.review_outcome(self.db, dict(pr, labels=[dict(name="no bot")])))
+        with self.assertRaisesRegex(ValueError, "Publish"):
+            flow.run(self.db, dict(op="follow", number=103, stage="manual", version=version))
+        self.assertEqual(flow.next_action(self.db, pr)[0], "prepare_merge")
+        flow.run(self.db, dict(op="follow", number=103, stage="merge", version=version))
+
         checks = [dict(name=n, state="SUCCESS") for n in ("Build (macOS)", "GitGuardian Security Checks")]
         info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha=pr["headRefOid"]),
                     base=dict(sha=pr["baseRefOid"]), commits=1, commit=dict(sha=pr["baseRefOid"]))
         with patch.object(inbox, "api", return_value=info), \
              patch.object(flow.subprocess, "check_output", return_value=json.dumps(checks)):
+            with patch.object(inbox, "fetch", return_value=iter([pr])):
+                with self.assertRaisesRegex(ValueError, "Publish"):
+                    flow.merge_gate(self.db, pr, None)
             live_no_bot = dict(pr, labels=[dict(name="no bot")])
             with patch.object(inbox, "fetch", return_value=iter([live_no_bot])):
                 with self.assertRaisesRegex(ValueError, "Live PR state"):

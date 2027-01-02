@@ -12,7 +12,9 @@ import Foundation
 final class StreamSubscriptions {
     // MARK: Lifecycle
 
-    private init() {}
+    init(serviceStore: ServiceStore = .shared) {
+        self.serviceStore = serviceStore
+    }
 
     // MARK: Internal
 
@@ -35,10 +37,9 @@ final class StreamSubscriptions {
         for service in services {
             service.cancelSubscribers()
         }
-        let storage = ServiceStore.shared
         let serviceEntries = [QueryWindowType.main, .fixed, .mini]
             .flatMap { windowType in
-                storage.allServiceTypes(windowType).map {
+                serviceStore.allServiceTypes(windowType).map {
                     (typeId: $0, windowType: windowType)
                 }
             }
@@ -49,7 +50,7 @@ final class StreamSubscriptions {
             else {
                 return nil
             }
-            return storage.service(entry.typeId, windowType: entry.windowType) as? StreamService
+            return serviceStore.service(entry.typeId, windowType: entry.windowType) as? StreamService
         }
         updateHTTPSubscriptions()
         for service in services {
@@ -58,6 +59,8 @@ final class StreamSubscriptions {
     }
 
     // MARK: Private
+
+    private let serviceStore: ServiceStore
 
     // Retain one observer per window service identifier.
     private var services: [StreamService] = []

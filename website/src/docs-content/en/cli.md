@@ -68,9 +68,12 @@ Prints translations directly to stdout, with incremental streaming for single-se
 | `-o, --output <path>` | Write text or JSON output to a file path |
 | `--format <text\|json\|jsonl>` | Output format (`text` default; shorthands: `--json`, `--jsonl`) |
 | `--copy` | Copy the translated output to the macOS clipboard |
-| `--record` | Record the translation into the vocabulary notebook |
+| `--record` | Save the translation to the vocabulary notebook. First enable Vocabulary Notebook in Settings → General → Integrations. |
 | `--favorite` / `--fav` | Save the translation directly to Easydict favorites (single-service mode) |
 | `--anki` | Add the translation result to Anki via AnkiConnect (single-service mode) |
+
+Vocabulary Notebook is off by default. When it is off, `--record` saves nothing. The release app appends entries to
+`~/Library/Application Support/com.izual.Easydict/Vocabulary/words.jsonl` by default. If you select another folder in Integrations, the app writes to `words.jsonl` in that folder.
 
 ```sh
 edict translate "Hello, world!" --to zh-Hans

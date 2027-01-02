@@ -65,7 +65,21 @@ def owner_review(item):
     return None
 
 
-def approved(item, ev, *, live=False):
+def owner_order(item, proof, db):
+    """Owner execution order, separate from GitHub review approval."""
+    if db is None or not proof.get("orderHead"):
+        return False
+    goal = core.kv_get(db, f"ownerGoal:{item['number']}") or {}
+    owners = [s for s in core.human_inputs(db, item) if s["kind"] == "owner"]
+    if (not owners or goal.get("goal") != "merge" or goal.get("outcome")
+            or goal.get("source") != owners[-1] or owners[-1]["url"] != proof["url"]
+            or proof["orderHead"] != goal.get("head") or not goal.get("base")
+            or proof.get("conditionsMet") is not True or not filled(proof, "impact")):
+        return False
+    return bool(incremental(goal["head"], goal["base"], item["headRefOid"], item["baseRefOid"]))
+
+
+def approved(item, ev, *, live=False, db=None):
     """Bind an independently interpreted decision to the exact, still-visible source."""
     proof = ev.get("approval")
     if not isinstance(proof, dict) or proof.get("head") != item["headRefOid"]:
@@ -78,8 +92,15 @@ def approved(item, ev, *, live=False):
         author = source.get("author") or {}
         login = author.get("login", "")
         if (author.get("__typename") != "User" or not re.fullmatch(r"[\w-]+", login)
-                or login.casefold() == (item.get("author") or {}).get("login", "").casefold()
                 or proof.get("updatedAt") != source.get("updatedAt") or not source.get("updatedAt")):
+            return False
+        if proof.get("orderHead"):
+            body = (source.get("body") or "").strip()
+            return ("state" not in source and login == "tisfeng" and proof.get("quote") == body
+                    and re.fullmatch(r"(?:同意[，, ]*)?(?:做最后检查[，, ]*)?(?:(?:CI|检查|测试)\s*通过后|没问题就|修复上述问题后|可以|同意)?(?:直接)?合并[。！!]*", body)
+                    is not None and item.get("reviewDecision") != "CHANGES_REQUESTED"
+                    and owner_order(item, proof, db))
+        if login.casefold() == (item.get("author") or {}).get("login", "").casefold():
             return False
         owner = source.get("state") == "APPROVED" and login.casefold() == "tisfeng"
         if owner:
@@ -104,10 +125,10 @@ def approved(item, ev, *, live=False):
     return False
 
 
-def candidate(item, ev, *, live=False):
+def candidate(item, ev, *, live=False, db=None):
     route = assess(ev)["route"]
     return (ev.get("signal") == core.pr_signal(item)
-            and (route == "candidate" or (route == "approval" and approved(item, ev, live=live))))
+            and (route == "candidate" or (route == "approval" and approved(item, ev, live=live, db=db))))
 
 
 def git(*args):
@@ -126,6 +147,59 @@ def sync_parent(commit, base):
     if git("merge-tree", "--write-tree", parent, merged).strip() == tree.encode():
         return parent
     return None
+
+
+def integration(head, tip):
+    """Return the exact clean integration tree and both sides of the divergence."""
+    if not all(re.fullmatch("[a-f0-9]{40}", oid) for oid in (head, tip)):
+        raise ValueError("Expected full revisions")
+    fork = git("merge-base", head, tip).decode().strip()
+    if fork == tip:
+        return None
+    def changed(end):
+        return set(git("diff", "--no-renames", "--name-only", "-z", fork, end).decode().split("\0")[:-1])
+    upstream = changed(tip)
+    return dict(head=head, tip=tip, tree=git("merge-tree", "--write-tree", tip, head).decode().strip(),
+                upstream=sorted(upstream), overlap=sorted(upstream & changed(head)))
+
+
+def verify_integration(head, tip, proof):
+    result = integration(head, tip)
+    if not result:
+        return
+    if (not isinstance(proof, dict) or not filled(proof, "impact", "verification")
+            or any(proof.get(k) != result[k] for k in ("tip", "tree", "head"))):
+        raise ValueError("Review the current integration tree and record the impact")
+    if result["overlap"] or any(p.endswith((".pbxproj", ".xcconfig", "Package.resolved"))
+                                or p.startswith((".github/workflows/", "BuildTools/")) for p in result["upstream"]):
+        raise ValueError("Update branch and rerun CI for overlapping or build changes")
+
+
+def region_only(before, after):
+    """Only insert language codes inside the single existing knownRegions array."""
+    pattern = r"(?m)^\s*knownRegions = \(\n((?:[ \t]+[\w\"-]+,\n)+)[ \t]*\);"
+    old, new = [list(re.finditer(pattern, body)) for body in (before, after)]
+    if len(old) != 1 or len(new) != 1:
+        return False
+    a, b = old[0], new[0]
+    if before != after[:b.start(1)] + a[1] + after[b.end(1):]:
+        return False
+    lines = a[1].splitlines()
+    added = [line for line in b[1].splitlines() if line not in lines]
+    return (bool(added) and len(set(added)) == len(added)
+            and all(re.fullmatch(r'\s*(?:"[a-z]{2,3}(?:-[A-Za-z0-9]+)*"|[a-z]{2,3}),', line) for line in added)
+            and [line for line in b[1].splitlines() if line not in added] == lines)
+
+
+def localization_project(item, path):
+    try:
+        head = item["headRefOid"]
+        fork = git("merge-base", head, item["baseRefOid"]).decode().strip()
+        if any(not git("ls-tree", "--full-tree", ref, "--", path).startswith(b"100644 blob ") for ref in (fork, head)):
+            return False
+        return region_only(*(git("show", f"{ref}:{path}").decode() for ref in (fork, head)))
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
 
 
 def many_commits(head, base, total):
@@ -155,7 +229,7 @@ def many_commits(head, base, total):
 
 
 def incremental(head, base, new_head, new_base):
-    """Only reuse scenario observations, never authorization. Fail closed on unknown history."""
+    """Prove the author patch is unchanged before considering evidence reuse. Fail closed on unknown history."""
 
     if not all(re.fullmatch("[a-f0-9]{40}", s) for s in (head, base, new_head, new_base)):
         return False

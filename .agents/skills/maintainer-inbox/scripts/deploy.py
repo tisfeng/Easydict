@@ -12,7 +12,8 @@ import time
 
 import health
 import inbox
-from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION
+from webhook_listener import QUEUE_TIMEOUT, WAKE_RESERVATION, request
+from webhook_relay import VERSION
 
 SKILL = Path(__file__).resolve().parents[1]
 PREFIX = "maintainer-inbox dev tree = "
@@ -107,6 +108,11 @@ def main():
     tree = trusted_tree(args.commit)
     current = health.deployment()
     check_tasks(current, tree)
+    if args.apply:
+        config = json.loads((inbox.ROOT / "relay.json").read_text())
+        receipt = request(config, "pull", {"lookup": []})
+        if not isinstance(receipt, dict) or receipt.get("version") != VERSION:
+            raise SystemExit("Check the deployed relay version before installing the listener")
     if args.apply and not current["loaded"]:
         install(args.commit)
     deadline = time.monotonic() + (90 if args.apply else 0)

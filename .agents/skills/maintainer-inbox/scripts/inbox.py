@@ -51,6 +51,7 @@ ADMITTED = "PR admitted"
 INVITED = "PR invited"
 PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
+OWNER_LABEL = "owner priority"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -141,7 +142,7 @@ def _read_only(method, path, payload):
 def _retry_response(status, parsed):
     return status in (502, 503, 504) or (200 <= status < 300 and status != 204 and parsed is None)
 
-def api(path, payload=None, method=None, *, bearer=None):
+def api(path, payload=None, method=None, *, bearer=None, with_links=False):
     global _HTTP_CONN
     req_path = "/" + path.lstrip("/")
     http_method = method or ("POST" if payload is not None else "GET")
@@ -188,7 +189,7 @@ def api(path, payload=None, method=None, *, bearer=None):
         return True
     if parsed is None:
         raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
-    return parsed
+    return (parsed, resp.headers.get("Link", "")) if with_links else parsed
 
 def graphql_error(errors):
     return "; ".join(str(e.get("message") or e) for e in errors if isinstance(e, dict)) or str(errors)
@@ -669,8 +670,54 @@ def attention(db, item):
     return direction_context(db, item)["action"]
 
 
+def owner_labeled(item):
+    return any(label["name"].casefold() == OWNER_LABEL for label in item["labels"])
+
+
+def owner_pending(db, item):
+    # An explicit outcome takes precedence while its label removal is still pending.
+    goal = kv_get(db, f"ownerGoal:{item['number']}")
+    return not goal.get("outcome") if goal else owner_labeled(item)
+
+
+@report_value
+def new_owner_reply(db, item):
+    context = direction_context(db, item)
+    previous = (context["prior"] or {}).get("inputs", [])
+    return context["action"] == "owner-review" and any(
+        note["kind"] == "owner" and note["url"] != item["url"] and note not in previous
+        for note in context["signals"])
+
+
+def scheduling_tier(db, item):
+    # Authorship affects ordering only. Never turn it into a direction or grant.
+    if item["state"] == "OPEN" and not protected(db, item):
+        if new_owner_reply(db, item) or owner_pending(db, item):
+            return 0
+        if (item.get("author") or {}).get("login", "").casefold() == "tisfeng":
+            return 1
+    return 2
+
+
 def owner_first(db, item):
-    return item["state"] == "OPEN" and not protected(db, item) and attention(db, item) == "owner-review"
+    return scheduling_tier(db, item) < 2
+
+
+def queue_rank(db, item):
+    return (scheduling_tier(db, item), min(classification(item)[1], default="P3"))
+
+
+def end_owner_goal(db, item, outcome):
+    key = f"ownerGoal:{item['number']}"
+    if owner_labeled(item):
+        kv_put(db, key, dict(kv_get(db, key, {}), outcome=outcome))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+
+
+def closed_owner_cleanup(item, action):
+    return (item["kind"] == "issue" and item["state"] == "CLOSED"
+            and action.get("op") == "unlabel" and action.get("value") == OWNER_LABEL)
 
 
 def manual_pause(db, item):
@@ -716,9 +763,32 @@ def verification_needs_decision(item, decision):
         bool(decision.get("pending_manual")) or "needs decision" in classification(item)[0])
 
 
+def ui_busy(db):
+    return any(current_task(db, n).get("lane") == "ui" for n in active_tasks(db))
+
+
+def admitted(db, pr, config):
+    n = pr["number"]
+    return bool(config.get("mode") == "open" or n < config.get("from", 0)
+                or kv_get(db, f"prAdmitted:{n}") or any(l["name"] == ADMITTED for l in pr["labels"]))
+
+
+def assignment_blocked(db, item, active):
+    n = item["number"]
+    task = kv_get(db, f"task:{n}", {})
+    pr = task.get("pr")
+    issue = task.get("issue")
+    config = kv_get(db, "prDiscovery")
+    return (n in active or pr in active or issue in active
+            or (pr and kv_get(db, f"follow:{pr}", {}).get("stage") != "fix")
+            or (issue and kv_get(db, f"follow:{n}", {}).get("stage") == "fix")
+            or (item["kind"] == "pullRequest" and config and not admitted(db, item, config)))
+
+
 def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
+    ready = []
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
         JOIN kv ON kv.key='uiPending:' || items.number
@@ -727,6 +797,8 @@ def verification_candidates(db, *, include_blocked=False, number=None):
         if n in active or (state == "deferred" and (not until or until > today())):
             continue
         item = json.loads(raw)
+        if not include_blocked and assignment_blocked(db, item, active):
+            continue
         if item["kind"] == "pullRequest":
             if item.get("isDraft") or item.get("baseRefName") != "dev" or author_blocked(db, item):
                 continue
@@ -739,7 +811,14 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                                     or not retry_due(kv_get(db, f"uiPending:{n}"))):
             continue
         if not awaiting_pr(db, item) and not protected(db, item) and not pause_reason(db, item):
-            yield n
+            pending = kv_get(db, f"uiPending:{n}")
+            tier, priority = queue_rank(db, item)
+            note = kv_get(db, f"reviewNote:{n}", {})
+            final_check = (item["kind"] == "pullRequest" and note.get("readyForUI")
+                           and note.get("reviewed") == review_input(item))
+            group = tier if tier < 2 else 2 if priority <= "P1" else 3 if final_check else 4
+            ready.append((group, priority if group == 2 else "", pending.get("since") or "", n))
+    yield from (row[-1] for row in sorted(ready))
 
 
 def ui_labeled(item):
@@ -827,6 +906,10 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Maintenance paused: " + reason)
     if matched or not op:
         return
+    if label == OWNER_LABEL and owner_pending(db, item) != (op == "label"):
+        raise ValueError("Owner priority changed; refresh the goal and label")
+    if label == UI_LABEL.casefold() and bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
+        raise ValueError("UI queue changed; recheck verification before updating the label")
     if (not manual_trigger() and awaiting_pr(db, item)
             and (op in ("reserve", "ui-pending", "ui-defer", "handoff")
                  or (op == "label" and action["value"] == UI_LABEL))):
@@ -1052,16 +1135,32 @@ def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
     if fetched and item["kind"] == "pullRequest":
         import branch_sync
+        if old and old.get("headRefOid") != item["headRefOid"] and (record := local_verification(db, old)):
+            kv_put(db, f"priorVerification:{number}", record["head"])
+        if (branch_sync.ci(item) == "SUCCESS"
+                and (kv_get(db, f"follow:{number}") or {}).get("stage") == "ci"):
+            db.execute("DELETE FROM kv WHERE key=?", (f"follow:{number}",))
+            task = kv_get(db, f"task:{number}") or {}
+            if task.get("step") == "finish" and task.get("stage") == "ci":
+                kv_put(db, f"task:{number}", dict(task, stage="review"))
         if branch_sync.accept_echo(db, item):
             return False
+        if not old or review_input(old) != review_input(item):
+            kv_put(db, f"reviewSince:{number}", now_iso())
     if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
         if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
             pending.pop("retryAfter")
             pending.pop("awaitChange", None)
             pending.pop("blocker", None)
+            pending["progressAt"] = now_iso()
             kv_put(db, f"uiPending:{number}", pending)
     if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
+        if owner_labeled(item) or kv_get(db, f"ownerGoal:{number}"):
+            end_owner_goal(db, item, item["state"])
+    # Respect a manual removal, including after a completed delivery.
+    if fetched and old and owner_labeled(old) and not owner_labeled(item):
+        db.execute("DELETE FROM kv WHERE key=?", (f"ownerGoal:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
@@ -1143,7 +1242,7 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
 
 def sync_result(db, changed, gone, targets=None, *, all_holds=False):
     patrol = kv_get(db, "patrol")
-    if targets and patrol and patrol.get("deliveries"):
+    if targets and patrol and (patrol.get("deliveries") or patrol.get("recovery")):
         synced = set(patrol.get("synced", [])) | set(targets).intersection(patrol["numbers"])
         kv_put(db, "patrol", dict(patrol, synced=sorted(synced)))
     pending = []
@@ -1440,7 +1539,7 @@ def _list_rows(db, args):
     if getattr(args, "daily", False) or not getattr(args, "all", False):
         items = [r for r in items if not protected(db, get_item(db, r["number"]))]
     if not getattr(args, "daily", False):
-        items.sort(key=lambda r: not owner_first(db, get_item(db, r["number"])))
+        items.sort(key=lambda r: queue_rank(db, get_item(db, r["number"])))
     if getattr(args, "daily", False):
         items = [r for r in items if r["kind"] != "issue" or decision_current(db, r["number"])]
         return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
@@ -1754,6 +1853,8 @@ def preview(db, entries):
         if not item:
             raise ValueError(f"Unknown item {num}")
         expected_state = "CLOSED" if entry.get("op") in ("quality-reopen", "quality-tag") else "OPEN"
+        if closed_owner_cleanup(item, entry):
+            expected_state = "CLOSED"
         if merge_result(item, entry):
             expected_state = "MERGED"
         if item.get("state") != expected_state or not version_matches(item, entry.get("version")):
@@ -1802,7 +1903,8 @@ def preview(db, entries):
                 import review_report
                 if item["kind"] != "pullRequest" or raw is not None:
                     raise ValueError("Supply report instead of value for a PR review")
-                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"])
+                raw = review_report.current(item, pr_review.evidence(db, num), entry["report"], db=db,
+                                            automatic=not manual_trigger())
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
@@ -1902,7 +2004,7 @@ def apply_one(db, token):
             quality.verified_author(item, action["closure"])
         elif action["op"] == "quality-tag":
             quality.verified_author(item, action["quality"])
-        elif item["state"] != "OPEN" and not merge_result(item, action):
+        elif item["state"] != "OPEN" and not merge_result(item, action) and not closed_owner_cleanup(item, action):
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
@@ -1938,8 +2040,7 @@ def apply_one(db, token):
             _check_owner_notice(db, item, action)
             if kind == "pullRequest" and op == "comment" and "<!-- easydict-review:" in action["value"]:
                 import review_report
-                if review_report.marker(item) not in action["value"] or review_report.published(item):
-                    raise ValueError("Stale or already published review. Refresh the preview.")
+                review_report.check_publication(item, action["value"], automatic=not manual_trigger())
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
@@ -2029,13 +2130,68 @@ def manual_progress(db, item):
                     result=delivery["result"], at=delivery["at"])
 
 
+def local_verification(db, item):
+    """Local evidence is never a review, merge decision or build authorization."""
+    if item["kind"] != "pullRequest" or (item.get("author") or {}).get("login") != "tisfeng":
+        return None
+    head = item.get("headRefOid")
+    record = kv_get(db, f"verifiedHead:{head}")
+    if not record and (prior := kv_get(db, f"priorVerification:{item['number']}")):
+        record = kv_get(db, f"verifiedHead:{prior}")
+    if not record:
+        return None
+    exact = record["head"] == head and record["base"] == item["baseRefOid"] and item["baseRefName"] == "dev"
+    return dict(record, match="exact" if exact else "impact_review")
+
+
+def save_verification(db, args):
+    import runpy
+    script = Path(__file__).resolve().parents[3] / "scripts" / "xcode_verification.py"
+    root = args.worktree.resolve()
+    if not manual_trigger() or not (root / "Easydict.xcodeproj").is_dir():
+        raise ValueError("Expected a trusted Easydict worktree")
+    sys.path.insert(0, str(script.parent))
+    try:
+        tree = runpy.run_path(str(script))["source_tree"](root)
+    finally:
+        sys.path.pop(0)
+    if args.snapshot:
+        return dict(tree=tree)
+    data = json.load(sys.stdin)
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+    head = git("rev-parse", "HEAD")
+    if tree != data["tree"] or tree != git("rev-parse", head + "^{tree}"):
+        raise ValueError("Verified snapshot differs from committed source")
+    base = data["base"]
+    if not re.fullmatch("[0-9a-f]{40}", base) or git("rev-parse", base + "^{commit}") != base:
+        raise ValueError("Use the full target commit")
+    checks = data["checks"]
+    if (not isinstance(checks, dict) or not checks or
+            not all(isinstance(v, str) and v.strip() and k.strip() for k, v in checks.items())):
+        raise ValueError("Describe the result and evidence for each completed check")
+    task = (args.session or os.getenv("EASYDICT_UI_SESSION") or os.getenv("EASYDICT_MAINTENANCE_TASK")
+            or os.getenv("CODEX_THREAD_ID") or os.getenv("ANTIGRAVITY_CONVERSATION_ID"))
+    if not task:
+        raise ValueError("Supply a verification session")
+    if git("rev-parse", "--show-toplevel") != str(root) or git("ls-files", "-u"):
+        raise ValueError("Expected a resolved repository root")
+    record = dict(head=head, base=base, tree=tree, repository=REPO, branch=git("branch", "--show-current"),
+                  worktree=str(root), session=task, at=now_iso(), checks=checks)
+    key = "verifiedHead:" + head
+    kv_put(db, key, record)
+    return record
+
+
 def _show_item(db, number):
     num = _parse_positive_number(number)
     info = summary(db, num)
     ev, mf, inf, raw = db.execute("SELECT evidence_json, mail_failure_json, inflight_token, item_json FROM items WHERE number=?", (num,)).fetchone()
     item = json.loads(raw)
     return dict(
-        summary=info, manualProgress=manual_progress(db, item),
+        summary=info, manualProgress=manual_progress(db, item), localVerification=local_verification(db, item),
         updates=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id", (num,))],
         mail_failure=json.loads(mf) if mf else None, item=item, context=direction_context(db, item),
         history=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id", (num,))],
@@ -2047,6 +2203,8 @@ def run(db, args):
     cmd = args.command
     if policy.trigger() == "daily" and cmd not in ("flow", "list", "search", "show", "mail-status", "mail-window"):
         raise ValueError("Report only")
+    if cmd == "verification":
+        return save_verification(db, args)
     if cmd == "flow":
         import workflow
         req = json.load(sys.stdin)
@@ -2143,6 +2301,10 @@ def main():
     cmds = parser.add_subparsers(dest="command", required=True)
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
+    verify = cmds.add_parser("verification", help="Capture or hand off local validation before submitting a PR")
+    verify.add_argument("--worktree", type=Path, default=Path.cwd())
+    verify.add_argument("--session")
+    verify.add_argument("--snapshot", action="store_true")
     cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
     cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint").add_argument("--full", action="store_true")
     cmds.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
