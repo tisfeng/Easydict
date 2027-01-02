@@ -76,6 +76,8 @@ Return 查询和 Shift + Return 换行是查询输入框的内置操作。
 
 打开“设置 → 服务”可添加、启停、排序服务，并为主窗口、悬浮窗口和迷你窗口分别勾选服务。完整服务清单与访问条件见[服务总览](./SERVICES.md)。
 
+在大模型服务中启用查词和句子分析后，查询日语单词（如「見つめ」）可查看辞书形、读音和活用，查询日语句子（如「私は学生です」）可查看助词用法和句型分析。
+
 专题指南：[Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md) · [MDict](./How-to-use-MDict-in-Easydict.md) · [Apple 翻译](./How-to-use-macOS-system-translation-in-Easydict.md)
 
 [命令行服务配置](./SERVICES.md#cli)

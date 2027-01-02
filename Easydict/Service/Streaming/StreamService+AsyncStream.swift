@@ -19,6 +19,18 @@ extension StreamService {
         }
 
         let supportedTypes = supportedQueryType()
+        if from == .japanese {
+            let input = text.tryRemovingQuotes
+            if input.isJapaneseWord {
+                return supportedTypes.contains(.dictionary) ? .dictionary : .translation
+            }
+            if supportedTypes.contains(.sentence),
+               input.isJapaneseSentenceLike || input.shouldQuerySentence(withLanguage: from) {
+                return .sentence
+            }
+            return .translation
+        }
+
         if supportedTypes.contains(.dictionary), text.shouldQueryDictionary(
             withLanguage: from,
             maxWordCount: 2

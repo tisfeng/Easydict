@@ -36,6 +36,9 @@ extension StreamService {
         var antonym = "Antonym"
         var commonPhrases = "common Phrases"
         var exampleSentence = "Example sentence"
+        var dictionaryForm = "Dictionary form"
+        var reading = "Reading"
+        var partOfSpeech = "Part of speech"
 
         let isEnglishWord = sourceLanguage == .english && word.isEnglishWord
         let isEnglishPhrase = sourceLanguage == .english && word.isEnglishPhrase
@@ -43,7 +46,9 @@ extension StreamService {
         let isChineseWord =
             sourceLanguage.isChinese && word.isChineseWord
 
-        let isWord = isEnglishWord || isChineseWord
+        let isJapaneseWord = sourceLanguage == .japanese && word.isJapaneseWord
+
+        let isWord = isEnglishWord || isChineseWord || isJapaneseWord
 
         let sourceLanguageString = sourceLanguage.rawValue
 
@@ -65,11 +70,45 @@ extension StreamService {
             antonym = "反义词"
             commonPhrases = "常用短语"
             exampleSentence = "例句"
+            dictionaryForm = "辞书形"
+            reading = "读音"
+            partOfSpeech = "词性·活用"
         }
 
-        let pronunciationPrompt =
-            "Look up its pronunciation, use the format: \"\(pronunciation): /{pronunciation}/\" \n"
-        prompt.append(pronunciationPrompt)
+        if isJapaneseWord {
+            // Japanese words are looked up by dictionary form and kana reading
+            // instead of an IPA pronunciation, and conjugated forms such as
+            // 見つめた are resolved to the dictionary form first.
+            let dictionaryFormPrompt = """
+            Look up its dictionary form. If the given form is conjugated, name the conjugation, use the format: "\(
+                dictionaryForm
+            ): {dictionary_form}（{conjugation_of_the_given_form}）", otherwise use the format: "\(
+                dictionaryForm
+            ): {dictionary_form}".
+            """
+            prompt.append(dictionaryFormPrompt)
+
+            let readingPrompt = """
+            Look up the reading of the dictionary form in hiragana, use the format: "\(reading): {hiragana}".
+            """
+            prompt.append(readingPrompt)
+
+            let partOfSpeechPrompt = """
+            Look up its part of speech and conjugation type, such as 他動詞・下一段, 自動詞・五段, イ形容詞, ナ形容詞, 名詞, use the format: "\(
+                partOfSpeech
+            ): {part_of_speech}".
+            """
+            prompt.append(partOfSpeechPrompt)
+
+            let meaningsPrompt = """
+            Look up all meanings in \(answerLanguage.rawValue), with one numbered meaning per line.
+            """
+            prompt.append(meaningsPrompt)
+        } else {
+            let pronunciationPrompt =
+                "Look up its pronunciation, use the format: \"\(pronunciation): /{pronunciation}/\" \n"
+            prompt.append(pronunciationPrompt)
+        }
 
         if isEnglishWord {
             let partOfSpeechAndMeaningPrompt = """
@@ -83,7 +122,7 @@ extension StreamService {
             ):\n{tenses}".
             """
             prompt.append(tensePrompt)
-        } else {
+        } else if !isJapaneseWord {
             let translationPrompt = translationPrompt(
                 text: word, from: sourceLanguage, to: targetLanguage
             )
@@ -271,6 +310,43 @@ extension StreamService {
             ),
         ].flatMap { $0 }
 
+        // Japanese example: a conjugated form is resolved to its dictionary form.
+        let japaneseChineseFewShot: [ChatMessage] = [
+            chatMessagePair(
+                userContent: """
+                Using Simplified-Chinese:
+                Here is a Japanese word: \"\"\"見つめ\"\"\",
+                Look up its dictionary form, reading, part of speech, meanings, explanation, etymology, synonyms, antonyms, phrases, example sentences.
+                """,
+                assistantContent: """
+                辞书形：見つめる（連用形）
+
+                读音：みつめる
+
+                词性·活用：他動詞・下一段
+
+                1. 凝视，注视；目不转睛地看
+                2. 正视，直面（现实、问题等）
+
+                解释：表示持续注视某个对象，也可引申为认真面对问题。
+
+                近义词：凝視する、注視する、じっと見る
+                反义词：目をそらす、見過ごす
+
+                常用短语：
+                1. じっと見つめる：目不转睛地凝视
+                2. 現実を見つめる：正视现实
+                3. 自分を見つめ直す：重新审视自己
+
+                例句：
+                1. 彼女は黙って窓の外を見つめていた。
+                （她默默地*凝视*着窗外。）
+                2. 私たちは日本の現状を冷静に見つめる必要がある。
+                （我们需要冷静地*正视*日本的现状。）
+                """
+            ),
+        ].flatMap { $0 }
+
         let englishFewShot: [ChatMessage] = [
             chatMessagePair(
                 userContent: """
@@ -337,8 +413,8 @@ extension StreamService {
                 : []
 
         if answerLanguage.isChinese {
-            messages += chineseFewShot
-        } else {
+            messages += isJapaneseWord ? japaneseChineseFewShot : chineseFewShot
+        } else if !isJapaneseWord {
             messages += englishFewShot
         }
 

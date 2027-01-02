@@ -82,6 +82,8 @@ Open **Settings → Translation → Speech** and click the speaker beside a voic
 
 Open Settings → Services to add, enable, reorder, and assign services separately for the main, floating, and mini windows. See [Services Overview](./SERVICES.md) for the full list.
 
+For LLM services with word lookup and sentence analysis enabled, try a Japanese word such as 見つめ to get its dictionary form, reading and conjugation. A sentence such as 私は学生です prompts an explanation of particles and grammar.
+
 Setup guides: [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md) · [MDict](./How-to-use-MDict-in-Easydict.md) · [Apple Translate](./How-to-use-macOS-system-translation-in-Easydict.md)
 
 [Set up CLI services](./SERVICES.md#cli)
