@@ -23,6 +23,7 @@ final class SelectionWorkflow {
     var onStartMonitoringKeyboard: (@MainActor () -> ())?
 
     func getSelectedTextSnapshot(
+        isAutomatic: Bool = false,
         isCurrent: @escaping () -> Bool = { true },
         onStartMonitoringKeyboard: (@MainActor () -> ())? = nil,
         completion: @escaping (SelectedTextSnapshot?) -> ()
@@ -44,6 +45,31 @@ final class SelectionWorkflow {
         logInfo("Is focused text field: \(isFocusedTextField ? "YES" : "NO")")
 
         Task {
+            // Word can paste the last copied selection even after the system pasteboard is restored.
+            if isAutomatic, frontmostBundleID == AppBundleIDs.microsoftWord, !isFocusedTextField {
+                guard isCurrent() else { return completion(nil) }
+                let script = """
+                with timeout of 10 seconds
+                    tell application id "\(AppBundleIDs.microsoftWord)" to return content of selection
+                end timeout
+                """
+                do {
+                    let text = try await AppleScriptTask.runAppleScript(
+                        script,
+                        timeout: 0.2,
+                        cacheCompiled: true
+                    )?.trim() ?? ""
+                    guard isCurrent(), !text.isEmpty else { return completion(nil) }
+                    await onStartMonitoringKeyboard?()
+                    completion(.init(text: text, selectTextType: .appleScript, isEditable: false))
+                } catch {
+                    guard isCurrent() else { return completion(nil) }
+                    logError("Word selection failed: \((error as? QueryError)?.message ?? error.localizedDescription)")
+                    completion(nil)
+                }
+                return
+            }
+
             do {
                 let text = try await systemUtility.getSelectedText(strategy: .accessibility)?.trim() ?? ""
                 guard isCurrent() else { return completion(nil) }
@@ -274,7 +300,7 @@ final class SelectionWorkflow {
             ],
             .attributeUnsupported: [
                 AppBundleIDs.sublimeText,
-                "com.microsoft.Word",
+                AppBundleIDs.microsoftWord,
                 "com.microsoft.Powerpoint",
                 AppBundleIDs.weChat,
                 "com.readdle.PDFExpert-Mac",

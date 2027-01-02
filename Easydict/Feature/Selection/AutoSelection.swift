@@ -41,7 +41,7 @@ final class AutoSelection {
         let isCurrent = { [weak request] in
             request != nil && pid != nil && context?.frontmostApplication?.processIdentifier == pid
         }
-        workflow.getSelectedTextSnapshot(isCurrent: isCurrent, onStartMonitoringKeyboard: {
+        workflow.getSelectedTextSnapshot(isAutomatic: true, isCurrent: isCurrent, onStartMonitoringKeyboard: {
             guard isCurrent() else { return }
             onStartMonitoringKeyboard()
         }) { snapshot in

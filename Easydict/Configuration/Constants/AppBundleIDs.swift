@@ -17,4 +17,5 @@ enum AppBundleIDs {
     static let safari = "com.apple.Safari"
     static let googleChrome = "com.google.Chrome"
     static let microsoftEdge = "com.microsoft.edgemac"
+    static let microsoftWord = "com.microsoft.Word"
 }
