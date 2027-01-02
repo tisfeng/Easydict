@@ -126,6 +126,8 @@
 
 ## 独立晚报
 
+从导出的技能目录执行 `python3 -B scripts/health.py --deployment <本地仓库根目录>`。对照 `devTree` 核对晚报树 ID、绑定和运行状态，按[部署核验](../SKILL.md#修改技能后的自动部署)检查监听器。异常或检查失败记入报告，提示维护者，不自行部署或恢复巡查。
+
 本地报告记录 `digest.activity` 的实时与汇总唤醒次数、延后事件、重复 CI、重任务、积压和最久等待。超过 24 小时提示检查。`tokens.byRole` 按事件、静态审查、开发、UI 和安全任务汇总本地对话当日首次登记后的 Token 增量。同一对话按首次角色计一次，缺失计入 `missing`。复用对话可能混入人工操作，登记前、跨日及最后采样后的用量可能遗漏。`previousDays` 提供过去六天已有的采样，结合今天满七天后对照积压评估是否需要预算，不据此自动限额或推算套餐扣费。
 
 监听器先将事件写入本地 `routePending`，按帖子独立分类，失败后从一分钟起退避重试，最长一小时。每天完整扫描成功后，在窗口内每五分钟检查桌面是否空闲，仅对仍需实测的帖子发起 UI 续办，与常规分配共用优先级和等待轮转。领取只让同帖自动续办冷却 30 分钟，未启动、临时中断可在窗口内重试。显式延期遵守登记的时间，完成后移出队列。
@@ -173,4 +175,4 @@
 
 - **中转与监听**：低权限环境运行 `scripts/webhook_relay.py`（`webhook_relay:application`，独立 `HOOK_SECRET` 与 `PULL_TOKEN`）；Mac 登录代理以 Python 3.11+ 运行已审查的受管副本 `webhook_listener.py`（依赖清单见 `scripts/webhook_listener.py` 的 `LISTENER_FILES`），配置保存在受限的 `relay.json`（含 `endpoint`、`token`、`cli`、`enabled`、事件会话 `thread` 及可选 `dailyAutomation`/`dailyThread`，不再绑定定时主巡查 `automation.toml`）。
 - **只读诊断**：运行 `python3 -B scripts/health.py` 检查任务绑定、监听进程、副本摘要与 SQLite 快照，运行 `python3 -B scripts/check_bot.py` 联网校验 `easydict-bot` App 权限。
-- **合入本地 `dev` 后部署**：在干净的本地 `dev` 技能目录运行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`（仅在有差异时同步受管文件并重启监听器）；若晚报提示词中的 `maintainer-inbox dev tree = <树 ID>` 有变化，通过 `automation_update` 原位同步并核对结果；确认新双对话监听器正常运行后，暂停/停用旧版 03:00/15:00 定时主巡查（保留历史对话）；最后重跑不带 `--apply` 的 `deploy.py` 与 `health.py` 确认 `eventBound`、`running`、`loaded` 均为真、`drift` 为空且 `legacyScheduledActive: []`。
+- **部署**：按[修改技能后的自动部署](../SKILL.md#修改技能后的自动部署)执行。

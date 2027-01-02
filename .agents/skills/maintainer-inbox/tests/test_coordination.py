@@ -59,18 +59,15 @@ class CoordinationTests(unittest.TestCase):
         pr["headRefOid"] = "next"
         inbox._upsert_item(self.db, pr, True)
         self.assertEqual(inbox.pause_reason(self.db, pr), "await-codex")
-        self.assertTrue(listener.due(self.db, time.time() + 1801))
         inbox.kv_put(self.db, "codex:2", dict(head="next", deadline=0, waiting=True))
         self.assertEqual(workflow.patrol(self.db, dict(op="begin", fullAfter=60))["codexDue"], [2])
         inbox._upsert_item(self.db, pr, True)
         self.assertEqual(inbox.codex_state(self.db, pr), "timeout")
-        self.assertFalse(listener.due(self.db, time.time()))
 
     def test_short_review_is_private_but_still_blocks_work(self):
         pr = dict(make_item(2, kind="pullRequest"), updatedAt=inbox.now_iso())
         inbox._upsert_item(self.db, pr, True)
         clock = inbox.kv_get(self.db, "codex:2")
-        self.assertTrue(listener.due(self.db, time.time() + 601))
         self.assertEqual(inbox.pause_reason(self.db, pr), "await-codex")
         action = dict(op="label", value=coord.LABEL, number=2, version=inbox.fingerprint(pr, True))
         with self.assertRaisesRegex(ValueError, "Codex review state"):

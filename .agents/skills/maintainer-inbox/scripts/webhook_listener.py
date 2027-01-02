@@ -19,8 +19,7 @@ import branch_sync
 import inbox
 import nightly
 import maintenance_time
-from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item, post_link,
-                   hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
+from inbox import ROOT, get_item, post_link, init_db, kv_get, kv_put, ui_busy, verification_candidates
 from webhook_relay import EVENTS, SECURITY
 from maintenance_time import mode
 
@@ -165,100 +164,6 @@ def _parse_iso_ts(value):
         return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
-
-
-def overdue_active_task(db, now, threshold=3600):
-    for n in active_tasks(db):
-        task = current_task(db, n)
-        timestamps = [ts for ts in (_parse_iso_ts(task.get("at")), _parse_iso_ts(task.get("lastActiveAt"))) if ts is not None]
-        if not timestamps or now - max(timestamps) >= threshold:
-            return True
-    return False
-
-
-def mail_pending_due(db, now):
-    pending = kv_get(db, "mailPending")
-    if not pending:
-        return False
-    if isinstance(pending, dict):
-        return now >= pending.get("retryAfter", pending.get("nextCheck", 0))
-    return True
-
-
-def follow_due(db, now, fallback=1800):
-    for key, raw in db.execute("SELECT key, value FROM kv WHERE key GLOB 'follow:*'"):
-        try:
-            number = int(key.split(":", 1)[1])
-        except ValueError:
-            continue
-        item = get_item(db, number)
-        if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
-            continue
-        record = json.loads(raw)
-        if record.get("stage") == "merge" and branch_sync.sync_progress(db, item) == "verify_sync":
-            continue  # The next independent patrol checks the new base before merging.
-        next_check = record.get("nextCheck")
-        if next_check is not None:
-            if next_check <= now:
-                return True
-            continue
-        at = record.get("at")
-        if not at:
-            continue
-        try:
-            ts = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            continue
-        if ts + fallback <= now:
-            return True
-    return False
-
-
-def gmail_due(db, now):
-    for raw, in db.execute(
-            "SELECT value FROM kv WHERE key GLOB 'mailReview:*' OR "
-            "(key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))"):
-        record = json.loads(raw)
-        next_check = record.get("nextCheck")
-        if next_check is None or next_check > now:
-            continue
-        number = record.get("number")
-        if number is not None:
-            try:
-                item = get_item(db, int(number))
-            except (TypeError, ValueError):
-                continue
-            if mail_blocked(db, item):
-                continue
-            if record.get("status") == "new" and item.get("state") != "OPEN":
-                continue
-        return True
-    return False
-
-
-def due(db, now):
-    if (kv_get(db, "securityRetry") or float("inf")) <= now:
-        return "安全告警复查"
-    if kv_get(db, "prInvitationPending"):
-        return "协作邀请待处理"
-    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
-    if mode(local) == "normal" and not ui_busy(db) and any(verification_candidates(db)):
-        return "界面实测待办"
-    for check, reason in ((overdue_active_task, "在途任务超时复查"), (mail_pending_due, "邮件重试"),
-                          (branch_check_due, "分支状态复查"), (follow_due, "跟进到期"),
-                          (gmail_due, "邮件补漏")):
-        if check(db, now):
-            return reason
-    row = db.execute("""
-        SELECT key FROM kv WHERE
-           (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
-            AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
-        OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
-        OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
-            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        LIMIT 1""", (now, now, now)).fetchone()
-    if row:
-        return {"codex": "评审复查", "notice": "通知到期", "branch": "分支复查"}[row[0].split(":")[0]]
 
 
 def enabled(config):
@@ -503,8 +408,6 @@ def dispatch(config):
             return None
         elif daily_full:
             summary, args = "凌晨汇总 · %d 条待处理" % len(kv_get(db, "nightQueue", {})), " full=true"
-            if reason := due(db, now):
-                summary += " · " + reason
         else:
             return None
         now = time.time()

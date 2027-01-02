@@ -1,4 +1,5 @@
 """Read-only local diagnostics. Run with Python 3.11+ from trusted dev."""
+import argparse
 from contextlib import closing
 from datetime import datetime
 import fcntl
@@ -17,7 +18,7 @@ from webhook_listener import LISTENER_FILES, authorized_event_thread, listener_v
 from maintenance_time import mode
 
 
-def deployment():
+def deployment(repo=None):
     root = inbox.ROOT
     relay_path = root / "relay.json"
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
@@ -25,16 +26,20 @@ def deployment():
     directory = Path(__file__).resolve().parent
     drift = []
     checkout = []
-    tracked = subprocess.check_output(["git", "ls-tree", "--name-only", "refs/heads/dev", "--", "."],
-                                      cwd=directory, text=True).splitlines()
+    repository = repo or directory
+    tree = subprocess.check_output(["git", "rev-parse", "refs/heads/dev:.agents/skills/maintainer-inbox"],
+                                   cwd=repository, text=True).strip()
+    tracked = subprocess.check_output(["git", "ls-tree", "--full-tree", "--name-only", tree + ":scripts"],
+                                      cwd=repository, text=True).splitlines()
+    extras = sorted(p.name for p in (root / "listener").glob("*.py") if p.name not in LISTENER_FILES)
     for name in LISTENER_FILES:
         if name not in tracked:
             checkout.append(name)
             drift.append(name)
             continue
         installed = root / "listener" / name
-        expected = subprocess.check_output(["git", "show", f"refs/heads/dev:./{name}"], cwd=directory)
-        if (directory / name).read_bytes() != expected:
+        expected = subprocess.check_output(["git", "show", f"{tree}:scripts/{name}"], cwd=repository)
+        if not (directory / name).is_file() or (directory / name).read_bytes() != expected:
             checkout.append(name)
         if installed.is_symlink() or not installed.is_file() or installed.read_bytes() != expected:
             drift.append(name)
@@ -47,10 +52,11 @@ def deployment():
     running = launch.returncode == 0 and "state = running" in launch.stdout
     loaded = bool(running and pid and not drift and isinstance(receipt, dict)
                   and receipt.get("pid") == pid and receipt.get("version") == listener_version(root / "listener"))
+    listener = dict(devTree=tree, extraScripts=extras, checkoutDiffersFromDev=checkout, running=running,
+                    pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
     if not relay_path.is_file():
         return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
-                    legacyScheduledActive=[],
-                    running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
+                    legacyScheduledActive=[], **listener)
     config = json.loads(relay_path.read_text())
     schedules = {}
     legacy_active = []
@@ -93,9 +99,8 @@ def deployment():
         pass
     expected_roles = {"daily"} if daily_id else set()
     return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
-                checkoutDiffersFromDev=checkout,
                 missing=sorted(expected_roles - schedules.keys()), legacyScheduledActive=legacy_active,
-                running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
+                **listener)
 
 
 def ledger(db):
@@ -164,6 +169,12 @@ def read_ledger(root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment", type=Path, metavar="REPO", help="Check deployment only from a dev export")
+    args = parser.parse_args()
+    if args.deployment:
+        print(json.dumps(deployment(args.deployment), indent=2))
+        raise SystemExit
     result = dict(mode=mode(), deployment=deployment())
     try:
         result["ledger"] = read_ledger(inbox.ROOT)

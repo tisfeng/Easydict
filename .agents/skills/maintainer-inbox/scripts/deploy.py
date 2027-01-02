@@ -1,4 +1,4 @@
-"""Install reviewed dev listener files and verify both desktop schedule receipts."""
+"""Install reviewed dev listener files and verify the event and daily bindings."""
 import argparse
 from contextlib import closing
 import fcntl
@@ -77,10 +77,10 @@ def install(commit):
         backup = Path(tempfile.mkdtemp(prefix="listener.before-", dir=root))
         for name in files:
             path = target / name
-            if name in ("branch_sync.py", "nightly.py") and not path.is_symlink() and not path.exists():
+            if not path.is_symlink() and not path.exists():
                 continue  # First installation of the reviewed listener dependency.
             if path.is_symlink() or not path.is_file():
-                raise SystemExit("Only update an existing regular listener file: " + name)
+                raise SystemExit("Expected a regular listener file: " + name)
             (backup / name).write_bytes(path.read_bytes())
         print(json.dumps(dict(backup=str(backup), files=files, oldPid=state["pid"])), flush=True)
         try:

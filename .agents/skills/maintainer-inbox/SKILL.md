@@ -144,5 +144,5 @@ PR 准入、关联变化、关闭、重开和合并后，按[关联进展](refer
 1. **隔离修改**：首次写入前，从最新本地 `dev` 新建专用临时分支，使用独立工作树。即使在其他任务中途发现需要改收件箱，也要切出单独的分支和工作树，不混入原任务提交或 PR。接手已有集成任务时，核实并复用原专用分支和工作树，从未完成的步骤继续。
 2. **合入本地 `dev`**：验证、独立审查并提交后，通过 `worktree-rebase-merge` 快进本地 `dev`，按上述红线立即释放临时检出的 `dev`，不自动推送。目标工作树不干净或出现非机械冲突时暂停并报告。
 3. **同步部署**：确认任务工作树干净，且 `HEAD`、已审查的完整提交 SHA 与本地 `refs/heads/dev` 一致后，从任务工作树的本技能目录执行 `python3 -B scripts/health.py`，核对 `relay.json` 的 `enabled`、事件对话 `thread` 及可选的 `dailyAutomation`/`dailyThread`。已绑定晚报时，先用 `automation_update` 同步提示词中的 `maintainer-inbox dev tree = <树 ID>`，再执行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`，仅在配置或监听器版本有差异时更新或重启。
-4. **核验生效**：确认新双对话监听器稳定运行后，停用旧版 03:00/15:00 定时主巡查任务，保留历史对话。重跑不带 `--apply` 的 `deploy.py` 与 `health.py`，确认 `eventBound`、`running`、`loaded` 均为真，`drift`、`legacyScheduledActive` 均为空，已绑定的晚报对话与树 ID 一致。报告提交 SHA、监听进程、晚报绑定及待观察的自然运行。
+4. **核验生效**：重跑不带 `--apply` 的 `deploy.py` 与 `health.py`，确认 `eventBound`、`running`、`loaded` 均为真，`drift`、`legacyScheduledActive` 均为空，已绑定的晚报对话与 `devTree` 一致。检查 `extraScripts`，仅将能确认来源、内容未改且不再依赖的旧副本移入私有备份，保留未知文件。报告提交 SHA、监听进程、晚报绑定及待观察的自然运行。
 5. **清理临时分支**：核验通过后，确认本次临时分支仍指向已合入本地 `dev` 的提交，工作树干净、未占用、未锁定且无定时任务绑定（含暂停任务和对话绑定）。在任务工作树执行 `git switch --detach <已核验的任务提交 SHA>`，就地执行 `git branch -d <临时分支>`，再从本仓库的其他工作树执行 `git worktree remove <临时工作树路径>`，再次确认两者均已移除。条件不满足或无法确认时保留并报告，不解锁、不强删。
