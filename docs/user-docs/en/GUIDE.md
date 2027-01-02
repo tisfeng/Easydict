@@ -54,7 +54,7 @@ the default list with your current first and second languages at the top.
 
 Grant permissions as needed under System Settings → Privacy & Security (reinstalling the app may require re-granting):
 
-- **Accessibility**: read selected text and perform text replacement.
+- **Accessibility**: read selected text and perform text replacement. If access is missing, press the selection shortcut (default `Option + D`) or choose **Translate Selection** from the menu bar. Click **Open System Settings** and enable Accessibility for Easydict.
 - **Screen Recording**: screenshot translation and OCR.
 - **Automation**: control browsers or Shortcuts when used.
 

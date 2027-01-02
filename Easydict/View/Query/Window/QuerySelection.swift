@@ -39,7 +39,7 @@ final class QuerySelection {
     }
 
     func queryShortcut() {
-        guard monitor.isAccessibilityEnabled(), !Screenshot.shared.isTakingScreenshot else { return }
+        guard monitor.ensureSelectionAccessibility(), !Screenshot.shared.isTakingScreenshot else { return }
         let type = AppConfiguration.shared.shortcutSelectTranslateWindowType
         monitor.actionType = .shortcutQuery
         monitor.getSelectedTextWithCompletion { [weak self] text in
