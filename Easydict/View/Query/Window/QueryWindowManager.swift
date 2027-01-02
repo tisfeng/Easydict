@@ -117,18 +117,20 @@ final class QueryWindowManager {
         if action == .invokeQuery { EventMonitor.shared.updateSelectedTextEditableState() }
         if !window.isPinned { window.isPinned = config.pinWindowWhenDisplayed }
         window.resultGrowthAnchor = nil
+        let controller = window.controller
         guard let query else {
+            controller.prepareInput(for: action)
             present(window, at: location, allowingGrowth: false)
             return
         }
 
         selection.record(query, action: action)
-        let controller = window.controller
         if window.isPinned {
+            controller.prepareInput(for: action)
             controller.updateQueryTextAndParagraphStyle(query, actionType: action)
             focus(window)
         } else {
-            controller.reset()
+            controller.reset(for: action)
             let followsMouse = isSelection && !query.isEmpty && placement.followsMouse(type)
             if followsMouse, let screen = QueryWindowGeometry.mouseScreen {
                 placement.use(screen)

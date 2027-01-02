@@ -61,14 +61,27 @@ final class QueryViewController: NSViewController {
 
     func windowDidResize() { layout.windowDidResize() }
 
-    func reset() {
+    func reset(for action: ActionType? = nil) {
+        // A hidden window applies resize requests immediately. Measure once with the new input state.
+        let resize = table.onResize
+        if action != nil { table.onResize = nil }
         session.clear()
         reload()
+        if let action { table.input.restoreCollapse(for: action) }
+        table.onResize = resize
         layout.apply(animated: false)
+    }
+
+    func prepareInput(for action: ActionType) {
+        // Showing retained results must preserve the original query action for OCR retries.
+        let wasCollapsed = table.input.isCollapsed
+        table.input.restoreCollapse(for: action)
+        if table.input.isCollapsed != wasCollapsed { layout.apply(animated: false) }
     }
 
     func startQueryText(_ text: String?, actionType: ActionType) {
         guard let text else { return }
+        if actionType == .invokeQuery { table.input.restoreCollapse(for: actionType) }
         session.screen = baseQueryWindow?.screen
         session.start(text, action: actionType)
     }
@@ -160,6 +173,9 @@ final class QueryViewController: NSViewController {
 
     private func bindInput() {
         let input = table.input
+        input.onHeightChange = { [weak self] height in
+            self?.table.updateInput(height: height, growth: .none)
+        }
         input.audioButton.audioPlayer = session.player
         input.updateInputTextBlock = { [weak self] text, height in
             guard let self else { return }

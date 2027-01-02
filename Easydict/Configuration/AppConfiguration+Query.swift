@@ -75,3 +75,15 @@ extension AppConfiguration {
         Defaults[windowConfigurationKey(key, windowType: windowType, defaultValue: true)]
     }
 }
+
+// MARK: Input Field Collapsed State
+
+extension AppConfiguration {
+    func inputFieldCollapsed(windowType: QueryWindowType) -> Bool {
+        Defaults[.inputFieldCollapsed(for: windowType)]
+    }
+
+    func setInputFieldCollapsed(_ collapsed: Bool, windowType: QueryWindowType) {
+        Defaults[.inputFieldCollapsed(for: windowType)] = collapsed
+    }
+}

@@ -189,6 +189,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     private func height(of entry: Entry) -> CGFloat {
         switch entry {
         case .input:
+            if input.isCollapsed { return QueryInputView.toolbarHeight }
             let minimum = QueryWindowMetrics.shared.inputViewMinHeight(windowType) + QueryInputView.toolbarHeight
             return inputHeight.isFinite ? max(inputHeight, minimum) : minimum
         case .language: return 35

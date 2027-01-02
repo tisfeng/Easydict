@@ -14,7 +14,7 @@ final class QueryInputToolbar: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        [audio, copyButton, markdown, language, clear].forEach { addSubview($0) }
+        [audio, copyButton, markdown, language, clear, arrow].forEach { addSubview($0) }
         audio.playStatus = { playing, button in
             let action = playing ? NSLocalizedString("query.stop_play_audio", comment: "") : NSLocalizedString(
                 "query.play_audio",
@@ -23,6 +23,7 @@ final class QueryInputToolbar: NSView {
             button.toolTip = "\(action), ⌘+S"
         }
         copyButton.toolTip = NSLocalizedString("query.copy_text", comment: "") + ", ⌘+⇧+C"
+        updateArrow(collapsed: false)
         markdown.isHidden = true
         markdown.markdownEnabled = false
         clear.image = NSImage.querySymbol(.xmarkCircleFill)?.imageWithTintColor(.color(withHexString: "#868686"))
@@ -40,16 +41,41 @@ final class QueryInputToolbar: NSView {
     let language = DetectedLanguageButton(frame: .zero)
     let clear = QueryButton(frame: .zero)
 
+    let arrow = QueryButton(frame: .zero)
+
+    var loadingWidth: CGFloat = 0 { didSet { needsLayout = true } }
+
     override func layout() {
         super.layout()
         audio.frame = NSRect(x: 6, y: 4, width: 24, height: 24)
         copyButton.frame = audio.frame.offsetBy(dx: 25, dy: 0)
         markdown.frame = copyButton.frame.offsetBy(dx: 25, dy: 0)
-        clear.frame = NSRect(x: bounds.width - 28, y: 4, width: 24, height: 24)
+        arrow.frame = NSRect(x: bounds.width - 28, y: 4, width: 24, height: 24)
+        clear.frame = arrow.frame.offsetBy(dx: -25, dy: 0)
         let x = (markdown.isHidden ? copyButton : markdown).frame.maxX + 6.5
-        let width = min(language.intrinsicContentSize.width, max(0, clear.frame.minX - x))
+        let width = min(language.intrinsicContentSize.width, max(0, clear.frame.minX - x - loadingWidth))
         let frame = NSRect(x: x, y: 6.5, width: width, height: 20)
         language.frame = backingAlignedRect(frame, options: .alignAllEdgesNearest)
+    }
+
+    func updateArrow(collapsed: Bool) {
+        let image = NSImage(named: "arrow-left")?
+            .queryImage(size: NSSize(width: 22, height: 22))
+            .imageWithTintColor(.color(withHexString: "#868686"))
+        arrow.image = collapsed ? image : image.map { icon in
+            NSImage(size: icon.size, flipped: false) { rect in
+                var transform = AffineTransform()
+                transform.translate(x: rect.maxX, y: 0)
+                transform.rotate(byDegrees: 90)
+                (transform as NSAffineTransform).concat()
+                icon.draw(in: rect)
+                return true
+            }
+        }
+        arrow.toolTip = collapsed ? NSLocalizedString("common.show", comment: "") : NSLocalizedString(
+            "common.hide",
+            comment: ""
+        )
     }
 
     func refresh(model: QueryModel?, scroll: QueryTextScrollView) {
