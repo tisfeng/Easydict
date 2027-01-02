@@ -63,11 +63,17 @@ class WebhookTests(unittest.TestCase):
         inbox._upsert_item(db, item)
         event = dict(id=str(uuid4()), event="issue_comment", action="created", numbers=[1])
         nightly.enqueue(db, [event], {1: item}, False, time.time())
-        self.assertFalse(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+
+        def redelivered():
+            row = dict(event, id=str(uuid4()))
+            nightly.enqueue(db, [row], {1: item}, False, time.time())
+            return row["id"] in inbox.kv_get(db, "nightQueue")
+
+        self.assertTrue(redelivered())
         nightly.finish(db, [event["id"]], [1])
-        self.assertTrue(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+        self.assertFalse(redelivered())
         item["comments"][0]["body"] = "new reply"
-        self.assertFalse(nightly.repeated_event(db, dict(event), {1: item}, time.time()))
+        self.assertTrue(redelivered())
         # Expired dedup receipts are pruned on subsequent enqueue.
         inbox.kv_put(db, "handledSync:99", dict(hash="old", at=100))
         inbox.kv_put(db, "handledDiscussion:99", dict(hash="old", at=100))

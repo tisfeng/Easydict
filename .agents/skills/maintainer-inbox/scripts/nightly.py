@@ -176,16 +176,12 @@ def event_fingerprint(row, items):
     return "sync", core.digest(item)
 
 
-def repeated_event(db, row, items, now):
+def repeated_event(db, n, item, kind, digest, now):
     """Only suppress a routed snapshot already confirmed for this exact event type."""
-    kind, digest = event_fingerprint(row, items)
-    if not kind:
-        return False
-    n = row["numbers"][0]
     prefix = "handledDiscussion" if kind == "discussion" else "handledSync"
     receipt = kv_get(db, f"{prefix}:{n}", {})
     return (receipt.get("hash") == digest and 0 <= now - receipt["at"] < DEDUP_TTL
-            and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), items[n]))
+            and not goal(db, n) and not kv_get(db, f"follow:{n}") and not delta(core.get_item(db, n), item))
 
 
 def prune_receipts(db, now):
@@ -223,13 +219,12 @@ def enqueue(db, rows, items, security, now, failed=()):
             continue
         row = dict(row)
         kind, digest = event_fingerprint(row, items)
-        if kind == "discussion":
-            row["discussionHash"] = digest
-        elif kind == "sync":
-            row["syncHash"] = digest
-        if kind and repeated_event(db, row, items, now):
-            count(db, "repeatDiscussion" if kind == "discussion" else "repeatSync")
-            continue
+        if kind:
+            n = row["numbers"][0]
+            if repeated_event(db, n, items[n], kind, digest, now):
+                count(db, "repeatDiscussion" if kind == "discussion" else "repeatSync")
+                continue
+            row[kind + "Hash"] = digest
         numbers = row["numbers"]
         if row["event"] == "check_suite":
             numbers = [n for n in numbers if actionable_ci(db, items.get(n))]
