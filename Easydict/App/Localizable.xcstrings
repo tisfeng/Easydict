@@ -29133,6 +29133,12 @@
             "value" : "Predvolené (neodosiela sa)"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ค่าเริ่มต้น (ไม่ส่ง)"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29219,6 +29225,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Žiadne"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่มี"
           }
         },
         "tr" : {
@@ -29309,6 +29321,12 @@
             "value" : "Minimálne"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ต่ำสุด"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29395,6 +29413,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nízke"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ต่ำ"
           }
         },
         "tr" : {
@@ -29485,6 +29509,12 @@
             "value" : "Maximálne"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สูงสุด"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29571,6 +29601,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stredné"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปานกลาง"
           }
         },
         "tr" : {
@@ -29661,6 +29697,12 @@
             "value" : "Vysoké"
           }
         },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สูง"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29747,6 +29789,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veľmi vysoké"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สูงมาก"
           }
         },
         "tr" : {
