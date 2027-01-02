@@ -266,7 +266,7 @@ def patrol(db, req):
                 and (resume or (daily_due and current["full"]))):
             recovery.prepare(db, current, incremental)
         related = (current.get("deliveries") and (event.get("security") or
-                   any(t.get("pr") in current["numbers"] for t in security_alerts.status(db)["tasks"].values())))
+                   any(t.get("pr") in current["numbers"] for t in security_alerts.active_tasks(db).values())))
         if related and current.get("realtime"):
             current["security"] = True
         if not current["full"] and (related
@@ -299,8 +299,7 @@ def patrol(db, req):
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
     fast = current.get("realtime")
-    pending = (sorted(set(current["numbers"]) & set(pr_admission.refresh_invitations(db))) if fast
-               else pr_admission.refresh_invitations(db))
+    pending = pr_admission.refresh_invitations(db)
     blocked = [n for n in pending if current["full"] or not current.get("deliveries") or n in current["numbers"]]
     unsynced = sorted(set(current.get("numbers", [])) - set(current.get("synced", [])))
     incomplete = bool(current.get("recovery") and (
@@ -848,18 +847,20 @@ def priority(db, actions):
     return sorted(actions, key=order)
 
 
-def owner_priority(db):
+def owner_priority(db, scope=None):
+    rows = open_items(db) if scope is None else (
+        (n, item) for n in scope if (item := core.get_item(db, n))
+        and item["state"] == "OPEN" and not core.protected(db, item))
     # Read new instructions (including cancellations) before resuming older work.
     ordered = sorted((not core.new_owner_reply(db, item), core.queue_rank(db, item),
                       item["createdAt"], n)
-                     for n, item in open_items(db) if core.owner_first(db, item))
+                     for n, item in rows if core.owner_first(db, item))
     return [row[-1] for row in ordered]
 
 
-def owner_queue(db):
+def owner_queue(db, scope=None):
     goals, changes = {}, []
-    for key, goal in entries(db, "ownerGoal:"):
-        n = int(key)
+    for n, goal in core.numbered(db, "ownerGoal", scope):
         item = core.get_item(db, n)
         if not item or core.protected(db, item) or core.pause_reason(db, item):
             continue
@@ -872,7 +873,7 @@ def owner_queue(db):
                       op="label" if wanted else "unlabel", value=core.OWNER_LABEL)
         if item["state"] == "OPEN" or core.closed_owner_cleanup(item, action):
             changes.append(action)
-    return dict(ownerPriority=owner_priority(db), ownerGoals=goals, ownerLabelChanges=changes)
+    return dict(ownerPriority=owner_priority(db, scope), ownerGoals=goals, ownerLabelChanges=changes)
 
 
 def owner_check(db, req):
@@ -880,11 +881,7 @@ def owner_check(db, req):
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
     if current.get("realtime"):
-        scope = current["numbers"]
-        owners = owner_queue(core.Report(db))
-        return dict(synced=[], ownerPriority=[n for n in owners["ownerPriority"] if n in scope],
-                    ownerGoals={n: g for n, g in owners["ownerGoals"].items() if n in scope},
-                    ownerLabelChanges=[a for a in owners["ownerLabelChanges"] if a["number"] in scope])
+        return dict(synced=[], **owner_queue(db, current["numbers"]))
     # Read ahead without claiming or acknowledging another relay batch.
     arrivals = current.get("arrivals", {})
     seen = set(current.get("checked", []))
@@ -2089,7 +2086,7 @@ def run(db, req):
                 or n in active_tasks(db) or core.ui_blocked(db, item)):
             raise ValueError("Verify the requested fix on the current PR head first")
         core.end_owner_goal(db, item, dict(head=req["head"], evidence=req["evidence"]))
-        return owner_queue(db)
+        return owner_queue(db, core.realtime_scope(db))
     if op == "labels":
         return core.preview(db, [req])
     if op == "notice":

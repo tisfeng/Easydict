@@ -43,23 +43,35 @@ def transfer_due(db, item, pr, previous):
             and core.digest(kv_get(db, f"uiPending:{item['number']}")) != previous.get("uiChecked"))
 
 
-def pending(db):
-    """Include previous links on removal or close. Never replay old closed discussions."""
+def pending(db, scope=None):
+    """Keep removed links, and find incoming PRs even for an Issue-only event."""
     config = kv_get(db, "prDiscovery", {})
-    pairs = {}
-    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'issuePR:*'"):
-        row = json.loads(raw)
-        pairs.setdefault(row["pr"], set()).add(row["issue"])
-    for p, raw in db.execute("""SELECT number,item_json FROM items WHERE kind='pullRequest'
-            AND (state='OPEN' OR EXISTS(SELECT 1 FROM kv WHERE key='linkTransition:' || items.number))"""):
-        pr = json.loads(raw)
-        pairs.setdefault(p, set()).update(references(pr))
+    pairs, links = {}, {}
+    for key_name, in db.execute("SELECT key FROM kv WHERE key GLOB 'issuePR:*'"):
+        _, n, p = key_name.split(":")
+        n, p = int(n), int(p)
+        if scope is None or n in scope or p in scope:
+            pairs.setdefault(p, set()).add(n)
+    # Only Issue events need reverse lookup. Read bodies without reviews or files.
+    query = """SELECT number,json_extract(item_json,'$.body') FROM items WHERE kind='pullRequest'
+               AND (state='OPEN' OR EXISTS(SELECT 1 FROM kv WHERE key='linkTransition:' || items.number))"""
+    params = ()
+    if scope is not None:
+        scope = set(scope)
+        if not any((core.get_item(db, n) or {}).get("kind") == "issue" for n in scope):
+            query += " AND number IN (SELECT value FROM json_each(?))"
+            params = (core.encode(sorted(scope)),)
+    for p, body in db.execute(query, params):
+        refs = links[p] = references(dict(body=body))
+        selected = refs if scope is None or p in scope else refs.intersection(scope)
+        if selected:
+            pairs.setdefault(p, set()).update(selected)
     for p, numbers in sorted(pairs.items()):
         pr = core.get_item(db, p)
         if (not numbers or not pr or pr["state"] == "GONE" or not allowed(db, pr, config)
                 or not admission.ready(db, pr)):
             continue
-        refs = references(pr)
+        refs = links[p] if p in links else references(pr)
         for n in sorted(numbers):
             item = core.get_item(db, n)
             if not item or item["kind"] != "issue" or item["state"] != "OPEN" or not admission.ready(db, item):
@@ -336,7 +348,7 @@ def run(db, req):
         return dict(assignments=retry_assignments(db, enroll=req["enrollAssignments"]))
     scope = patrol["numbers"] if not manual_trigger() and patrol.get("realtime") else None
     if "pr" not in req:
-        return dict(pending=[r for r in pending(db) if scope is None or r["pr"] in scope or r["issue"] in scope])
+        return dict(pending=list(pending(db, scope)))
     if scope is not None and req["pr"] not in scope and req["issue"] not in scope:
         raise ValueError("Outside realtime batch")
     n, p = (core._parse_positive_number(req[k]) for k in ("issue", "pr"))

@@ -515,6 +515,24 @@ def kv_get(db, key, default=None):
     row = db.execute("SELECT value FROM kv WHERE key=?", (str(key),)).fetchone()
     return json.loads(row[0]) if row else default
 
+def realtime_scope(db):
+    if policy.trigger() in ("webhook", "auto"):
+        patrol = kv_get(db, "patrol") or {}
+        if patrol.get("realtime"):
+            return patrol["numbers"]
+
+
+def numbered(db, prefix, scope=None):
+    """Point reads for a realtime batch. Only a full pass enumerates the prefix."""
+    if scope is not None:
+        for n in scope:
+            if (value := kv_get(db, f"{prefix}:{n}")) is not None:
+                yield n, value
+        return
+    for key, raw in db.execute("SELECT key,value FROM kv WHERE key GLOB ? ORDER BY key", (prefix + ":*",)):
+        yield int(key.split(":")[1]), json.loads(raw)
+
+
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
@@ -2254,7 +2272,7 @@ def _show_item(db, number):
 
 def run(db, args):
     cmd = args.command
-    if policy.trigger() in ("auto", "webhook") and (kv_get(db, "patrol") or {}).get("realtime"):
+    if realtime_scope(db) is not None:
         if cmd.startswith("mail-") or (cmd == "sync" and not args.numbers):
             raise ValueError("Global sync belongs to the nightly batch")
     if policy.trigger() == "daily" and cmd not in ("flow", "list", "search", "show", "mail-status", "mail-window"):

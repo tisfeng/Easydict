@@ -118,6 +118,8 @@ class CoordinationTests(unittest.TestCase):
         actions = {1: dict(action="merge"), 3: dict(action="await-codex")}
         self.assertEqual(workflow.priority(self.db, actions), [3, 1])
         self.assertEqual(workflow.owner_priority(self.db), [2, 3])
+        self.assertEqual(workflow.owner_queue(self.db, [3])["ownerPriority"], [3])
+        self.assertEqual(workflow.owner_queue(self.db, [])["ownerPriority"], [])
         workflow.run(self.db, dict(op="direction", action="ack", number=3, version=inbox.discussion_version(pr)))
         self.assertEqual(workflow.priority(self.db, actions), [1, 3])
         pr["reviewThreads"] = [dict(isResolved=False, comments=[dict(author=owner, url="line", updatedAt="2")])]

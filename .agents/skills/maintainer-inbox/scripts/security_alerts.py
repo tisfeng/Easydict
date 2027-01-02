@@ -116,9 +116,15 @@ def analysis():
             for r in latest.values()]
 
 
+def active_tasks(db, data=None):
+    if data is None:
+        data = core.kv_get(db, "securityLedger", {})
+    return {k: v for k, v in data.get("tasks", {}).items() if v["step"] != "closed"}
+
+
 def status(db):
     data = core.kv_get(db, "securityLedger", {})
-    active = {k: v for k, v in data.get("tasks", {}).items() if v["step"] != "closed"}
+    active = active_tasks(db, data)
     for task in active.values():
         if task.get("pr"):
             row = db.execute("SELECT state FROM items WHERE number=? AND kind='pullRequest'", (task["pr"],)).fetchone()

@@ -344,13 +344,22 @@ def needs_invitation(db, item, p):
             or any(not command_handled(db, c) for c, _, _ in commands(item, p["since"])))
 
 
-def invitations(db):
+def discovery_items(db, since, scope, *, issues=False):
+    query = "SELECT item_json FROM items WHERE updated_at>=? AND " + (
+        "state='OPEN' AND kind='issue'" if issues else "state IN ('OPEN','CLOSED')")
+    params = [since]
+    if scope is not None:
+        query += " AND number IN (SELECT value FROM json_each(?))"
+        params.append(core.encode(list(scope)))
+    for raw, in db.execute(query, params):
+        yield json.loads(raw)
+
+
+def invitations(db, scope=None):
     # Local discovery only. Preview and execution always fetch the live policy.
     p = kv_get(db, "prDiscovery", {"mode": "invite-only", "since": ""})
     pending = []
-    for raw, in db.execute("SELECT item_json FROM items WHERE kind='issue' AND state='OPEN' AND updated_at>=?",
-                           (p.get("since", ""),)):
-        item = json.loads(raw)
+    for item in discovery_items(db, p.get("since", ""), scope, issues=True):
         n = item["number"]
         if (kv_get(db, f"prPending:{n}") or needs_invitation(db, item, p)) and ready(db, item):
             pending.append(n)
@@ -359,19 +368,29 @@ def invitations(db):
 
 def refresh_invitations(db):
     import invitation_state
-    handoffs = list(invitation_state.candidates(db))
-    kv_put(db, "prHandoffPending", handoffs)
-    pending = sorted(set(invitations(db)).union(handoffs))
-    kv_put(db, "prInvitationPending", pending)
-    return pending
+    scope = core.realtime_scope(db)
+    batch = scope
+    # A PR can close or drop a reference without an Issue event. Refresh the
+    # local invitation cache without dispatching anything outside this wake.
+    if scope is not None and any((core.get_item(db, n) or {}).get("kind") == "pullRequest" for n in scope):
+        scope = sorted(set(scope).union(invitation_state.tracked(db)))
+    handoffs = list(invitation_state.candidates(db, scope))
+    pending = sorted(set(invitations(db, scope)).union(handoffs))
+    for key, values in (("prHandoffPending", handoffs), ("prInvitationPending", pending)):
+        if scope is not None:
+            values = sorted(set(kv_get(db, key, [])).difference(scope).union(values))
+        kv_put(db, key, values)
+    return pending if batch is None else sorted(set(pending).intersection(batch))
 
 
-def queue(db, p):
+def queue(db, p, scope=None):
+    handoffs = kv_get(db, "prHandoffPending", [])
+    if scope is not None:
+        handoffs = sorted(set(handoffs).intersection(scope))
     if p["mode"] == "open":
-        return kv_get(db, "prHandoffPending", [])
+        return handoffs
     pending = []
-    for raw, in db.execute("SELECT item_json FROM items WHERE state IN ('OPEN','CLOSED') AND updated_at>=?", (p["since"],)):
-        item = json.loads(raw)
+    for item in discovery_items(db, p["since"], scope):
         n = item["number"]
         if item["kind"] == "issue":
             if needs_invitation(db, item, p):
@@ -379,8 +398,8 @@ def queue(db, p):
         elif n >= p["from"] and not any(l["name"] == LABEL for l in item["labels"]) and (
                 item["state"] == "OPEN" or revisit(db, item)):
             pending.append((1, n))
-    interrupted = [int(k.split(":")[1]) for k, in db.execute("SELECT key FROM kv WHERE key GLOB 'prPending:*'")]
-    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)] + kv_get(db, "prHandoffPending", [])))
+    interrupted = [n for n, _ in core.numbered(db, "prPending", scope)]
+    return list(dict.fromkeys(interrupted + [n for _, n in sorted(pending)] + handoffs))
 
 
 def archive(db, item, plan, result, receipt):
@@ -391,11 +410,9 @@ def archive(db, item, plan, result, receipt):
     kv_put(db, f"prClosed:{n}", record)
 
 
-def pending_report(db):
+def pending_report(db, scope=None):
     rows = []
-    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'prClosed:*' ORDER BY key"):
-        record = json.loads(raw)
-        n = record["number"]
+    for n, record in core.numbered(db, "prClosed", scope):
         item = core.get_item(db, n)
         if (record.get("reported") or not item or item["state"] != "CLOSED"
                 or core.protected(db, item) or record.get("restored")):
@@ -437,14 +454,9 @@ def run(db, req):
     p = policy()
     kv_put(db, "prDiscovery", p)
     if "number" not in req:
-        if scope is not None:
-            return dict(policy=p, pending=[n for n in queue(db, p) if n in scope],
-                        uncertain={n: row["token"] for n in scope if (row := kv_get(db, f"prPending:{n}"))},
-                        assess=[r for r in pending_report(db) if r.get("number") in scope and not r.get("summary")])
-        return dict(policy=p, pending=queue(db, p),
-                    uncertain={k.split(":")[1]: json.loads(v)["token"] for k, v in
-                               db.execute("SELECT key,value FROM kv WHERE key GLOB 'prPending:*'")},
-                    assess=[r for r in pending_report(db) if not r.get("summary")])
+        return dict(policy=p, pending=queue(db, p, scope),
+                    uncertain={n if scope is not None else str(n): row["token"] for n, row in core.numbered(db, "prPending", scope)},
+                    assess=[r for r in pending_report(db, scope) if not r.get("summary")])
     n = core._parse_positive_number(req["number"])
     item = fresh(db, n)
     key = f"prPending:{n}"

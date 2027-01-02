@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unittest
 from datetime import datetime, timezone
@@ -70,6 +71,21 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(gate.invitations(self.db), [2])
         inbox._upsert_item(self.db, dict(self.issue, labels=[dict(name="no bot")]))
         self.assertEqual(gate.invitations(self.db), [])
+
+    def test_realtime_invitation_refresh_preserves_other_posts(self):
+        previous = os.environ.get("EASYDICT_MAINTENANCE_TRIGGER")
+        self.addCleanup(os.environ.pop if previous is None else os.environ.__setitem__,
+                        "EASYDICT_MAINTENANCE_TRIGGER", previous)
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        inbox.kv_put(self.db, "prDiscovery", self.policy)
+        inbox.kv_put(self.db, "prInvitationPending", [7])
+        inbox.kv_put(self.db, "patrol", dict(realtime=True, numbers=[2]))
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.refresh_invitations(self.db), [2])
+        self.assertEqual(inbox.kv_get(self.db, "prInvitationPending"), [2, 7])
+        inbox.kv_put(self.db, "prCommand:IC_1", "receipt")
+        self.assertEqual(gate.refresh_invitations(self.db), [])
+        self.assertEqual(inbox.kv_get(self.db, "prInvitationPending"), [7])
 
     def test_commands_allow_edited_human_comment_and_reject_quotes_or_bots(self):
         def parse(body, **values):

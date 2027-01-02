@@ -22,15 +22,14 @@ def related(db, n):
         since = min(since, row["at"])
         if pr := kv_get(db, "prUsed:" + row["command"]):
             numbers.add(pr)
-    for raw, in db.execute("""
-            SELECT item_json FROM items WHERE kind='pullRequest' AND
+    for number, body in db.execute("""
+            SELECT number, json_extract(item_json,'$.body') FROM items WHERE kind='pullRequest' AND
             (state='OPEN' OR (state='MERGED' AND json_extract(item_json,'$.mergedAt') >= ?
             AND EXISTS(SELECT 1 FROM kv WHERE key='prAdmitted:' || items.number)))""", (since,)):
-        pr = json.loads(raw)
-        if str(n) in (pr["body"] or ""):
+        if str(n) in (body or ""):
             try:
-                if n in admission.linked(pr):
-                    numbers.add(pr["number"])
+                if n in admission.linked(dict(body=body)):
+                    numbers.add(number)
             except ValueError:
                 continue
     return sorted(numbers)
@@ -110,10 +109,14 @@ def changed(db, item, plan):
             or (not plan["prs"] and (core.ui_labeled(item) or kv_get(db, f"uiPending:{n}"))))
 
 
-def candidates(db):
-    numbers = {int(key.split(":")[1]) for key, in db.execute(
+def tracked(db):
+    return {int(key.split(":")[1]) for key, in db.execute(
         "SELECT key FROM kv WHERE key GLOB 'prGrant:*' OR key GLOB 'prHandoff:*'")}
-    for n in sorted(numbers):
+
+
+def candidates(db, scope=None):
+    numbers = tracked(db)
+    for n in sorted(numbers if scope is None else numbers.intersection(scope)):
         item = core.get_item(db, n)
         if not item:
             continue
