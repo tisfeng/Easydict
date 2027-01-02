@@ -50604,194 +50604,6 @@
         }
       }
     },
-    "setting.speech.immediate" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nach Wiedergabe freigeben"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Release after playback"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liberar al terminar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Libérer après la lecture"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rilascia dopo la lettura"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再生後すぐに解放"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "재생 후 즉시 해제"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liberar após a leitura"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Освободить после чтения"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uvoľniť po prehratí"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "คืนหน่วยความจำทันทีหลังเล่น"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Çalma bitince serbest bırak"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پڑھنے کے فوراً بعد خالی کریں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "播放后立即释放"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "播放後立即釋放"
-          }
-        }
-      }
-    },
-    "setting.speech.lifetime" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modell im Speicher behalten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep Model in Memory"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener modelo en memoria"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder le modèle en mémoire"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantieni modello in memoria"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モデルをメモリに保持"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모델 메모리 유지 시간"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manter modelo na memória"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Хранить модель в памяти"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ponechať model v pamäti"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "เก็บโมเดลไว้ในหน่วยความจำ"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modeli bellekte tut"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ماڈل کو میموری میں رکھیں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型在内存中保留"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型在記憶體中保留"
-          }
-        }
-      }
-    },
     "setting.speech.linxi" : {
       "localizations" : {
         "de" : {
@@ -51079,91 +50891,91 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das integrierte Modell [mili-tts](https://github.com/kevinzhow/mili-tts) erzeugt Sprache direkt auf deinem Gerät, ohne Internetverbindung. Für Mandarin, US-Englisch und gemischte Texte. Britisches Englisch und andere Sprachen verwenden den bisherigen Dienst."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (Basismodell ca. 5 MB) liest Mandarin, US-Englisch und gemischte Texte offline vor.\nFür britisches Englisch und andere Sprachen wird der Standarddienst verwendet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The built-in [mili-tts](https://github.com/kevinzhow/mili-tts) model generates speech on your device without an internet connection. Supports Mandarin, US English and mixed Chinese and English. British English and other languages use your usual speech service."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (core model ~5 MB) reads Mandarin, US English and mixed text offline.\nBritish English and other languages use the default speech service."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El modelo integrado [mili-tts](https://github.com/kevinzhow/mili-tts) genera voz en el dispositivo sin conexión a internet. Admite mandarín, inglés de EE. UU. y textos mixtos. Para el inglés británico y otros idiomas se usa el servicio habitual."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de unos 5 MB) lee en mandarín, inglés de EE. UU. o ambos sin conexión.\nPara el inglés británico y otros idiomas se usa el servicio predeterminado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le modèle intégré [mili-tts](https://github.com/kevinzhow/mili-tts) synthétise la voix sur votre appareil sans connexion Internet. Prend en charge le mandarin, l’anglais américain et les textes bilingues. L’anglais britannique et les autres langues utilisent le service habituel."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modèle de base d’environ 5 Mo) lit hors ligne le mandarin, l’anglais américain et les textes mixtes.\nL’anglais britannique et les autres langues utilisent le service par défaut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il modello integrato [mili-tts](https://github.com/kevinzhow/mili-tts) genera la voce sul dispositivo senza connessione a Internet. Supporta mandarino, inglese americano e testi misti. Per l’inglese britannico e le altre lingue viene usato il servizio abituale."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modello base di circa 5 MB) legge offline in mandarino, inglese americano o entrambe le lingue.\nPer l’inglese britannico e le altre lingue si usa il servizio predefinito."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内蔵モデル [mili-tts](https://github.com/kevinzhow/mili-tts) がインターネット接続なしで端末上で音声を合成します。中国語（標準語）、アメリカ英語とその混在に対応します。イギリス英語とその他の言語は通常のサービスで読み上げます。"
+            "value" : "内蔵の [mili-tts](https://github.com/kevinzhow/mili-tts)（基本モデル約5 MB）は標準中国語、米国英語、両言語の混在文をオフラインで読み上げます。\n英国英語やその他の言語にはデフォルトの読み上げサービスを使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 모델이 인터넷 연결 없이 기기에서 음성을 합성합니다. 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 지원합니다. 영국 영어와 다른 언어는 기존 서비스를 사용합니다."
+            "value" : "내장 [mili-tts](https://github.com/kevinzhow/mili-tts) 기본 모델(약 5MB)은 표준 중국어, 미국 영어 및 두 언어가 섞인 문장을 오프라인으로 읽습니다.\n영국 영어와 기타 언어에는 기본 음성 서비스를 사용합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O modelo integrado [mili-tts](https://github.com/kevinzhow/mili-tts) gera a fala no dispositivo sem conexão com a internet. Compatível com mandarim, inglês americano e textos mistos. Para inglês britânico e outros idiomas, usa o serviço habitual."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (modelo base de cerca de 5 MB) lê textos em mandarim, inglês americano ou ambos offline.\nPara inglês britânico e outros idiomas, é usado o serviço padrão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Встроенная модель [mili-tts](https://github.com/kevinzhow/mili-tts) синтезирует речь на устройстве без интернета. Поддерживаются путунхуа, американский английский и их сочетание. Для британского английского и других языков используется обычный сервис."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (основная модель около 5 МБ) читает офлайн на китайском (путунхуа), американском английском и обоих языках сразу.\nДля британского английского и других языков используется служба по умолчанию."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vstavaný model [mili-tts](https://github.com/kevinzhow/mili-tts) vytvára reč priamo v zariadení bez pripojenia na internet. Podporuje mandarínčinu, americkú angličtinu a ich kombináciu. Britská angličtina a ostatné jazyky používajú bežnú službu."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (základný model asi 5 MB) číta offline v mandarínčine, americkej angličtine aj v oboch jazykoch naraz.\nPre britskú angličtinu a iné jazyky sa použije predvolená služba."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "โมเดล [mili-tts](https://github.com/kevinzhow/mili-tts) ในตัวสังเคราะห์เสียงบนอุปกรณ์ได้โดยไม่ต้องเชื่อมต่ออินเทอร์เน็ต รองรับภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษา ภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการเดิม"
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (โมเดลหลักประมาณ 5 MB) อ่านภาษาจีนกลาง ภาษาอังกฤษแบบอเมริกัน และข้อความที่ผสมทั้งสองภาษาได้แบบออฟไลน์\nภาษาอังกฤษแบบอังกฤษและภาษาอื่น ๆ จะใช้บริการอ่านออกเสียงเริ่มต้น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yerleşik [mili-tts](https://github.com/kevinzhow/mili-tts) modeli internet bağlantısı olmadan cihazınızda ses üretir. Mandarin Çincesi, Amerikan İngilizcesi ve ikisini içeren metinler desteklenir. Britanya İngilizcesi ve diğer diller için her zamanki hizmet kullanılır."
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) (ana model yaklaşık 5 MB) Mandarin Çincesi, Amerikan İngilizcesi ve karma metinleri çevrimdışı okur.\nBritanya İngilizcesi ve diğer diller için varsayılan seslendirme hizmeti kullanılır."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بلٹ ان [mili-tts](https://github.com/kevinzhow/mili-tts) ماڈل انٹرنیٹ کے بغیر آپ کے آلے پر آواز بناتا ہے۔ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں پر مشتمل متن پڑھا جا سکتا ہے۔ برطانوی انگریزی اور دیگر زبانوں کے لیے معمول کی سروس استعمال ہوتی ہے۔"
+            "value" : "[mili-tts](https://github.com/kevinzhow/mili-tts) کا بنیادی ماڈل تقریباً 5 MB ہے۔ یہ مینڈرین چینی، امریکی انگریزی اور دونوں زبانوں کے ملے جلے متن کو آف لائن پڑھتا ہے۔\nبرطانوی انگریزی اور دیگر زبانوں کے لیے ڈیفالٹ سروس استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置的 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型可在本机合成语音，无需联网。支持普通话、美式英语和中英混读。选择英式发音或朗读其他语言时，使用默认朗读服务。"
+            "value" : "内置 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型约 5 MB，支持离线朗读普通话、美式英语和中英混合文本。\n选择英式发音或朗读其他语言时，使用默认朗读服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內建的 [mili-tts](https://github.com/kevinzhow/mili-tts) 模型可在本機合成語音，無需連網。支援國語、美式英語和中英混讀。選擇英式發音或朗讀其他語言時，使用預設朗讀服務。"
+            "value" : "內建 [mili-tts](https://github.com/kevinzhow/mili-tts) 主模型約 5 MB，支援離線朗讀國語、美式英語和中英混合文字。\n選擇英式發音或朗讀其他語言時，使用預設朗讀服務。"
           }
         }
       }

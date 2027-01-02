@@ -29,14 +29,13 @@ enum MiliVoice: String, CaseIterable, Defaults.Serializable {
 // MARK: - OfflineRetention
 
 enum OfflineRetention {
-    // CLI presets use zero for forever. Keep their persisted seconds compatible.
+    // Positive values are idle seconds. Zero keeps the model loaded.
     static let immediate = -1
 }
 
 extension Defaults.Keys {
     static let offlineSpeech = Key<Bool>("offlineSpeech", default: true)
     static let offlineVoice = Key<MiliVoice>("offlineVoice", default: .suqing)
-    static let offlineLifetime = Key<Int>("offlineSpeechLifetime", default: CLIIdleLifetime.tenMinutes.rawValue)
 }
 
 extension Pronunciation {
@@ -76,12 +75,11 @@ actor OfflineSpeech {
 
     static let shared = OfflineSpeech()
 
-    func updateLifetime() {
+    func updateLifetime(seconds: Int = OfflineRetention.immediate) {
         expiry?.cancel()
         expiry = nil
         guard model != nil, active == 0 else { return }
         guard Defaults[.offlineSpeech] else { return releaseIfIdle("disabled") }
-        let seconds = Defaults[.offlineLifetime]
         if seconds == OfflineRetention.immediate { return releaseIfIdle("immediate") }
         guard seconds > 0 else { return }
         let deadline = lastUse.advanced(by: .seconds(seconds))

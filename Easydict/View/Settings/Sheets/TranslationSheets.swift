@@ -279,11 +279,6 @@ struct SpeechSettingsSheet: View {
                         .help(previewAction)
                         .accessibilityLabel(previewAction)
                     }
-                    Picker("setting.speech.lifetime", selection: $lifetime) {
-                        Text("setting.speech.immediate").tag(OfflineRetention.immediate)
-                        IdleLifetimeOptions { $0.rawValue }
-                    }
-                    .onChange(of: lifetime) { Task { await OfflineSpeech.shared.updateLifetime() } }
                 }
             } header: {
                 Text("setting.speech.offline.header")
@@ -302,7 +297,6 @@ struct SpeechSettingsSheet: View {
     @Default(.speechRate) private var rate
     @Default(.offlineSpeech) private var offlineSpeech
     @Default(.offlineVoice) private var voice
-    @Default(.offlineLifetime) private var lifetime
     @Default(.defaultTTSServiceType) private var defaultTTSServiceType
     @Default(.preferYoudaoTTSForEnglishWord) private var preferYoudaoTTSForEnglishWord
     @Default(.autoPlayAudio) private var autoPlayAudio
