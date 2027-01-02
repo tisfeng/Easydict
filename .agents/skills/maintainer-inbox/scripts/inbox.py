@@ -224,8 +224,10 @@ SELECTION = {kind: " ".join([COMMON, PR_SEL if kind == "pullRequest" else ISSUE_
                              *(connection(field, kind=kind) for field in fields)]) for kind, fields in ITEM_FIELDS.items()}
 
 
-def _hydrate_item(item, kind):
+def _hydrate_item(item, kind, *, routing=False):
     for field in ITEM_FIELDS[kind]:
+        if routing and field in ("files", "closingIssuesReferences"):
+            continue
         part = item[field]
         values = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
@@ -280,6 +282,7 @@ def fetch_many(numbers, *, routing=False):
     if routing:
         owners = " assignees(first:100){nodes{login}}"
         issue_sel += owners
+        pr_sel = " ".join([COMMON, PR_SEL, *(connection(f, kind="pullRequest") for f in ("labels", "comments", "reviews", "reviewThreads"))])
         pr_sel += owners + " reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}"
     found, not_found = {}, set()
     batch_size = 4  # Each alias includes review threads and their nested comments.
@@ -305,7 +308,7 @@ def fetch_many(numbers, *, routing=False):
                     continue
                 raise ApiError(f"Empty node returned for #{num}")
             kind = "pullRequest" if node.pop("__typename", None) == "PullRequest" else "issue"
-            found[num] = _hydrate_item(node, kind)
+            found[num] = _hydrate_item(node, kind, routing=routing)
     return found, not_found
 
 # MARK: - Text, Fingerprinting & Normalized SQLite Storage

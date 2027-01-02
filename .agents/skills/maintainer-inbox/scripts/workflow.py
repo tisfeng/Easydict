@@ -252,7 +252,10 @@ def patrol(db, req):
             needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
             if event.get("local"):
-                current.update(realtime=True, full=False, security=event["security"])
+                current.update(realtime=True, full=False, security=event["security"], uiOnly=bool(event.get("uiOnly")))
+                if current["uiOnly"]:
+                    key = "uiResume:" + shanghai_day(now)
+                    kv_put(db, key, kv_get(db, key, []) + current["numbers"])
         elif automatic and full:
             queue = kv_get(db, "nightQueue", {})
             current.update(nightIds=list(queue), numbers=sorted({n for row in queue.values() for n in row["numbers"] if n}))
@@ -333,7 +336,9 @@ def patrol(db, req):
     if current.get("deliveries"):
         event = kv_get(db, "webhook")
         if event and current["deliveries"] == event["ids"]:
-            if (req.get("completed") is True and req.get("handled") == current["numbers"]
+            if current.get("uiOnly"):
+                kv_put(db, "webhook", None)
+            elif (req.get("completed") is True and req.get("handled") == current["numbers"]
                     and (not current["full"] or current.get("scanned"))):
                 kv_put(db, "webhook", dict(event, completed=True, securityErrors=current.get("securityErrors")))
             else:
@@ -993,19 +998,25 @@ def available_slots(db):
     return slots
 
 
+def can_start(db, item, patrol, window):
+    n = item["number"]
+    if patrol.get("realtime"):
+        return n in patrol["numbers"] and (not patrol.get("uiOnly") or window)
+    return window or nightly.personal(db, item, time.time(), new_mentions=False)
+
+
 def dispatch_plan(db, actions=None, missing=None):
     if actions is None:
         actions = progress(db)
     active = set(active_tasks(db))
     slots = available_slots(db)
     queue = []
-    used = nightly.budget(db)
-    def eligible(n):
-        return len(used) < 3 or n in used or nightly.goal(db, n)
+    patrol = kv_get(db, "patrol") or {}
+    window = maintenance_time.scheduled_mode() == "normal"
     for n in actions if missing is None else missing:
-        if not eligible(n):
-            continue
         item = core.get_item(db, n)
+        if not manual_trigger() and not can_start(db, item, patrol, window):
+            continue
         if (core.assignment_blocked(db, item, active) or actions[n]["action"] in ("inflight", "reconcile", "deferred", "refresh")
                 or (actions[n]["owner"] != "bot" and actions[n]["action"] != "await_ci") or item.get("isDraft")
                 or item["baseRefName"] != "dev" or core.protected(db, item) or core.pause_reason(db, item)
@@ -1017,7 +1028,7 @@ def dispatch_plan(db, actions=None, missing=None):
                                          and pr_review.assess(ev)["route"] != "complete_report"):
                 continue
         queue.append((core.queue_rank(db, item), kv_get(db, f"reviewSince:{n}") or item["updatedAt"], n))
-    ui = [n for n in core.verification_candidates(db) if eligible(n)]
+    ui = list(core.verification_candidates(db))
     normal = mode() == "normal"
     now = datetime.now(maintenance_time.SHANGHAI)
     waits = []
@@ -1475,6 +1486,15 @@ def task(db, req, number):
     if req["op"] != "reserve" and developing != core.development_active(dev):
         raise policy.Blocked("Task role mismatch")
     local = None
+    if req["op"] in ("reserve", "bind") and not directed:
+        patrol = kv_get(db, "patrol") or {}
+        lane = req.get("lane", "work") if req["op"] == "reserve" else old.get("lane")
+        if lane == "ui" and mode() != "normal":
+            raise policy.Blocked("UI verification unavailable")
+        if patrol.get("uiOnly") and lane != "ui":
+            raise policy.Blocked("UI continuation only")
+        if not can_start(db, item, patrol, maintenance_time.scheduled_mode() == "normal"):
+            raise policy.Blocked("Outside automatic start window or batch")
     if req["op"] in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
         local = manual_conflict(db, item, req)
     if req["op"] != "reserve" and old.get("localConflict") and not manual_trigger():
@@ -1510,22 +1530,12 @@ def task(db, req, number):
         if lane == "static" and (developing or item["state"] != "OPEN" or item["kind"] != "pullRequest" or item.get("isDraft")
                                  or mechanical or item["baseRefName"] != "dev" or core.assignment_blocked(db, item, active)):
             raise policy.Blocked("Static review requires a ready PR")
-        if lane == "ui" and (mode() != "normal" or not pending or core.assignment_blocked(db, item, active) or
+        if lane == "ui" and (not pending or core.assignment_blocked(db, item, active) or
                             not any(core.verification_candidates(db, number=number))):
             raise policy.Blocked("UI verification unavailable")
         if not directed and not available_slots(db)[lane]:
             policy.note(automationOnly=True)
             raise policy.Blocked("Automatic task capacity reached")
-        if not directed:
-            patrol = kv_get(db, "patrol") or {}
-            if patrol.get("realtime") and number not in patrol["numbers"]:
-                raise policy.Blocked("Outside realtime batch")
-            used = nightly.budget(db)
-            if number not in used and not nightly.goal(db, number):
-                if len(used) >= 3:
-                    raise policy.Blocked("Daily automatic task budget reached")
-                kv_put(db, "ordinary:" + shanghai_day(), used + [number])
-            nightly.count(db, lane)
         check_binding(db, active, number, old)
         if not developing and item["kind"] == "pullRequest" and old.get("step") == "finish" and old.get("result") == "pass":
             old["priorPass"] = dict(old)
@@ -1686,6 +1696,9 @@ def task(db, req, number):
         return dict(old, dispatch="current" if direct else dispatch, taskRole=operation,
                     titlePrefix=None if direct else f"[自动] {kind} #{number} · {role} · ")
     if req["op"] == "bind" and not directed:
+        lane = old.get("lane", "work")
+        nightly.baseline(db, old["thread"], lane)
+        nightly.count(db, lane)
         return dispatch_brief(db, item, old, req, developing, link)
     return old
 

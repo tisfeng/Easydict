@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import inbox as core
+import nightly
 from maintenance_time import manual_trigger
 
 ROOT = f"repos/{core.REPO}"
@@ -182,6 +183,8 @@ def run(db, req):
         item = core.get_item(db, task["pr"])
         if not item or item["kind"] != "pullRequest":
             raise ValueError("Sync and verify the linked PR first")
+    if not manual_trigger():
+        nightly.baseline(db, thread, "security")
     task.update(thread=thread, step=req["step"], priority=priority,
                 evidence=req["evidence"].strip()[:400], at=core.now_iso())
     core.kv_put(db, "securityLedger", ledger)

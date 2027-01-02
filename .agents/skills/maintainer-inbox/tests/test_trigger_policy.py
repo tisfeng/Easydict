@@ -177,7 +177,7 @@ class TriggerPolicyTests(unittest.TestCase):
         self.assertEqual(workflow.run(self.db, dict(reserve, number=1))["thread"], "review")
 
     def test_prior_delivery_blocks_only_automation_and_explains_why(self):
-        inbox._upsert_item(self.db, make_item(2))
+        inbox._upsert_item(self.db, dict(make_item(2), author=dict(login="tisfeng")))
         inbox.kv_put(self.db, "task:2", dict(pr=1, step="finish", thread="dev"))
         self.db.commit()
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"

@@ -22,6 +22,42 @@ import webhook_listener as listener
 
 
 class WebhookTests(unittest.TestCase):
+    def test_start_window_and_realtime_scope(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        for hour, allowed in ((2, False), (3, True), (8, True), (9, False)):
+            now = datetime(2027, 1, 2, hour, tzinfo=ZoneInfo("Asia/Shanghai"))
+            window = workflow.maintenance_time.scheduled_mode(now) == "normal"
+            for n in range(1, 6):
+                self.assertEqual(workflow.can_start(db, make_item(n), {}, window), allowed)
+        item = make_item(1)
+        self.assertTrue(workflow.can_start(db, dict(item, author=dict(login="tisfeng")), {}, False))
+        batch = dict(realtime=True, numbers=[1])
+        self.assertTrue(workflow.can_start(db, item, batch, False))
+        self.assertFalse(workflow.can_start(db, make_item(2), batch, True))
+        self.assertFalse(workflow.can_start(db, item, dict(batch, uiOnly=True), False))
+
+    def test_route_split_retry_and_priority_loss(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        row = dict(id=str(uuid4()), event="check_suite", numbers=[1, 2])
+        nightly.receive(db, [row], 100)
+        rows = list(inbox.kv_get(db, "routePending").values())
+        pr = dict(make_item(1, kind="pullRequest"), body="@tisfeng")
+        nightly.enqueue(db, rows, {1: pr}, False, 100, {2})
+        self.assertEqual(nightly.priority_rows(db)[0]["numbers"], [1])
+        retry, = inbox.kv_get(db, "routePending").values()
+        self.assertEqual((retry["numbers"], retry["retry"]), ([2], 160))
+        inbox.kv_put(db, "webhook", dict(local=True, numbers=[1]))
+        nightly.enqueue(db, [retry], {1: dict(pr, labels=[dict(name="no bot")]),
+                                      2: make_item(2, kind="pullRequest")}, False, 160)
+        self.assertFalse(inbox.kv_get(db, "routePending"))
+        self.assertFalse(nightly.priority_rows(db))
+        self.assertIsNone(inbox.kv_get(db, "webhook"))
+        self.assertFalse(nightly.mentions("> @tisfeng\n`@tisfeng`\n```\n@tisfeng\n```"))
+
     def test_dequeued_before_begin_defers_redelivery_without_extending_grace(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)

@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import branch_sync
 import inbox
 import nightly
+import maintenance_time
 from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item, post_link,
                    hard_hold, init_db, kv_get, kv_put, mail_blocked, pause_reason, ui_busy, verification_candidates)
 from webhook_relay import EVENTS, SECURITY
@@ -439,6 +440,20 @@ def reserve_wake(event, now):
                 attempts=event.get("attempts", 0) + 1, after=now + WAKE_RESERVATION)
 
 
+def ui_resume(db, now):
+    if (not nightly.covered(db, now) or mode(datetime.fromtimestamp(now, maintenance_time.SHANGHAI)) != "normal"
+            or now < kv_get(db, "uiProbeAfter", 0) or ui_busy(db)):
+        return None
+    kv_put(db, "uiProbeAfter", now + 300)
+    tried = kv_get(db, "uiResume:" + shanghai_day(now), [])
+    number = next((n for n in verification_candidates(db) if n not in tried), None)
+    if not number or not maintenance_time.desktop_idle():
+        return None
+    kind = "issues" if get_item(db, number)["kind"] == "issue" else "pull_request"
+    event = batch([dict(id=str(uuid4()), event=kind, numbers=[number])])
+    return dict(event, local=True, uiOnly=True, claimed=[number], batched=True, after=now, received=now)
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config):
@@ -453,6 +468,7 @@ def dispatch(config):
             return False
         args = ""
         now = time.time()
+        nightly.snapshot_usage(db, now)
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
             return None
@@ -467,8 +483,18 @@ def dispatch(config):
             pending = batch(ready)
             pending.update(local=True, claimed=pending["numbers"][:], batched=True, after=now, received=now)
             kv_put(db, "webhook", pending)
+        if not pending and not daily_full:
+            pending = ui_resume(db, now)
+            if pending:
+                kv_put(db, "webhook", pending)
+        if pending and pending.get("uiOnly") and (
+                mode() != "normal" or nightly.priority_rows(db)
+                or (now >= pending["after"] and (ui_busy(db) or not maintenance_time.desktop_idle()
+                                                or pending["numbers"][0] not in verification_candidates(db)))):
+            kv_put(db, "webhook", None)
+            return None
         if pending and pending.get("batched") and now >= pending["after"]:
-            if not pending.get("security") and handle_branches(db, config, pending):
+            if not pending.get("uiOnly") and not pending.get("security") and handle_branches(db, config, pending):
                 kv_put(db, "webhook", dict(pending, completed=True))
                 print("branch events handled locally", pending["numbers"], flush=True)
                 return None
@@ -504,7 +530,12 @@ def dispatch(config):
         if pending:
             pending = reserve_wake(pending, now)
             kv_put(db, "webhook", pending)
-            summary = event_summary(db, pending)
+            if pending.get("uiOnly"):
+                number = pending["numbers"][0]
+                kind = "PR" if "pull_request" in pending["events"][str(number)] else "Issue"
+                summary = "继续界面验证 · " + post_link(number, kind)
+            else:
+                summary = event_summary(db, pending)
             args = " wake=" + pending["wake"]
         elif daily_full:
             kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
@@ -532,7 +563,7 @@ def dispatch(config):
             status.update(state="submitted" if success else "failed",
                           failures=0 if success else status["failures"] + 1)
             if success:
-                nightly.count(db, "realWakes" if pending else "nightWakes")
+                nightly.count(db, "uiWakes" if pending and pending.get("uiOnly") else "realWakes" if pending else "nightWakes")
             if success and resume_failed:
                 status.update(state="resumeFailed", resumeAfter=time.time() + 60)
             kv_put(db, "dispatchStatus", status)
@@ -631,17 +662,37 @@ def tick(config, boot):
         if not rows:
             time.sleep(5)
             return
+    now = time.time()
+    with locked() as db:
+        if not enabled(config):
+            return
+        if rows:
+            batch(rows)
+            nightly.receive(db, rows, now)
+    route_pending(config)
+
+
+def route_pending(config):
+    if not enabled(config):
+        return
+    now = time.time()
+    with locked() as db:
+        rows = [r for r in kv_get(db, "routePending", {}).values() if r.get("retry", 0) <= now]
     if not rows:
         return
+    rows.sort(key=lambda r: r["event"] not in SECURITY)
+    if rows[0]["event"] in SECURITY:
+        rows = [r for r in rows if r["event"] in SECURITY]
+    rows = rows[:100]
     event = batch(rows)
-    items, _ = inbox.fetch_many(event["numbers"], routing=True)
+    items, failed = nightly.route_items(event["numbers"])
     try:
         security = nightly.urgent({r["event"] for r in rows})
-    except inbox.ApiError:
+    except (inbox.ApiError, OSError, subprocess.TimeoutExpired):
         security = True  # Unknown severity needs private reconciliation.
     with locked() as db:
         if enabled(config):
-            fast = nightly.enqueue(db, rows, items, security, time.time())
+            fast = nightly.enqueue(db, rows, items, security, time.time(), failed)
             note_arrivals(db, [row for row in rows if fast.intersection(row["numbers"])])
 
 
@@ -660,6 +711,7 @@ def main():
             try:
                 config = json.loads((ROOT / "relay.json").read_text())
                 try:
+                    route_pending(config)
                     tick(config, boot)
                 finally:
                     check_delivery(config)

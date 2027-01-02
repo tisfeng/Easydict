@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -172,6 +173,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertFalse(flow.audit(self.db)["conflictReady"])
 
     def test_conflict_delivery_during_ui_defer_requires_current_revisions(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1]))
         self.item = make_item(1, kind="pullRequest")
         self.seed()
         inbox.kv_put(self.db, "branchSnapshot", dict(rows={"1": dict(
@@ -343,6 +345,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             self.assertEqual(flow.next_action(self.db, dict(same, **change))[0], "recheck")
 
     def test_automatic_receipt_is_bound_to_one_dispatch_and_never_finishes_review(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[2]))
         pr = make_item(2, kind="pullRequest")
         inbox._upsert_item(self.db, pr)
         with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook", CODEX_THREAD_ID="parent"):
@@ -599,6 +602,7 @@ class MaintenanceWorkflow(unittest.TestCase):
 
     @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
     def test_parallel_static_reviews_and_single_foreground_slot(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1, 2, 3, 10, 11]))
         for n in range(2, 12):
             inbox._upsert_item(self.db, make_item(n, kind="pullRequest"))
         with patch.object(flow, "mode", return_value="quiet"):
@@ -621,13 +625,9 @@ class MaintenanceWorkflow(unittest.TestCase):
             flow.run(self.db, dict(op="ui-pending", number=10, reason="layout", version=inbox.discussion_version(pr)))
             with self.assertRaisesRegex(ValueError, "capacity"):
                 flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
-            with self.assertRaisesRegex(ValueError, "budget"):
-                flow.run(self.db, dict(op="reserve", number=11, role="development"))
-            inbox.kv_put(self.db, "ownerGoal:11", dict(goal="deliver-pr"))
             flow.run(self.db, dict(op="reserve", number=11, role="development"))
             self.assertEqual(flow.status(self.db)["dispatch"]["free"], dict(static=0, ui=0, work=0))
             self.invoke("cancel-reservation")
-            inbox.kv_put(self.db, "ownerGoal:10", dict(goal="verify"))
             flow.run(self.db, dict(op="reserve", number=10, lane="ui"))
 
     @patch.object(flow, "mode", return_value="normal")
@@ -645,6 +645,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(self.invoke("status")["dispatch"]["nextUI"], 1)
 
     def test_heavy_task_binding_and_capacity(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1, 2, 3, 4, 5]))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
         self.invoke("reserve")
@@ -679,7 +680,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         flow.run(self.db, dict(op="cancel-reservation", number=4))
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         flow.run(self.db, dict(op="reserve", number=2))
-        self.assertEqual(self.invoke("status")["active"], [2])
+        self.assertEqual(flow.status(self.db)["active"], [2])
         flow.run(self.db, dict(op="bind", number=2, thread="abc", worktree="/second", branch="fix/second"))
         with self.assertRaises(ValueError):
             self.invoke("reserve")
@@ -754,6 +755,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             review("reserve")
             review("finish", **result, result="pass", stage="manual")
             self.assertFalse(self.invoke("status")["followups"])
+            inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[1]))
             with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
                 with self.assertRaisesRegex(ValueError, "No repair"):
                     self.invoke("reserve")
@@ -1378,6 +1380,7 @@ class MaintenancePolicy(unittest.TestCase):
 
     @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
     def test_ci_pass_requires_public_outcome_before_automatic_merge(self):
+        inbox.kv_put(self.db, "patrol", dict(id="test", realtime=True, started=time.time(), numbers=[103]))
         pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False,
                   commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)

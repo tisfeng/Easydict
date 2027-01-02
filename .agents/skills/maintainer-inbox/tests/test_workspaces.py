@@ -27,7 +27,7 @@ class WorkspaceLifecycle(unittest.TestCase):
             config = folder / "automation.toml"
             config.write_text('status = "PAUSED"\ntarget_thread_id = "timer"')
             inbox.init_db(db)
-            inbox._upsert_item(db, make_item(1))
+            inbox._upsert_item(db, dict(make_item(1), author=dict(login="tisfeng")))
             with (patch.dict(os.environ, HOME=str(home), EASYDICT_MAINTENANCE_TRIGGER="webhook"),
                   patch.object(inbox, "ROOT", home / "inbox"), patch.object(workspaces, "REPO", repo)):
                 workflow.run(db, dict(op="reserve", number=1))
@@ -61,7 +61,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 self.assertFalse(git(repo, "branch", "--list", "fix/example"))
                 self.assertEqual(git(repo, "branch", "--show-current"), "dev")
 
-                pr = dict(make_item(2, kind="pullRequest"), headRefOid=git(repo, "rev-parse", "HEAD"))
+                pr = dict(make_item(2, kind="pullRequest"), author=dict(login="tisfeng"), headRefOid=git(repo, "rev-parse", "HEAD"))
                 inbox._upsert_item(db, pr)
                 workflow.run(db, dict(op="reserve", number=2))
                 review = workflow.run(db, dict(op="bind", number=2, temporary=True, thread="review"))
