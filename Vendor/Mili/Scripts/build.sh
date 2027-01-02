@@ -2,7 +2,7 @@
 # Run on macOS with Rust 1.101 and both Darwin targets installed.
 set -euo pipefail
 cd "$(dirname "$0")"
-dest="$PWD"
+dest="$PWD/../Native"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp Cargo.toml Cargo.lock bridge.rs "$tmp"

@@ -528,8 +528,6 @@
 		C4CCDAA32C407A0D00AC88BA /* SummaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4CCDAA22C407A0D00AC88BA /* SummaryService.swift */; };
 		C4CCDAA52C407A4100AC88BA /* PolishingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4CCDAA42C407A4100AC88BA /* PolishingService.swift */; };
 		C4DE3D6D2AC00EB500C2B85D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */; };
-		ABC100000000000000000006 /* Mili in Resources */ = {isa = PBXBuildFile; fileRef = ABC100000000000000000005 /* Mili */; };
-		ABC100000000000000000008 /* libMiliNative.a in Frameworks */ = {isa = PBXBuildFile; fileRef = ABC100000000000000000007 /* libMiliNative.a */; };
 		C8C12C5B9680B3E5B10C6C18 /* QueryWindowMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847D13150383E2F4CCD3B65E /* QueryWindowMetrics.swift */; };
 		CA9CF8AB2D2E6EB7000C1860 /* YoudaoDictResponseV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9CF8AA2D2E6EB7000C1860 /* YoudaoDictResponseV4.swift */; };
 		CAEB481F1E2B475DBB446F8D /* SheetChevronRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B6CC260EE5345A88A8DB738 /* SheetChevronRow.swift */; };
@@ -1156,8 +1154,6 @@
 		C4CCDAA22C407A0D00AC88BA /* SummaryService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SummaryService.swift; sourceTree = "<group>"; };
 		C4CCDAA42C407A4100AC88BA /* PolishingService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PolishingService.swift; sourceTree = "<group>"; };
 		C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		ABC100000000000000000005 /* Mili */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Vendor/Mili; sourceTree = SOURCE_ROOT; };
-		ABC100000000000000000007 /* libMiliNative.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = BuildTools/Mili/libMiliNative.a; sourceTree = SOURCE_ROOT; };
 		C59B9AF1924D40C5B810FC55 /* StreamOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOptions.swift; sourceTree = "<group>"; };
 		C59C7EA362DF42E3A968F294 /* ClaudeCodeServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeServiceTests.swift; sourceTree = "<group>"; };
 		C7EE132F5EED692C33A0AD28 /* WordEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordEntry.swift; sourceTree = "<group>"; };
@@ -1258,7 +1254,6 @@
 				038EA1AD2B41282F008A6DD1 /* ArgumentParser in Frameworks */,
 				C4BE8E1C2C72E61B00F53204 /* LaunchAtLogin in Frameworks */,
 				03A8308D2B405F8E00112834 /* Sparkle in Frameworks */,
-				ABC100000000000000000008 /* libMiliNative.a in Frameworks */,
 				0364EC8A2C208EB50036B61B /* KeySender in Frameworks */,
 				033E181F2C5A970A0099A7B0 /* Vapor in Frameworks */,
 				03779F1A2BB25797008D3C42 /* OpenAI in Frameworks */,
@@ -1591,8 +1586,6 @@
 				03B0221D29231FA6001C7E63 /* Assets.xcassets */,
 				E35441A93032BEB2002DB5A6 /* Easydict-27.icon */,
 				C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */,
-				ABC100000000000000000005 /* Mili */,
-				ABC100000000000000000007 /* libMiliNative.a */,
 				C477BF902C0E2C61006A3F27 /* InfoPlist.xcstrings */,
 				03B022E429231FA6001C7E63 /* Info.plist */,
 				03CC6C092B21B0DC0049ED29 /* Info-debug.plist */,
@@ -3236,6 +3229,7 @@
 				EAA54DF92B8C74F6001C2CC6 /* Lint */,
 				C99EEB152385796700FEE666 /* Frameworks */,
 				C99EEB162385796700FEE666 /* Resources */,
+				ABC10000000000000000000A /* Copy Mili Resources */,
 				C98CAE74239F45DA005F7DCA /* CopyFiles */,
 				C11026122200000000000043 /* Copy CLI Binary */,
 			);
@@ -3451,7 +3445,6 @@
 				03B022E629231FA6001C7E63 /* Assets.xcassets in Resources */,
 				03D1C8782952B1CD00F2C7BD /* GoogleService-Info.plist in Resources */,
 				C4DE3D6D2AC00EB500C2B85D /* Localizable.xcstrings in Resources */,
-				ABC100000000000000000006 /* Mili in Resources */,
 				031C66D62ED9F9E40025D190 /* dictionary-result.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -3459,6 +3452,31 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		ABC10000000000000000000A /* Copy Mili Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/Vendor/Mili/Models/linxi.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/luchuan.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/suqing.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/trunk.gguf",
+				"$(SRCROOT)/Vendor/Mili/Models/yomi.gguf",
+				"$(SRCROOT)/Vendor/Mili/Notices.txt",
+			);
+			name = "Copy Mili Resources";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/linxi.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/luchuan.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/suqing.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/trunk.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/yomi.gguf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Mili/Notices.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -eu\nmkdir -p \"$(dirname \"$SCRIPT_OUTPUT_FILE_0\")\"\nfor ((i=0; i<SCRIPT_INPUT_FILE_COUNT; i++)); do\n    input=\"SCRIPT_INPUT_FILE_$i\"\n    output=\"SCRIPT_OUTPUT_FILE_$i\"\n    cp \"${!input}\" \"${!output}\"\ndone\n";
+		};
 		03B04B582B2D4B8E00E30823 /* Format */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -4035,7 +4053,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.EasydictSwiftTests;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/BuildTools/Mili/include";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
@@ -4062,7 +4080,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.EasydictSwiftTests;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/BuildTools/Mili/include";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -4259,9 +4277,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 2.31.0;
-				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/BuildTools/Mili");
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/Mili/Native");
+				OTHER_LDFLAGS = ("$(inherited)", "-lMiliNative");
 				PRODUCT_BUNDLE_IDENTIFIER = "com.izual.Easydict-debug";
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/BuildTools/Mili/include";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_MODULE_NAME = Easydict;
 				PRODUCT_NAME = "Easydict-debug";
 				RUNTIME_EXCEPTION_ALLOW_JIT = YES;
@@ -4306,9 +4325,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 2.31.0;
-				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/BuildTools/Mili");
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/Mili/Native");
+				OTHER_LDFLAGS = ("$(inherited)", "-lMiliNative");
 				PRODUCT_BUNDLE_IDENTIFIER = com.izual.Easydict;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/BuildTools/Mili/include";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/Mili/Native/include";
 				PRODUCT_MODULE_NAME = Easydict;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
